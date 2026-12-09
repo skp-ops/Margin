@@ -1,0 +1,2161 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" id="themeColorMeta" content="#f2f0e9">
+  <title>Margin · 深读工作台</title>
+  <script>
+    (() => {
+      const themes = ["paper", "forest", "midnight", "sea"];
+      const colors = {
+        paper: "#f2f0e9",
+        forest: "#e9eee5",
+        midnight: "#0f151d",
+        sea: "#e8f1f1",
+      };
+      let theme = "paper";
+      try {
+        const stored = localStorage.getItem("periodical_workbench_theme_v1");
+        if (themes.includes(stored)) theme = stored;
+      } catch (_) {}
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme === "midnight" ? "dark" : "light";
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", colors[theme]);
+    })();
+  </script>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.1a1.7 1.7 0 0 0-1.1-1.54 1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.1 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H2.3V9.6h.1A1.7 1.7 0 0 0 3.94 8.5a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 8.3 4.1a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1v-.1h4v.1a1.7 1.7 0 0 0 1.1 1.54 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.1 8.3c.16.38.37.72.6 1 .3.3.7.44 1.1.4h.1v4h-.1A1.7 1.7 0 0 0 19.4 15Z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v17H6.5A2.5 2.5 0 0 0 4 22V5.5ZM20 5.5A2.5 2.5 0 0 0 17.5 3H13v17h4.5A2.5 2.5 0 0 1 20 22V5.5Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 14h8l1-14M10 11v6m4-6v6"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 18-6-6 6-6m6 12 6-6-6-6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M18.5 9A7 7 0 0 0 6 7l-2 5m16 0-2 5a7 7 0 0 1-12.5-2"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M5.8 8h.4m-.4 3h.4m-.4 3h.4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Zm7 14 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.4 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3.4Z"/></symbol>
+    <symbol id="i-star-fill" viewBox="0 0 24 24"><path d="m12 3.4 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3.4Z"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1.3a1.9 1.9 0 0 0 1.2-3.4l-.3-.2a1.7 1.7 0 0 1 1-3h2.2A3.6 3.6 0 0 0 21 10.8 8.8 8.8 0 0 0 12 3Z"/><circle cx="7.5" cy="10" r="1"/><circle cx="10" cy="6.8" r="1"/><circle cx="14" cy="6.8" r="1"/><circle cx="17" cy="10" r="1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+    <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5V12a4 4 0 0 0 4 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13Z"/><path d="M16 12h4l-8 8v-4a4 4 0 0 1 4-4Z"/></symbol>
+    <symbol id="rank-iron" viewBox="0 0 64 64"><path d="M32 5 52 17v17c0 12-8 21-20 26-12-5-20-14-20-26V17L32 5Z"/><path d="M22 27h20M32 20v27"/><circle cx="32" cy="27" r="4"/></symbol>
+    <symbol id="rank-bronze" viewBox="0 0 64 64"><path d="M32 5 52 17v17c0 12-8 21-20 26-12-5-20-14-20-26V17L32 5Z"/><path d="m22 25 10 13 10-13M32 17v8"/></symbol>
+    <symbol id="rank-silver" viewBox="0 0 64 64"><path d="M32 8 49 18v15c0 11-7 19-17 24-10-5-17-13-17-24V18L32 8Z"/><path d="M15 24 5 18v13l10 7m34-14 10-6v13l-10 7M24 28l8 9 8-9"/></symbol>
+    <symbol id="rank-gold" viewBox="0 0 64 64"><path d="M32 5 52 17v17c0 12-8 21-20 26-12-5-20-14-20-26V17L32 5Z"/><path d="m20 25 7 5 5-11 5 11 7-5-3 14H23l-3-14Z"/></symbol>
+    <symbol id="rank-platinum" viewBox="0 0 64 64"><path d="m32 4 23 13v22L32 60 9 39V17L32 4Z"/><path d="m32 13 14 8v13L32 49 18 34V21l14-8Z"/><path d="m32 22 7 4v7l-7 7-7-7v-7l7-4Z"/></symbol>
+    <symbol id="rank-diamond" viewBox="0 0 64 64"><path d="M12 22 24 7h16l12 15-20 37L12 22Z"/><path d="M12 22h40M24 7l8 15 8-15M32 22l-9 15 9 22 9-22-9-15Z"/></symbol>
+    <symbol id="rank-ascendant" viewBox="0 0 64 64"><path d="m32 5 18 21-18 10-18-10L32 5Z"/><path d="M14 34 32 24l18 10-18 11-18-11Zm0 12 18-10 18 10-18 12-18-12Z"/><path d="M32 5v42"/></symbol>
+    <symbol id="rank-immortal" viewBox="0 0 64 64"><path d="M32 5c8 9 5 15 0 20-5-5-8-11 0-20Z"/><path d="M32 18c12 5 18 14 17 24-1 11-8 18-17 18s-16-7-17-18c-1-10 5-19 17-24Z"/><circle cx="32" cy="37" r="8"/><path d="M12 20 5 14m47 6 7-6M8 38H2m60 0h-6"/></symbol>
+    <symbol id="rank-radiant" viewBox="0 0 64 64"><circle cx="32" cy="32" r="12"/><circle cx="32" cy="32" r="20"/><path d="M32 2v10m0 40v10M2 32h10m40 0h10M11 11l7 7m28 28 7 7M53 11l-7 7M18 46l-7 7"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#mainContent">跳到主要内容</a>
+
+  <div class="app-shell">
+    <aside class="library-sidebar" id="librarySidebar" aria-label="深读文章库">
+      <div class="sidebar-upper-scroll" id="sidebarUpperScroll">
+        <div class="brand-row">
+          <button class="brand" type="button" data-go-home aria-label="回到工作台首页">
+            <span class="brand-mark">M</span>
+            <span class="brand-copy">
+              <strong>MARGIN</strong>
+              <small>深读工作台</small>
+            </span>
+          </button>
+          <div class="sidebar-brand-actions">
+            <button class="icon-button sidebar-collapse-button" id="collapseSidebar" type="button"
+                    aria-label="收起文章库" aria-controls="librarySidebar" aria-expanded="true"
+                    title="收起文章库 (⌘\)">
+              <svg><use href="#i-sidebar"/></svg>
+            </button>
+            <button class="icon-button mobile-only" type="button" data-close-sidebar aria-label="关闭文章库">
+              <svg><use href="#i-close"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <button class="library-manager-entry" id="openLibraryManager" type="button">
+          <span class="library-manager-icon"><svg><use href="#i-book"/></svg></span>
+          <span>
+            <strong>文章管理</strong>
+            <small><span id="libraryCount">0</span> 篇文章 · 卡片视图</small>
+          </span>
+          <svg class="new-study-arrow"><use href="#i-arrow"/></svg>
+        </button>
+
+        <div class="sidebar-workflows">
+          <button id="learningStatsButton" type="button">
+            <svg><use href="#i-book"/></svg>
+            <span><strong>学习地图</strong><small>可编排卡片中心</small></span>
+          </button>
+          <button id="openBatchImport" type="button">
+            <svg><use href="#i-upload"/></svg>
+            <span><strong>批量导入文章</strong><small>Markdown / TXT</small></span>
+          </button>
+          <button id="openSourceImport" type="button">
+            <svg><use href="#i-upload"/></svg>
+            <span><strong>来源导入</strong><small>URL / EPUB / RSS</small></span>
+          </button>
+          <button id="openDataSafety" type="button">
+            <svg><use href="#i-book"/></svg>
+            <span><strong>数据安全</strong><small>备份 · 恢复 · 回收区</small></span>
+          </button>
+        </div>
+
+        <div class="sidebar-library-actions">
+          <button id="openFavorites" type="button">
+            <span class="favorite-glyph">★</span>
+            收藏夹
+            <b id="favoriteCount">0</b>
+          </button>
+          <button id="refreshLibrary" type="button" title="重新扫描 JSON" aria-label="重新扫描 JSON">
+            <svg><use href="#i-refresh"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-recent-resize" id="sidebarRecentResize" role="separator"
+           aria-label="上下拖动调整侧栏分区高度" aria-orientation="horizontal"
+           aria-valuetext="220 像素" tabindex="0"
+           title="上下拖动调整上方功能区与最近文章的高度，双击恢复默认">
+        <span></span>
+      </div>
+
+      <div class="sidebar-recent-panel" id="sidebarRecentPanel">
+        <div class="sidebar-recent-heading">
+          <strong>最近打开</strong>
+          <button type="button" id="openLibraryManagerText">查看全部</button>
+        </div>
+        <nav class="article-list" id="articleList" aria-label="最近打开的精读文件"></nav>
+      </div>
+
+      <div class="library-footer">
+        <div class="learning-sync-row" id="learningSyncStatus" role="status" aria-live="polite">
+          <span class="learning-sync-dot" aria-hidden="true"></span>
+          <span>
+            <strong id="learningSyncLabel">正在连接学习档案</strong>
+            <small id="learningSyncDetail">进度会保存到本机服务</small>
+          </span>
+        </div>
+        <button class="settings-row" id="openSettings" type="button">
+          <span class="settings-icon"><svg><use href="#i-settings"/></svg></span>
+          <span>
+            <strong>工作台设置</strong>
+            <small id="sidebarApiStatus">尚未配置</small>
+          </span>
+          <svg class="settings-arrow"><use href="#i-arrow"/></svg>
+        </button>
+      </div>
+      <div class="sidebar-width-resize" id="sidebarWidthResize" role="separator"
+           aria-label="左右拖动调整左侧栏宽度" aria-orientation="vertical"
+           aria-valuetext="380 像素" tabindex="0" title="左右拖动调整左侧栏宽度，双击恢复默认">
+        <span></span>
+      </div>
+    </aside>
+
+    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="关闭文章库"></button>
+
+    <main class="app-main" id="mainContent" tabindex="-1">
+      <header class="app-topbar">
+        <div class="topbar-leading">
+          <button class="icon-button" id="openSidebar" type="button" aria-label="展开文章库"
+                  aria-controls="librarySidebar" aria-expanded="false" title="展开文章库 (⌘\)">
+            <svg><use href="#i-sidebar"/></svg>
+          </button>
+          <div class="breadcrumb">
+            <button type="button" data-go-home>Margin</button>
+            <span>/</span>
+            <strong id="breadcrumbTitle">概览</strong>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="toolbar-button command-palette-trigger" id="openCommandPalette" type="button"
+                  aria-haspopup="dialog" title="全文搜索 (⌘K)">
+            <svg><use href="#i-search"/></svg>
+            <span>搜索</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button class="job-center-button" id="jobCenterButton" type="button" hidden>
+            <span class="job-pulse"></span>
+            <span id="jobCenterLabel">后台任务</span>
+            <span class="job-badge" id="jobBadge">0</span>
+          </button>
+          <button class="api-chip" id="apiChip" type="button">
+            <span class="api-dot"></span>
+            <span id="apiChipText">设置</span>
+          </button>
+          <div class="study-actions" id="studyActions" hidden>
+            <button class="toolbar-button" id="openQaDrawer" type="button"
+                    aria-controls="qaDrawer" aria-expanded="false" title="基于原文向 AI 提问">
+              <svg><use href="#i-spark"/></svg>
+              <span>AI 问答</span>
+            </button>
+            <button class="toolbar-button" id="openConversationHistory" type="button"
+                    title="查看全部 AI 对话">
+              <svg><use href="#i-book"/></svg>
+              <span>对话</span>
+            </button>
+            <button class="toolbar-button annotation-toolbar-button" id="openAnnotations" type="button"
+                    aria-controls="annotationDrawer" aria-expanded="false" title="查看本篇批注">
+              <svg><use href="#i-book"/></svg>
+              <span>批注</span>
+              <b class="annotation-count" id="annotationCount" hidden>0</b>
+            </button>
+            <button class="toolbar-button" id="toggleImmersiveMode" type="button" title="隐藏侧栏和顶栏">
+              <svg><use href="#i-expand"/></svg>
+              <span>沉浸学习</span>
+            </button>
+            <button class="toolbar-button" id="openHtmlExport" type="button" title="导出单篇 HTML">
+              <svg><use href="#i-code"/></svg>
+              <span>导出单篇 HTML…</span>
+            </button>
+            <button class="toolbar-button danger" id="deleteStudy" type="button" title="移至回收区">
+              <svg><use href="#i-trash"/></svg>
+            </button>
+          </div>
+          <button class="primary-topbar-button" id="topbarNewStudy" type="button">
+            <svg><use href="#i-plus"/></svg>
+            <span>新建精读</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="landing-view" id="landingView">
+        <div class="landing-scroll">
+          <section class="hero-panel">
+            <div class="hero-copy">
+              <div class="hero-kicker">
+                <span>READ</span><span>NOTICE</span><span>PRODUCE</span>
+              </div>
+              <h1>一个强大的<br><em>AI 驱动<br>英语外刊学习工作站</em></h1>
+              <div class="hero-actions">
+                <button class="hero-primary" id="heroNewStudy" type="button">
+                  <svg><use href="#i-spark"/></svg>
+                  粘贴文章开始精读
+                </button>
+                <button class="hero-secondary" id="heroImport" type="button">
+                  <svg><use href="#i-upload"/></svg>
+                  导入已有 JSON
+                </button>
+                <button class="hero-secondary" id="heroBatch" type="button">
+                  <svg><use href="#i-book"/></svg>
+                  批量导入文章
+                </button>
+              </div>
+            </div>
+            <div class="hero-visual" aria-hidden="true">
+              <div class="paper-stack paper-back"></div>
+              <div class="paper-stack paper-mid"></div>
+              <article class="hero-paper">
+                <div class="paper-topline"><span>ISSUE 07</span><span>CLOSE READING</span></div>
+                <h2>The discipline<br>of close attention.</h2>
+                <p class="paper-lede">Language becomes usable when it is noticed, understood, and retrieved in context.</p>
+                <div class="paper-rule"></div>
+                <div class="paper-note">
+                  <span>本段解析</span>
+                  <strong>Argument · stance · rhythm</strong>
+                </div>
+                <div class="paper-lines"><i></i><i></i><i></i><i></i></div>
+                <div class="paper-stamp">P</div>
+              </article>
+              <div class="floating-card floating-card-top">
+                <span>今日状态</span>
+                <strong id="heroStudyCount">0 篇</strong>
+                <small>可随时继续</small>
+              </div>
+              <div class="floating-card floating-card-bottom">
+                <span>结构输出</span>
+                <strong>JSON</strong>
+                <small>一篇文章一个文件</small>
+              </div>
+            </div>
+          </section>
+
+          <section class="stat-strip" aria-label="文章库统计">
+            <div><span>精读文章</span><strong id="statArticles">—</strong><small>篇已归档</small></div>
+            <div><span>精读段落</span><strong id="statParagraphs">—</strong><small>段完整分析</small></div>
+            <div><span>重点表达</span><strong id="statVocab">—</strong><small>个语言条目</small></div>
+            <div><span>主动练习</span><strong id="statExercises">—</strong><small>道可复练任务</small></div>
+          </section>
+
+          <section class="today-plan-section" id="todayPlanPanel" aria-labelledby="todayPlanHeading">
+            <h2 class="sr-only" id="todayPlanHeading">今日学习计划</h2>
+            <div class="today-plan-placeholder">正在安排今日学习…</div>
+          </section>
+
+          <section class="home-dashboard" id="homeDashboard">
+            <div class="dashboard-cards" id="dashboardCards">
+              <div class="dashboard-placeholder">正在读取个人学习档案…</div>
+            </div>
+          </section>
+
+          <section class="dashboard-section">
+            <div class="dashboard-heading">
+              <div>
+                <span class="section-kicker">CONTINUE READING</span>
+                <h2>最近精读</h2>
+              </div>
+              <button class="text-arrow-button" id="browseLibrary" type="button">
+                管理全部文章
+                <svg><use href="#i-arrow"/></svg>
+              </button>
+            </div>
+            <div class="recent-grid" id="recentGrid"></div>
+          </section>
+
+        </div>
+      </section>
+
+      <section class="library-view" id="libraryView" hidden>
+        <div class="library-view-scroll">
+          <header class="library-view-header">
+            <div>
+              <h1>文章管理</h1>
+              <p>浏览、收藏和批量整理全部精读文章。</p>
+            </div>
+            <div class="library-view-actions">
+              <button class="secondary-button" id="libraryImportButton" type="button">
+                <svg><use href="#i-upload"/></svg>
+                导入 JSON
+              </button>
+              <button class="primary-button" id="libraryNewStudyButton" type="button">
+                <svg><use href="#i-plus"/></svg>
+                新建精读
+              </button>
+            </div>
+          </header>
+
+          <div class="library-overview">
+            <article><span>全部文章</span><strong id="managementTotalCount">0</strong></article>
+            <article><span>正在阅读</span><strong id="managementReadingCount">0</strong></article>
+            <article><span>已完成</span><strong id="managementCompletedCount">0</strong></article>
+            <article class="favorite-overview"><span>本地收藏</span><strong id="managementFavoriteCount">0</strong></article>
+          </div>
+
+          <section class="library-toolbar">
+            <label class="library-management-search">
+              <svg><use href="#i-search"/></svg>
+              <input id="managementSearch" type="search" placeholder="搜索标题、主题或来源…" autocomplete="off">
+            </label>
+            <select id="managementSourceFilter" aria-label="按来源筛选">
+              <option value="all">全部来源</option>
+            </select>
+            <select id="managementStatusFilter" aria-label="按阅读状态筛选">
+              <option value="all">全部状态</option>
+              <option value="favorites">仅收藏</option>
+              <option value="reading">正在阅读</option>
+              <option value="unread">尚未开始</option>
+              <option value="completed">已完成</option>
+            </select>
+            <select id="managementSort" aria-label="文章排序">
+              <option value="recent">最近学习</option>
+              <option value="updated">最近更新</option>
+              <option value="title">标题排序</option>
+              <option value="progress">阅读进度</option>
+            </select>
+            <label class="page-size-control">
+              <span>每页</span>
+              <select id="managementPageSize" aria-label="每页文章数">
+                <option value="10">10 篇</option>
+                <option value="20">20 篇</option>
+              </select>
+            </label>
+          </section>
+
+          <section class="bulk-toolbar" id="bulkToolbar">
+            <label class="bulk-select-all">
+              <input id="selectPageArticles" type="checkbox">
+              <span>选择本页</span>
+            </label>
+            <span class="bulk-selection-count" id="bulkSelectionCount">未选择文章</span>
+            <div>
+              <button type="button" id="bulkFavorite" disabled>收藏所选</button>
+              <button type="button" id="bulkUnfavorite" disabled>取消收藏</button>
+              <button type="button" id="bulkExport" disabled>导出清单</button>
+              <button type="button" class="danger-text" id="bulkDelete" disabled>移入回收区</button>
+            </div>
+          </section>
+
+          <div class="management-grid" id="managementGrid"></div>
+          <div class="management-empty" id="managementEmpty" hidden>
+            <strong>没有符合条件的文章</strong>
+            <p>清空搜索、切换状态，或新建一篇精读。</p>
+          </div>
+          <footer class="library-pagination" id="libraryPagination"></footer>
+        </div>
+      </section>
+
+      <section class="study-view" id="studyView" hidden>
+        <button class="exit-immersive-button" id="exitImmersiveMode" type="button">
+          <svg><use href="#i-close"/></svg>
+          退出沉浸
+        </button>
+        <div class="study-notice" id="studyNotice" hidden>
+          <svg><use href="#i-check"/></svg>
+          <span id="studyNoticeText"></span>
+          <button type="button" id="dismissStudyNotice" aria-label="关闭提示"><svg><use href="#i-close"/></svg></button>
+        </div>
+        <aside class="annotation-drawer" id="annotationDrawer" hidden
+               aria-labelledby="annotationDrawerHeading">
+          <header class="annotation-drawer-header">
+            <div>
+              <span class="section-kicker">CLOSE READING NOTES</span>
+              <h2 id="annotationDrawerHeading">本段批注</h2>
+              <p>按段落聚合；高亮锚点会在原文微调后自动重新定位。</p>
+            </div>
+            <button class="dialog-close" id="closeAnnotations" type="button" aria-label="关闭批注抽屉">
+              <svg><use href="#i-close"/></svg>
+            </button>
+          </header>
+          <div class="annotation-drawer-tools">
+            <button class="subtle-button" id="toggleAnnotationVisibility" type="button"
+                    aria-pressed="true">隐藏批注高亮</button>
+            <a class="subtle-button" id="exportAnnotations" href="#" download>
+              <svg><use href="#i-download"/></svg>
+              导出 Markdown
+            </a>
+          </div>
+          <div class="annotation-drawer-body">
+            <form class="annotation-form" id="annotationForm" hidden>
+              <input id="annotationEditId" type="hidden">
+              <div class="annotation-quote-preview">
+                <span>所选原文</span>
+                <blockquote id="annotationQuotePreview"></blockquote>
+              </div>
+              <fieldset class="annotation-color-fieldset">
+                <legend>批注类型 <small>颜色同时配有文字标签</small></legend>
+                <div class="annotation-color-options">
+                  <label class="annotation-color-choice argument">
+                    <input type="radio" name="annotationColor" value="argument" checked>
+                    <span>论点</span>
+                  </label>
+                  <label class="annotation-color-choice evidence">
+                    <input type="radio" name="annotationColor" value="evidence">
+                    <span>证据</span>
+                  </label>
+                  <label class="annotation-color-choice turn">
+                    <input type="radio" name="annotationColor" value="turn">
+                    <span>转折</span>
+                  </label>
+                  <label class="annotation-color-choice question">
+                    <input type="radio" name="annotationColor" value="question">
+                    <span>疑问</span>
+                  </label>
+                </div>
+              </fieldset>
+              <label class="field annotation-note-field">
+                <span>我的理解</span>
+                <textarea id="annotationNoteInput" rows="5" maxlength="10000"
+                          placeholder="这句话为什么重要？它与论证有什么关系？"></textarea>
+                <small>保存后仍可回来修改；刷新或重新打开文章不会丢失。</small>
+              </label>
+              <label class="field annotation-tags-field">
+                <span>标签</span>
+                <input id="annotationTagsInput" type="text" maxlength="420"
+                       placeholder="argument, policy（用逗号分隔）">
+              </label>
+              <div class="form-error" id="annotationFormError" role="alert" hidden></div>
+              <div class="annotation-form-actions">
+                <button class="secondary-button" id="cancelAnnotationDraft" type="button">取消</button>
+                <button class="primary-button" id="saveAnnotation" type="submit">保存批注</button>
+              </div>
+            </form>
+            <section class="annotation-list-section" aria-labelledby="annotationListHeading">
+              <div class="annotation-list-heading">
+                <h3 id="annotationListHeading">本篇批注</h3>
+                <span id="annotationListSummary">正在读取…</span>
+              </div>
+              <div class="annotation-list" id="annotationList"></div>
+            </section>
+          </div>
+        </aside>
+        <aside class="qa-drawer" id="qaDrawer" hidden aria-labelledby="qaDrawerHeading">
+          <header class="qa-drawer-header">
+            <div>
+              <span class="section-kicker">ARTICLE-GROUNDED AI</span>
+              <h2 id="qaDrawerHeading">原文问答</h2>
+              <p id="qaContextLabel">选择一个段落后提问。只发送当前段和相邻段落。</p>
+            </div>
+            <button class="dialog-close" id="closeQaDrawer" type="button" aria-label="关闭原文问答">
+              <svg><use href="#i-close"/></svg>
+            </button>
+          </header>
+          <div class="qa-drawer-tools">
+            <span>AI 生成内容，请结合引用段落核对</span>
+            <button class="subtle-button" id="newQaConversation" type="button">新对话</button>
+          </div>
+          <div class="qa-history-bar" id="qaHistoryBar" hidden>
+            <label for="qaConversationSelect">历史对话</label>
+            <select id="qaConversationSelect" aria-label="选择历史对话">
+              <option value="">新对话</option>
+            </select>
+            <span id="qaHistorySummary"></span>
+          </div>
+          <section class="qa-current-paragraph" id="qaCurrentParagraph"
+                   aria-labelledby="qaCurrentParagraphHeading" hidden>
+            <header>
+              <div>
+                <span class="section-kicker">CURRENT PARAGRAPH</span>
+                <h3 id="qaCurrentParagraphHeading">当前段落</h3>
+              </div>
+              <div class="qa-current-actions">
+                <button class="subtle-button" id="qaToggleParagraph" type="button">隐藏原文</button>
+                <button class="subtle-button" id="qaLocateCurrentParagraph" type="button">
+                  在原文定位
+                </button>
+              </div>
+            </header>
+            <div class="qa-paragraph-content" id="qaParagraphContent">
+              <strong id="qaCurrentParagraphTopic"></strong>
+              <div class="qa-selected-passage" id="qaSelectedPassage" hidden>
+                <header>
+                  <span>本次问题聚焦</span>
+                  <button class="text-link" id="qaUseWholeParagraph" type="button">改为整段提问</button>
+                </header>
+                <blockquote id="qaSelectedPassageText"></blockquote>
+              </div>
+              <p id="qaCurrentParagraphEn"></p>
+              <details id="qaCurrentParagraphTranslation">
+                <summary>中文译文</summary>
+                <p id="qaCurrentParagraphCn"></p>
+              </details>
+            </div>
+          </section>
+          <div class="qa-thread" id="qaThread" role="log" aria-live="polite"
+               aria-label="问答对话记录" tabindex="0">
+            <p class="qa-empty-line" id="qaEmptyState">向当前段落提问，回答会标注引用段落和费用。</p>
+          </div>
+          <div class="qa-composer-wrap">
+            <form class="qa-composer" id="qaForm">
+              <label for="qaQuestionInput">问这一段</label>
+              <textarea id="qaQuestionInput" rows="3" maxlength="4000"
+                        placeholder="例如：作者为什么在第二句改变论证方向？"></textarea>
+              <div class="qa-estimate" id="qaEstimate" role="status" aria-live="polite">
+                <span id="qaEstimateText">输入问题后显示 token 和费用估算。</span>
+                <span id="qaEstimateModel"></span>
+              </div>
+              <div class="form-error" id="qaError" role="alert" hidden></div>
+              <div class="qa-composer-actions">
+                <span>可连续追问，对话保存在本机</span>
+                <button class="primary-button" id="submitQaQuestion" type="submit" disabled>
+                  <svg><use href="#i-spark"/></svg>
+                  确认并提问
+                </button>
+              </div>
+            </form>
+            <p class="qa-privacy-note">仅当前段落及前后相邻段落会发送给模型；服务不可用时不影响原文阅读。</p>
+          </div>
+        </aside>
+        <span class="sr-only" id="annotationLiveStatus" role="status" aria-live="polite"></span>
+        <div class="frame-loading" id="frameLoading">
+          <span class="loader-ring"></span>
+          <p>正在载入精读工作区…</p>
+        </div>
+        <iframe id="studyFrame" title="文章精读工作区"></iframe>
+      </section>
+
+      <section class="learning-view" id="learningView" hidden>
+        <div class="learning-scroll">
+          <header class="learning-header is-actions-only">
+            <h1 class="sr-only" data-view-heading>学习地图</h1>
+            <div class="stats-header-actions">
+              <button class="secondary-button" id="resetStatsLayout" type="button">恢复默认布局</button>
+              <button class="secondary-button" id="statsUndoLayout" type="button" hidden>撤销布局</button>
+              <button class="secondary-button" id="refreshLearningStats" type="button">
+                <svg><use href="#i-refresh"/></svg>
+                刷新全部
+              </button>
+            </div>
+          </header>
+
+          <div class="stats-toolbar" role="toolbar" aria-label="学习地图卡片筛选与布局">
+            <div class="stats-toolbar-main">
+              <div class="stats-filter-chips">
+                <button type="button" class="active" data-stats-filter="all">全部</button>
+                <button type="button" data-stats-filter="progress">学习进度</button>
+                <button type="button" data-stats-filter="assets">词汇与句型</button>
+                <button type="button" data-stats-filter="insights">问答与批注</button>
+              </div>
+              <p class="stats-layout-hint" id="statsLayoutHint">智能排布 · 拖动卡片手柄换位，拖右下角调整宽度</p>
+            </div>
+            <div class="stats-toolbar-actions">
+              <div class="stats-layout-switch" role="group" aria-label="学习地图布局模式" aria-describedby="statsLayoutHint">
+                <button type="button" data-stats-layout-mode="smart" aria-pressed="true">
+                  <svg aria-hidden="true"><use href="#i-layout-grid"/></svg>
+                  智能排布
+                </button>
+                <button type="button" data-stats-layout-mode="free" aria-pressed="false">
+                  <svg aria-hidden="true"><use href="#i-sticker"/></svg>
+                  自由贴纸
+                </button>
+              </div>
+              <button class="stats-snap-toggle" type="button" data-stats-snap aria-pressed="true" title="自由贴纸模式下自动对齐其他卡片">
+                吸附
+              </button>
+            </div>
+            <span class="sr-only" id="statsLayoutStatus" role="status" aria-live="polite"></span>
+          </div>
+
+          <div class="stats-grid" id="statsGrid" data-layout-mode="smart">
+            <span class="stats-snap-guide is-vertical" data-stats-snap-guide="x" aria-hidden="true"></span>
+            <span class="stats-snap-guide is-horizontal" data-stats-snap-guide="y" aria-hidden="true"></span>
+            <section class="stats-card" data-stats-card="overview" data-category="progress" data-size="lg">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整学习总览的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>OVERVIEW</span><h2>学习总览</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body" id="learningSummary"></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="rank" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整段位与隐藏分的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>HIDDEN SCORE</span><h2>段位与隐藏分</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body">
+                <div class="rank-overview-row" id="learningRankRow"></div>
+              </div>
+            </section>
+
+            <section class="stats-card" data-stats-card="weekly" data-category="progress" data-size="lg">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整本周学习报告的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>WEEKLY REPORT</span><h2>本周学习报告</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body">
+                <div class="weekly-goals">
+                  <label class="weekly-goal">
+                    <span>精读次数<small>次 / 周</small></span>
+                    <input id="weeklyGoalSessions" type="number" min="0" max="99" value="3">
+                  </label>
+                  <label class="weekly-goal">
+                    <span>学习时间<small>分钟 / 周</small></span>
+                    <input id="weeklyGoalMinutes" type="number" min="0" max="999" value="120">
+                  </label>
+                  <label class="weekly-goal">
+                    <span>词汇复习<small>个 / 周</small></span>
+                    <input id="weeklyGoalVocab" type="number" min="0" max="999" value="40">
+                  </label>
+                  <button class="primary-button" id="saveWeeklyGoals" type="button">保存目标</button>
+                </div>
+                <div class="weekly-report" id="weeklyReport"></div>
+                <div class="weekly-guidance" id="weeklyGuidance"></div>
+              </div>
+            </section>
+
+            <section class="stats-card" data-stats-card="trend" data-category="progress" data-size="lg">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整最近 30 天趋势的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>RECENT RHYTHM</span><h2>最近 30 天学习节奏</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body">
+                <p class="stats-card-note" id="learningGeneratedAt"></p>
+                <div class="trend-chart" id="learningTrend"></div>
+              </div>
+            </section>
+
+            <section class="stats-card" data-stats-card="accuracy" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整题型正确率的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>ACCURACY BY TYPE</span><h2>题型正确率 · 近 7 天</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body"><div class="type-accuracy-chart" id="typeAccuracyChart"></div></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="practice" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整练习类型的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>PRACTICE MIX</span><h2>练习类型分布</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body"><div class="practice-chart" id="learningPracticeChart"></div></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="completion" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整文章完成分布的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>READING DISTRIBUTION</span><h2>文章完成分布</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body"><div class="completion-chart" id="learningCompletionChart"></div></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="highFrequency" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整高频但未掌握的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>REPEATED, NOT YET MASTERED</span><h2>高频但未掌握</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body"><div class="insight-list" id="highFrequencyUnmastered"></div></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="writing" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整写作升级表达的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>WRITING UPGRADES</span><h2>跨文章写作表达</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body"><div class="insight-list" id="writingExpressions"></div></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="mastered" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整已掌握但复现少的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>RARE REPETITION</span><h2>已掌握但复现少</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body"><div class="insight-list" id="masteredRare"></div></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="mistakes" data-category="progress" data-size="md">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整反复练错的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>REPEATED MISTAKES</span><h2>反复练错</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body"><div class="insight-list" id="repeatedMistakes"></div></div>
+            </section>
+
+            <section class="stats-card" data-stats-card="vocabulary" data-category="assets" data-size="lg">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整词汇本的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>VOCABULARY CARDS</span><h2>词汇本</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body">
+                <div class="vocabulary-tools">
+                  <div class="vocabulary-search-block">
+                    <span class="vocabulary-search-label">搜索词汇与语境</span>
+                    <label class="library-search compact-search vocabulary-search">
+                      <svg><use href="#i-search"/></svg>
+                      <input id="vocabularySearch" type="search" placeholder="输入单词、短语或释义…" autocomplete="off">
+                    </label>
+                  </div>
+                  <div class="vocabulary-toolbar-row">
+                    <div class="vocabulary-filter-group">
+                      <label class="vocabulary-select">
+                        <span>掌握状态</span>
+                        <select id="vocabularyStatusFilter">
+                          <option value="all">全部状态</option>
+                          <option value="unmastered">未掌握</option>
+                          <option value="mastered">已掌握</option>
+                          <option value="repeated">跨文章复现</option>
+                        </select>
+                      </label>
+                      <label class="vocabulary-select">
+                        <span>排序方式</span>
+                        <select id="vocabularySort">
+                          <option value="article_count">按文章数</option>
+                          <option value="paragraph_count">按语境数</option>
+                          <option value="term">按字母顺序</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="vocabulary-action-group">
+                      <button class="secondary-button" id="statsVocabularyReview" type="button">开始复习</button>
+                      <button class="secondary-button" id="exportVocabulary" type="button">
+                        <svg><use href="#i-download"/></svg>
+                        导出 TSV
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="stats-nested-grid" id="vocabularyCardGrid"></div>
+                <div class="jobs-empty" id="vocabularyEmpty" hidden>
+                  <strong>还没有可展示的词汇</strong>
+                  <p>在精读页收藏表达，或完成几篇精读后回来查看跨文章词汇卡片。</p>
+                </div>
+                <div class="vocabulary-pagination" id="vocabularyPagination" hidden></div>
+              </div>
+            </section>
+
+            <section class="stats-card" data-stats-card="patterns" data-category="assets" data-size="lg">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整句型收藏的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>PATTERN COLLECTION</span><h2>句型收藏</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body">
+                <div class="stats-nested-grid" id="statsPatternGrid"></div>
+                <div class="jobs-empty" id="statsPatternEmpty" hidden>
+                  <strong>还没有收藏的句型</strong>
+                  <p>在精读页语法卡片上点击“收藏句式”，这里会显示可仿写的模板。</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="stats-card" data-stats-card="qa" data-category="insights" data-size="lg">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整 AI 对话历史的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>AI CONVERSATIONS</span><h2>AI 对话历史</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body">
+                <div class="stats-nested-grid" id="statsQaList"></div>
+                <div class="jobs-empty" id="statsQaEmpty" hidden>
+                  <strong>还没有 AI 问答</strong>
+                  <p>在精读页点击“AI 问答”，对话会自动保存在这里。</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="stats-card" data-stats-card="annotations" data-category="insights" data-size="lg">
+              <header class="stats-card-header">
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整批注的位置" title="拖动排序">⠿</button>
+                <div class="stats-card-heading"><span>ANNOTATIONS</span><h2>批注</h2></div>
+                <div class="stats-card-tools"></div>
+              </header>
+              <div class="stats-card-body">
+                <div class="stats-nested-grid" id="statsAnnotationList"></div>
+                <div class="jobs-empty" id="statsAnnotationEmpty" hidden>
+                  <strong>还没有批注</strong>
+                  <p>在精读页选中原文写笔记，批注会汇总到这里。</p>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <p class="learning-privacy"><strong>本机统计</strong> · 浏览器进度摘要只发送给 127.0.0.1 服务参与聚合，不上传到任何第三方。</p>
+        </div>
+      </section>
+
+      <section class="assessment-view" id="assessmentView" hidden>
+        <div class="assessment-scroll">
+          <div class="assessment-start-panel" id="assessmentStartPanel">
+            <span class="section-kicker">HIDDEN-SCORE ASSESSMENT</span>
+            <h2>英语能力测试</h2>
+            <p class="assessment-intro">
+              快速校准直接从本机题库选题，不需要模型；标准和深度检测优先使用模型扩展题型，
+              模型不可用时会自动补齐本地题目。每道题都会经过答案唯一性、选项重复、目标词和模板重复检查。
+              每次检测会按题目难度与正确率增加或扣减经验式隐藏分；答对高难度题加得更多，大量答错则会掉分。
+              少于 8 道题不计入隐藏分；中途退出会保留进度。
+            </p>
+            <div class="assessment-profile-line" id="assessmentProfileLine">
+              正在读取个人档案…
+            </div>
+            <div class="assessment-bank-status" id="assessmentBankStatus" role="status" aria-live="polite" aria-atomic="true">
+              正在检查本地题库…
+            </div>
+            <div class="assessment-archive-entry">
+              <button class="secondary-button" type="button" data-open-assessment-archive>
+                题目归档与复习
+              </button>
+              <small>保存题目来源、质量标记、难度校准状态、答案与作答结果。</small>
+            </div>
+            <div class="exam-type-grid" id="examTypeGrid">
+              <button type="button" class="exam-type-card" data-exam-kind="quick">
+                <strong>快速校准</strong>
+                <span>12 题 · 日常校准</span>
+                <small>本地题库 · 无需模型，可离线开始</small>
+              </button>
+              <button type="button" class="exam-type-card" data-exam-kind="standard">
+                <strong>标准检测</strong>
+                <span>20 题 · 常规重评</span>
+                <small>优先模型扩展 · 失败时自动降级本地题库</small>
+              </button>
+              <button type="button" class="exam-type-card" data-exam-kind="deep">
+                <strong>深度检测</strong>
+                <span>30 题 · 晋级与争议</span>
+                <small>优先模型扩展 · 最稳定，适合晋级确认</small>
+              </button>
+              <button type="button" class="exam-type-card" id="articleChallengeButton">
+                <strong>文章挑战</strong>
+                <span>8-10 题 · 指定文章</span>
+                <small>用一篇已精读文章评估能力</small>
+              </button>
+            </div>
+            <label class="inline-check compact-check">
+              <input id="assessmentAiJudge" type="checkbox">
+              <span>
+                <strong>启用 AI 判分主观题</strong>
+                <small>仅标准和深度检测可用；每隔几题混入中译英/写作题，由模型评分。</small>
+              </span>
+            </label>
+            <div class="assessment-generation-controls">
+              <label class="field compact-field">
+                <span>本场最多模型调用</span>
+                <input id="assessmentMaxCalls" type="number" min="1" max="64" value="18">
+                <small>达到硬上限后停止调用模型，剩余题目改用本地题库。</small>
+              </label>
+              <label class="inline-check compact-check">
+                <input id="assessmentGenerationRepair" type="checkbox" checked>
+                <span>
+                  <strong>失败后允许一次修复请求</strong>
+                  <small>仍受本场最大调用次数限制。</small>
+                </span>
+              </label>
+            </div>
+            <div class="form-error" id="assessmentError" role="alert" hidden></div>
+          </div>
+
+          <div class="assessment-run-panel" id="assessmentRunPanel" hidden>
+            <div class="assessment-progress-row">
+              <span id="assessmentProgressLabel">第 1 / 12 题</span>
+              <div class="assessment-progress-track"><i id="assessmentProgressBar"></i></div>
+              <div class="assessment-progress-actions">
+                <button class="subtle-button" type="button" data-open-assessment-archive>题目归档</button>
+                <button class="subtle-button" id="abandonAssessment" type="button">暂停并保存</button>
+              </div>
+            </div>
+            <article class="assessment-question-card" id="assessmentQuestionCard"></article>
+            <div class="assessment-feedback" id="assessmentFeedback" hidden></div>
+          </div>
+
+          <div class="assessment-result-panel" id="assessmentResultPanel" hidden>
+            <span class="section-kicker">ASSESSMENT RESULT</span>
+            <h2>本次检测结果</h2>
+            <div id="assessmentResultBody"></div>
+          </div>
+        </div>
+      </section>
+
+      <dialog class="app-dialog dialog-stack assessment-archive-dialog" id="assessmentArchiveDialog">
+        <header class="dialog-header">
+          <div>
+            <span class="section-kicker">QUESTION ARCHIVE</span>
+            <h2>题目归档</h2>
+            <p>历次能力测试的题目、正确答案、解析和作答结果。本轮尚未作答的题目会暂时隐藏，避免提前泄题。</p>
+          </div>
+          <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+            <svg><use href="#i-close"/></svg>
+          </button>
+        </header>
+        <div class="dialog-body assessment-archive-body">
+          <div class="assessment-archive-toolbar">
+            <input id="assessmentArchiveSearch" type="search" placeholder="搜索题干、选项或解析">
+            <select id="assessmentArchiveType">
+              <option value="">全部题型</option>
+              <option value="choice">选择题</option>
+              <option value="cloze">填空题</option>
+              <option value="comprehension">阅读理解</option>
+              <option value="synonym">同义词</option>
+              <option value="paraphrase_judge">改写判断</option>
+              <option value="ordering">排序题</option>
+              <option value="c2e">中译英</option>
+              <option value="writing">写作</option>
+            </select>
+            <select id="assessmentArchiveDifficultyMin" aria-label="最低难度">
+              <option value="">最低难度：不限</option>
+              <option value="0">0.0</option>
+              <option value="0.5">0.5</option>
+              <option value="1">1.0</option>
+              <option value="1.5">1.5</option>
+              <option value="2">2.0</option>
+              <option value="2.5">2.5</option>
+              <option value="3">3.0</option>
+            </select>
+            <select id="assessmentArchiveDifficultyMax" aria-label="最高难度">
+              <option value="">最高难度：不限</option>
+              <option value="0.5">0.5</option>
+              <option value="1">1.0</option>
+              <option value="1.5">1.5</option>
+              <option value="2">2.0</option>
+              <option value="2.5">2.5</option>
+              <option value="3">3.0</option>
+              <option value="3.5">3.5</option>
+            </select>
+            <button class="secondary-button" id="assessmentArchiveApply" type="button">筛选</button>
+          </div>
+          <div class="assessment-archive-export">
+            <span>按当前筛选条件导出全部匹配题目</span>
+            <button class="subtle-button" id="assessmentArchiveExportCsv" type="button">导出 CSV</button>
+            <button class="subtle-button" id="assessmentArchiveExportJson" type="button">导出 JSON</button>
+          </div>
+          <div class="assessment-archive-management">
+            <span>删除单题或清空全部归档；正在进行的测试不会被中断。</span>
+            <button class="danger-button" id="assessmentArchiveClear" type="button">
+              <svg><use href="#i-trash"/></svg>
+              清空题目
+            </button>
+          </div>
+          <div class="assessment-archive-summary" id="assessmentArchiveSummary">正在读取题目归档…</div>
+          <div class="assessment-archive-list" id="assessmentArchiveList"></div>
+          <div class="assessment-archive-pagination" id="assessmentArchivePagination" hidden>
+            <button class="subtle-button" id="assessmentArchivePrevious" type="button">上一页</button>
+            <span id="assessmentArchivePageLabel"></span>
+            <button class="subtle-button" id="assessmentArchiveNext" type="button">下一页</button>
+          </div>
+        </div>
+      </dialog>
+
+      <section class="notebook-view" id="notebookView" hidden>
+        <div class="notebook-scroll">
+          <header class="page-heading">
+            <div>
+              <span class="section-kicker">VOCABULARY NOTEBOOK</span>
+              <h2>词汇本</h2>
+              <p>跨文章统一收藏的表达；同一条目保留多个语境，按间隔重复生成每日复习队列。</p>
+            </div>
+            <div class="notebook-actions">
+              <button class="secondary-button" id="notebookExportTsv" type="button">导出 TSV</button>
+              <button class="secondary-button" id="notebookExportAnki" type="button">导出 Anki</button>
+              <button class="secondary-button" id="notebookSelectMode" type="button">批量删除</button>
+            </div>
+          </header>
+          <aside class="notebook-search-detail" id="notebookSearchDetail" hidden>
+            <div>
+              <span>DICTIONARY ENTRY</span>
+              <strong id="notebookSearchDetailTerm"></strong>
+              <p id="notebookSearchDetailMeaning"></p>
+            </div>
+            <button class="dialog-close" id="closeNotebookSearchDetail" type="button"
+                    aria-label="关闭词典详情">
+              <svg><use href="#i-close"/></svg>
+            </button>
+          </aside>
+          <div class="notebook-summary" id="notebookSummary"></div>
+          <div class="notebook-toolbar">
+            <input id="notebookSearch" type="search" placeholder="搜索词汇或释义…" autocomplete="off">
+            <select id="notebookTierFilter" aria-label="按分级筛选">
+              <option value="all">全部分级</option>
+              <option value="must_master">must_master · 必掌握</option>
+              <option value="writing_upgrade">writing_upgrade · 写作升级</option>
+              <option value="obscure">obscure · 进阶难点</option>
+            </select>
+            <select id="notebookStatusFilter" aria-label="按状态筛选">
+              <option value="all">全部状态</option>
+              <option value="due">今日待复习</option>
+              <option value="mastered">已掌握</option>
+            </select>
+            <button class="secondary-button" id="notebookReviewButton" type="button">开始今日复习</button>
+          </div>
+          <div class="selection-bar" id="notebookSelectionBar" hidden>
+            <span id="notebookSelectionCount">已选 0 项</span>
+            <div>
+              <button class="subtle-button" type="button" data-notebook-select-all>全选当前</button>
+              <button class="subtle-button" type="button" data-notebook-select-clear>清除选择</button>
+              <button class="danger-button" type="button" data-notebook-delete-selected disabled>删除所选</button>
+              <button class="subtle-button" type="button" data-notebook-exit-select>取消</button>
+            </div>
+          </div>
+          <div class="notebook-list" id="notebookList"></div>
+          <div class="jobs-empty" id="notebookEmpty" hidden>
+            <strong>词汇本还是空的</strong>
+            <p>在精读页选中或右键任意英文单词即可收藏，中文释义与例句由柯林斯词典自动填写。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="patterns-view" id="patternsView" hidden>
+        <div class="patterns-scroll">
+          <header class="page-heading">
+            <div>
+              <span class="section-kicker">PATTERN COLLECTION</span>
+              <h2>句型收藏</h2>
+              <p>把精读中值得仿写的句式存成模板，用槽位填空、重组和间隔复习练到能用。</p>
+            </div>
+            <button class="secondary-button" id="patternSelectMode" type="button">批量删除</button>
+          </header>
+          <div class="selection-bar" id="patternSelectionBar" hidden>
+            <span id="patternSelectionCount">已选 0 项</span>
+            <div>
+              <button class="subtle-button" type="button" data-pattern-select-all>全选当前</button>
+              <button class="subtle-button" type="button" data-pattern-select-clear>清除选择</button>
+              <button class="danger-button" type="button" data-pattern-delete-selected disabled>删除所选</button>
+              <button class="subtle-button" type="button" data-pattern-exit-select>取消</button>
+            </div>
+          </div>
+          <div class="pattern-grid" id="patternGrid"></div>
+          <div class="jobs-empty" id="patternEmpty" hidden>
+            <strong>还没有收藏的句型</strong>
+            <p>在精读页点击语法卡片上的“收藏句式”，模板、原文与用法说明会自动带入。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="insights-view" id="insightsView" hidden>
+        <div class="insights-scroll">
+          <header class="page-heading">
+            <div>
+              <span class="section-kicker">LEARNING BOARD</span>
+              <h2>学习看板</h2>
+              <p>AI 问答对话与原文批注的统一管理入口；点击任意条目可回到原文并定位。</p>
+            </div>
+            <button class="secondary-button" id="refreshInsightsBoard" type="button">
+              <svg><use href="#i-refresh"/></svg>
+              刷新看板
+            </button>
+          </header>
+          <section class="insights-section" aria-labelledby="insightsQaHeading">
+            <header>
+              <div>
+                <h3 id="insightsQaHeading">AI 对话历史</h3>
+                <p id="insightsQaSummary">读取本机保存的问答会话…</p>
+              </div>
+              <button class="subtle-button" id="insightsNewConversation" type="button">新对话</button>
+            </header>
+            <div class="insights-list" id="insightsQaList"></div>
+          </section>
+          <section class="insights-section" aria-labelledby="insightsAnnotationsHeading">
+            <header>
+              <div>
+                <h3 id="insightsAnnotationsHeading">批注</h3>
+                <p id="insightsAnnotationsSummary">读取本机保存的批注…</p>
+              </div>
+            </header>
+            <div class="insights-list" id="insightsAnnotationList"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="insights-view conversation-view" id="conversationView" hidden>
+        <div class="conversation-scroll">
+          <header class="page-heading">
+            <div>
+              <span class="section-kicker">CONVERSATIONS</span>
+              <h2>对话</h2>
+            </div>
+            <div class="conversation-heading-actions">
+              <button class="secondary-button" id="refreshConversationHistory" type="button">
+                <svg><use href="#i-refresh"/></svg>
+                刷新
+              </button>
+              <button class="secondary-button" id="conversationNewChat" type="button">新对话</button>
+            </div>
+          </header>
+          <div class="conversation-toolbar">
+            <label class="library-search">
+              <svg><use href="#i-search"/></svg>
+              <input id="conversationSearch" type="search" placeholder="搜索问题、回答或文章…" autocomplete="off">
+            </label>
+            <select id="conversationArticleFilter" aria-label="按文章筛选对话">
+              <option value="">全部文章</option>
+            </select>
+          </div>
+          <div class="conversation-workspace">
+            <aside class="conversation-history-pane" aria-label="历史对话">
+              <div class="conversation-history-heading">
+                <strong>历史</strong>
+                <span id="conversationHistoryCount">0</span>
+              </div>
+              <div class="conversation-list" id="conversationList"></div>
+            </aside>
+            <section class="conversation-chat-pane" aria-label="完整对话内容">
+              <header class="conversation-chat-header" id="conversationChatHeader">
+                <div>
+                  <strong>选择一段对话</strong>
+                </div>
+              </header>
+              <div class="conversation-chat-scroll" id="conversationChat" tabindex="0"
+                   aria-label="AI 对话消息列表"></div>
+              <div class="conversation-chat-footer" id="conversationChatFooter" hidden>
+                <button class="conversation-delete-button" id="conversationDelete" type="button">
+                  删除对话
+                </button>
+                <button class="primary-button" id="conversationContinue" type="button">
+                  在原文继续
+                </button>
+              </div>
+            </section>
+          </div>
+          <div class="jobs-empty" id="conversationEmpty" hidden>
+            <strong>暂无对话</strong>
+            <p>在原文提问后，完整问答会显示在这里。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <input id="jsonFileInput" type="file" accept=".json,application/json" multiple hidden>
+
+  <dialog class="app-dialog analysis-dialog" id="analysisDialog">
+    <form id="analysisForm" method="dialog">
+      <header class="dialog-header">
+        <div>
+          <span class="section-kicker">NEW CLOSE READING</span>
+          <h2>把一篇外刊变成精读工作区</h2>
+          <p>粘贴完整英文正文。模型会按现有精读 skill 的结构逐段分析并生成可管理的 JSON。</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+          <svg><use href="#i-close"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog-body analysis-layout">
+        <div class="analysis-main">
+          <div class="api-readiness" id="analysisApiWarning" hidden>
+            <span class="api-readiness-icon"><svg><use href="#i-settings"/></svg></span>
+            <div><strong>还没有配置模型 API</strong><p>先填写 Base URL、模型和 API Key，才能开始分析。</p></div>
+            <button type="button" data-open-api-settings>现在配置</button>
+          </div>
+
+          <div class="two-field-row">
+            <label class="field">
+              <span>英文标题 <small>可选</small></span>
+              <input id="articleTitle" type="text" placeholder="例如 The future of attention">
+            </label>
+            <label class="field">
+              <span>来源与日期 <small>可选</small></span>
+              <input id="articleSource" type="text" placeholder="例如 The Economist / 2026-12-05">
+            </label>
+          </div>
+
+          <label class="field article-field">
+            <span class="field-label-row">
+              <span>英文原文 <b>必填</b></span>
+              <small id="articleCounts">0 words · 0 characters</small>
+            </span>
+            <textarea id="articleText" rows="18" spellcheck="false" placeholder="Paste the full English article here. Markdown paragraphs and line breaks are both accepted."></textarea>
+          </label>
+
+          <label class="field">
+            <span>额外学习重点 <small>可选</small></span>
+            <input id="analysisFocus" type="text" placeholder="例如：多讲让步与转折句式；重点练口语复述">
+          </label>
+        </div>
+
+        <aside class="analysis-options">
+          <div class="option-card">
+            <span class="section-kicker">MODEL ROUTE</span>
+            <div class="model-summary">
+              <span class="api-dot" id="analysisApiDot"></span>
+              <div><strong id="analysisModelName">尚未配置模型</strong><small id="analysisApiLabel">API 设置</small></div>
+            </div>
+            <label class="field compact-field analysis-model-field">
+              <span>当前主模型</span>
+              <select id="analysisModelSelect"></select>
+            </label>
+            <div class="model-chain-preview" id="analysisModelChain" aria-label="本次模型链"></div>
+            <button type="button" class="subtle-button full-width" data-open-api-settings>更改模型 API</button>
+          </div>
+
+          <div class="option-card">
+            <label class="field compact-field">
+              <span>主动练习数量</span>
+              <select id="exerciseCount">
+                <option value="10">10 道 · 轻量</option>
+                <option value="14" selected>14 道 · 标准</option>
+                <option value="18">18 道 · 深入</option>
+              </select>
+            </label>
+            <p class="option-help">文章较短时，模型可在 10-18 道范围内自行调整。</p>
+          </div>
+
+          <div class="option-card">
+            <span class="field-label-row"><span>解析程度</span><small id="analysisDepthHint">影响生成内容的密度</small></span>
+            <div class="segmented-control" id="analysisDepthControl" role="radiogroup" aria-label="解析程度">
+              <button type="button" data-depth="basic" role="radio">基础</button>
+              <button type="button" data-depth="standard" role="radio" aria-checked="true">标准</button>
+              <button type="button" data-depth="advanced" role="radio">高阶</button>
+            </div>
+            <p class="option-help" id="analysisDepthHelp">标准：只挑值得掌握的表达，约 14 道混合练习。</p>
+          </div>
+
+          <div class="option-card estimate-card">
+            <span class="section-kicker">TOKEN &amp; COST ESTIMATE</span>
+            <div class="estimate-grid" id="analysisEstimate">
+              <div><span>预计输入</span><strong>—</strong></div>
+              <div><span>预计输出</span><strong>—</strong></div>
+              <div><span>最坏费用</span><strong>—</strong></div>
+              <div><span>最多调用</span><strong>—</strong></div>
+            </div>
+            <p class="option-help" id="analysisEstimateNote">填写文章后实时估算，不代表实际账单。</p>
+          </div>
+
+          <label class="inline-check compact-check">
+            <input id="analysisSaveRawInput" type="checkbox">
+            <span><strong>保存本次原始文章输入</strong><small>仅在本机数据目录保留，默认关闭。</small></span>
+          </label>
+
+        </aside>
+      </div>
+
+      <div class="form-error" id="analysisError" role="alert" hidden></div>
+      <footer class="dialog-footer">
+        <p class="footer-hint">提交后会立即转入后台解析。你可以继续浏览文章或关闭页面，完成后工作台会提示。</p>
+        <div>
+          <button class="secondary-button" type="button" data-close-dialog>取消</button>
+          <button class="primary-button" id="generateStudy" type="submit">
+            <svg><use href="#i-spark"/></svg>
+            <span>提交后台解析</span>
+          </button>
+        </div>
+      </footer>
+
+    </form>
+  </dialog>
+
+  <dialog class="app-dialog settings-dialog" id="settingsDialog">
+    <form id="settingsForm" method="dialog">
+      <header class="dialog-header">
+        <div>
+          <span class="section-kicker">WORKSPACE SETTINGS</span>
+          <h2>工作台设置</h2>
+          <p>按分区管理文章库、模型连接、请求限制与费用安全。</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+          <svg><use href="#i-close"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body settings-body">
+        <div class="settings-layout">
+          <aside class="settings-nav" aria-label="设置分区" tabindex="0">
+            <span class="settings-nav-title">快速跳转</span>
+            <button type="button" data-settings-target="settingsLibrary">文章库</button>
+            <button type="button" data-settings-target="settingsAppearance">界面与默认</button>
+            <button type="button" data-settings-target="settingsModels">模型列表</button>
+            <button type="button" data-settings-target="settingsConnection">模型连接</button>
+            <button type="button" data-settings-target="settingsLimits">请求限制</button>
+            <button type="button" data-settings-target="settingsBilling">费用与预算</button>
+            <button type="button" data-settings-target="settingsSafety">修复与安全</button>
+          </aside>
+
+          <div class="settings-content">
+            <section class="settings-panel" id="settingsLibrary">
+              <div class="settings-section-heading">
+                <div>
+                  <span class="section-kicker">01 · ARTICLE LIBRARY</span>
+                  <h3>文章库</h3>
+                  <p>新生成和导入的精读 JSON 会保存到这里。</p>
+                </div>
+              </div>
+              <div class="settings-field-stack">
+                <label class="field">
+                  <span>文章库文件夹</span>
+                  <span class="path-input-row">
+                    <input id="libraryPath" type="text" autocomplete="off" spellcheck="false"
+                           placeholder="/Users/your-name/Documents/EnglishDocs/data/studies">
+                    <button class="secondary-button path-picker-button" id="chooseLibraryPath" type="button">
+                      选择文件夹
+                    </button>
+                  </span>
+                  <small id="libraryPathHint">会递归扫描此文件夹下的精读 JSON。</small>
+                </label>
+                <label class="inline-check settings-toggle">
+                  <input id="includeLegacyLibrary" type="checkbox">
+                  <span><strong>同时显示原有文章库</strong><small>保留当前 2026_articles 中的精读文件</small></span>
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settingsAppearance">
+              <div class="settings-section-heading">
+                <div>
+                  <span class="section-kicker">02 · INTERFACE</span>
+                  <h3>界面与默认模型</h3>
+                  <p>字号会同步到工作台与精读正文。</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <label class="field">
+                  <span>界面字号</span>
+                  <select id="fontSizeSelect" aria-label="调整界面字号">
+                    <option value="normal">标准字号</option>
+                    <option value="large">大字号</option>
+                    <option value="xlarge">特大字号</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>当前主模型</span>
+                  <select id="quickModelSwitch" aria-label="切换当前模型">
+                    <option value="">暂无模型</option>
+                  </select>
+                </label>
+              </div>
+              <div class="settings-theme-picker">
+                <div class="settings-theme-heading">
+                  <div>
+                    <strong id="themePickerTitle">阅读主题</strong>
+                    <p id="themePickerHelp">主题会同步到工作台与精读页面，并保存在当前浏览器。</p>
+                  </div>
+                  <svg aria-hidden="true"><use href="#i-palette"/></svg>
+                </div>
+                <div class="theme-options settings-theme-options" role="radiogroup" aria-labelledby="themePickerTitle">
+                  <label class="theme-option theme-option-paper">
+                    <input type="radio" name="workbenchTheme" value="paper" aria-describedby="themePickerHelp" checked>
+                    <span class="theme-preview" aria-hidden="true">
+                      <span class="theme-preview-rail"></span>
+                      <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
+                      <span class="theme-preview-accent"></span>
+                    </span>
+                    <span class="theme-option-copy"><strong>纸墨</strong><small>暖白纸面 · 珊瑚点缀</small></span>
+                    <span class="theme-selected-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+                  </label>
+                  <label class="theme-option theme-option-forest">
+                    <input type="radio" name="workbenchTheme" value="forest" aria-describedby="themePickerHelp">
+                    <span class="theme-preview" aria-hidden="true">
+                      <span class="theme-preview-rail"></span>
+                      <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
+                      <span class="theme-preview-accent"></span>
+                    </span>
+                    <span class="theme-option-copy"><strong>苔林</strong><small>鼠尾草绿 · 安静自然</small></span>
+                    <span class="theme-selected-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+                  </label>
+                  <label class="theme-option theme-option-midnight">
+                    <input type="radio" name="workbenchTheme" value="midnight" aria-describedby="themePickerHelp">
+                    <span class="theme-preview" aria-hidden="true">
+                      <span class="theme-preview-rail"></span>
+                      <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
+                      <span class="theme-preview-accent"></span>
+                    </span>
+                    <span class="theme-option-copy"><strong>夜幕</strong><small>深色专注 · 低亮度阅读</small></span>
+                    <span class="theme-selected-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+                  </label>
+                  <label class="theme-option theme-option-sea">
+                    <input type="radio" name="workbenchTheme" value="sea" aria-describedby="themePickerHelp">
+                    <span class="theme-preview" aria-hidden="true">
+                      <span class="theme-preview-rail"></span>
+                      <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
+                      <span class="theme-preview-accent"></span>
+                    </span>
+                    <span class="theme-option-copy"><strong>海盐</strong><small>冷调青蓝 · 清爽清醒</small></span>
+                    <span class="theme-selected-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+                  </label>
+                </div>
+                <span class="sr-only" id="themeStatus" role="status" aria-live="polite"></span>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settingsModels">
+              <div class="settings-section-heading">
+                <div>
+                  <span class="section-kicker">03 · MODEL ROUTE</span>
+                  <h3>模型列表与降级</h3>
+                  <p>拖动卡片调整备用顺序，当前主模型会排在最前。</p>
+                </div>
+                <button class="subtle-button" id="addModelButton" type="button">
+                  <svg><use href="#i-plus"/></svg>
+                  添加模型
+                </button>
+              </div>
+              <div class="model-profile-list" id="modelProfileList"></div>
+              <div class="settings-field-grid settings-route-grid">
+                <label class="field">
+                  <span>自动降级数量</span>
+                  <select id="fallbackLimit">
+                    <option value="0">不降级</option>
+                    <option value="1">最多 1 个备用</option>
+                    <option value="2" selected>最多 2 个备用</option>
+                    <option value="3">最多 3 个备用</option>
+                    <option value="4">最多 4 个备用</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>模型最大尝试次数</span>
+                  <input id="maxModelAttempts" type="number" min="1" max="8" value="3">
+                </label>
+                <p class="settings-inline-note" id="fallbackHelp">网络、超时、429、5xx 和 JSON 失败可降级；401 不降级。</p>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settingsConnection">
+              <div class="settings-section-heading">
+                <div>
+                  <span class="section-kicker">04 · CONNECTION</span>
+                  <h3>模型连接</h3>
+                  <p>编辑当前选中的模型配置；密钥只保存在本机边界内。</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <label class="field settings-wide">
+                  <span>配置名称 <b>必填</b></span>
+                  <input id="modelProfileName" type="text" autocomplete="off" placeholder="例如：我的主力模型">
+                </label>
+                <label class="field settings-wide">
+                  <span>API Base URL <b>必填</b></span>
+                  <input id="apiBaseUrl" type="url" autocomplete="url" placeholder="手动填写你自己的 API Base URL">
+                  <small>OpenAI-compatible 地址；若已包含完整接口路径，会直接使用。</small>
+                </label>
+                <label class="field">
+                  <span>API 模式</span>
+                  <select id="apiMode">
+                    <option value="chat">Chat Completions</option>
+                    <option value="responses">Responses API</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>模型名称 <b>必填</b></span>
+                  <input id="apiModel" type="text" autocomplete="off" placeholder="手动填写 API 实际使用的模型名称">
+                </label>
+                <label class="field settings-wide">
+                  <span>API Key <b>必填</b></span>
+                  <span class="secret-input">
+                    <input id="apiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
+                    <button type="button" id="toggleApiKey">显示</button>
+                  </span>
+                  <small id="apiKeyHelp">密钥不会写入文章 JSON、任务状态或访问日志。</small>
+                </label>
+                <label class="field settings-wide">
+                  <span>API Key 存储方式</span>
+                  <select id="apiKeyStorage" aria-describedby="apiKeyStorageHelp">
+                    <option value="session">仅本次浏览器会话 · 默认</option>
+                    <option value="keychain" id="keychainStorageOption" disabled>macOS 钥匙串 · 持久且不写入浏览器</option>
+                    <option value="none">不保存 · 每次任务前重新输入</option>
+                  </select>
+                  <small id="apiKeyStorageHelp">关闭浏览器后，会话密钥自动失效。</small>
+                </label>
+                <label class="field settings-wide">
+                  <span>自定义 CA 证书 <small>可选</small></span>
+                  <input id="caCertificateFile" type="text" autocomplete="off" spellcheck="false"
+                         placeholder="留空时自动使用系统证书包">
+                  <small>公司代理或自签名 HTTPS 接口需要 PEM 证书绝对路径。</small>
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settingsLimits">
+              <div class="settings-section-heading">
+                <div>
+                  <span class="section-kicker">05 · REQUEST LIMITS</span>
+                  <h3>请求与输出限制</h3>
+                  <p>按模型供应商当前规格填写，避免请求越界。</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <label class="field">
+                  <span>单次最大输出 tokens</span>
+                  <input id="maxTokens" type="number" min="1000" max="384000" step="1000" value="16000">
+                  <small id="outputLimitWarning">默认 16K；普通文章通常无需超过 64K。</small>
+                </label>
+                <label class="field">
+                  <span>模型输出上限 tokens</span>
+                  <input id="modelMaxTokens" type="number" min="1000" max="384000" step="1000" value="384000">
+                  <small>自动重试不会超过该上限。</small>
+                </label>
+                <label class="field">
+                  <span>上下文窗口 tokens</span>
+                  <input id="contextWindow" type="number" min="16000" max="2000000" step="1000" value="1000000">
+                  <small>按供应商规格手动填写。</small>
+                </label>
+                <label class="field">
+                  <span>请求超时（秒）</span>
+                  <input id="timeoutSeconds" type="number" min="30" max="3600" step="30" value="300">
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-panel" id="settingsBilling">
+              <div class="settings-section-heading">
+                <div>
+                  <span class="section-kicker">06 · COST CONTROL</span>
+                  <h3>费用与预算</h3>
+                  <p>费用依据本机用量账本估算，不代表供应商最终账单。</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <label class="field">
+                  <span>输入价格 / 百万 tokens</span>
+                  <input id="inputPrice" type="number" min="0" step="0.0001" value="0">
+                </label>
+                <label class="field">
+                  <span>输出价格 / 百万 tokens</span>
+                  <input id="outputPrice" type="number" min="0" step="0.0001" value="0">
+                </label>
+                <label class="field">
+                  <span>费用币种</span>
+                  <input id="priceCurrency" type="text" maxlength="8" value="USD" placeholder="USD">
+                </label>
+                <label class="field">
+                  <span>单次任务预算上限</span>
+                  <input id="taskBudget" type="number" min="0" step="0.0001" value="0">
+                  <small>0 表示不启用单任务预算。</small>
+                </label>
+                <label class="field">
+                  <span>每日预算上限</span>
+                  <input id="dailyBudget" type="number" min="0" step="0.0001" value="0">
+                  <small>按本机用量账本校验，0 表示关闭。</small>
+                </label>
+              </div>
+              <div class="usage-summary-note" id="usageSummary">正在读取本机用量账本…</div>
+            </section>
+
+            <section class="settings-panel" id="settingsSafety">
+              <div class="settings-section-heading">
+                <div>
+                  <span class="section-kicker">07 · SAFETY</span>
+                  <h3>修复与安全</h3>
+                  <p>控制失败重试、人工确认与原始输入保存。</p>
+                </div>
+              </div>
+              <div class="settings-check-grid">
+                <label class="inline-check settings-toggle">
+                  <input id="autoRepairJson" type="checkbox" checked>
+                  <span><strong>JSON 不可解析时整篇重试</strong><small>仍失败时自动切换备用模型。</small></span>
+                </label>
+                <label class="inline-check settings-toggle">
+                  <input id="allowFallback" type="checkbox" checked>
+                  <span><strong>允许自动降级</strong><small>认证失败始终停止，不消耗后续模型。</small></span>
+                </label>
+                <label class="inline-check settings-toggle">
+                  <input id="reviewRepairs" type="checkbox">
+                  <span><strong>局部修复后人工确认</strong><small>关闭时自动接受通过安全校验的字段 Patch。</small></span>
+                </label>
+                <label class="inline-check settings-toggle">
+                  <input id="saveRawInputs" type="checkbox">
+                  <span><strong>默认保存原始文章输入</strong><small>写入本机任务/批次目录，便于重启恢复。</small></span>
+                </label>
+              </div>
+              <div class="security-note">
+                <strong>密钥边界</strong>
+                <p>API Key 只发送到本机服务，再以 HTTPS 请求转发给模型地址。它不会写入文章 JSON、工作台配置或访问日志。</p>
+              </div>
+              <div class="model-editor-actions">
+                <button class="text-danger-button" id="deleteModelButton" type="button">删除当前模型配置</button>
+                <span id="modelEditorStatus"></span>
+              </div>
+              <div class="connection-result" id="connectionResult" hidden></div>
+            </section>
+          </div>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button class="secondary-button" id="testConnection" type="button">测试模型连接</button>
+        <div>
+          <button class="secondary-button" type="button" data-close-dialog>取消</button>
+          <button class="primary-button" id="saveSettingsButton" type="submit">保存设置</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <input id="batchFileInput" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden>
+
+  <dialog class="app-dialog batch-dialog" id="batchDialog">
+    <form id="batchForm" method="dialog">
+      <header class="dialog-header">
+        <div>
+          <span class="section-kicker">BATCH IMPORT</span>
+          <h2>一次导入多篇文章</h2>
+          <p>每个文件成为独立子任务，默认顺序执行；单篇失败不会阻断后续文章。</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+          <svg><use href="#i-close"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body batch-body">
+        <button class="batch-dropzone" id="batchDropzone" type="button">
+          <span class="batch-drop-icon"><svg><use href="#i-upload"/></svg></span>
+          <strong>选择或拖入 .md / .txt 文件</strong>
+          <small>最多 50 篇；标题默认取一级标题或文件名，可继续编辑。</small>
+        </button>
+
+        <section class="batch-route-card">
+          <div>
+            <span class="section-kicker">DEFAULT MODEL ROUTE</span>
+            <div class="model-chain-preview" id="batchModelChain"></div>
+          </div>
+          <div class="batch-global-settings">
+            <label class="field compact-field">
+              <span>默认练习数量</span>
+              <select id="batchExerciseCount">
+                <option value="10">10 道</option>
+                <option value="14" selected>14 道</option>
+                <option value="18">18 道</option>
+              </select>
+            </label>
+            <label class="field compact-field">
+              <span>默认解析程度</span>
+              <select id="batchAnalysisDepth">
+                <option value="basic">基础</option>
+                <option value="standard" selected>标准</option>
+                <option value="advanced">高阶</option>
+              </select>
+            </label>
+            <label class="inline-check compact-check">
+              <input id="batchSaveRawInput" type="checkbox">
+              <span><strong>保存原始输入</strong><small>用于重启恢复，默认关闭。</small></span>
+            </label>
+          </div>
+        </section>
+
+        <div class="batch-table-heading">
+          <strong>待提交文章 <span id="batchArticleCount">0</span></strong>
+          <span id="batchEstimateSummary">选择文件后显示预估费用</span>
+        </div>
+        <div class="batch-article-list" id="batchArticleList"></div>
+        <div class="form-error" id="batchError" role="alert" hidden></div>
+      </div>
+      <footer class="dialog-footer">
+        <p class="footer-hint">API Key 只保存在浏览器与本地任务内存；批次 JSON 不包含密钥。</p>
+        <div>
+          <button class="secondary-button" type="button" data-close-dialog>取消</button>
+          <button class="primary-button" id="submitBatch" type="submit" disabled>
+            <svg><use href="#i-spark"/></svg>
+            <span>加入顺序队列</span>
+          </button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="app-dialog source-import-dialog" id="sourceImportDialog">
+    <header class="dialog-header">
+      <div>
+        <span class="section-kicker">SOURCE IMPORT</span>
+        <h2>从 URL、EPUB 或 RSS 导入</h2>
+        <p>先预览标题、字数、重复和预计模型费用；确认后才加入解析队列。</p>
+      </div>
+      <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <svg><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="dialog-body source-import-body">
+      <div class="source-import-tabs" role="tablist">
+        <button type="button" data-import-kind="url" class="active" role="tab" aria-selected="true">URL</button>
+        <button type="button" data-import-kind="epub" role="tab" aria-selected="false">EPUB</button>
+        <button type="button" data-import-kind="rss" role="tab" aria-selected="false">RSS</button>
+      </div>
+      <div class="source-import-panel" data-import-panel="url">
+        <label class="field"><span>文章链接</span><input id="sourceImportUrl" type="url" placeholder="https://example.com/article"></label>
+      </div>
+      <div class="source-import-panel" data-import-panel="epub" hidden>
+        <label class="field">
+          <span>EPUB 文件</span>
+          <div class="path-input-row">
+            <input id="sourceImportEpubPath" type="text" placeholder="选择 .epub 文件">
+            <button class="secondary-button" id="chooseEpubFile" type="button">选择文件…</button>
+          </div>
+        </label>
+        <label class="inline-check">
+          <input id="sourceImportWholeBook" type="checkbox" checked>
+          <span><strong>导入整本书</strong><small>取消勾选时只预览第一篇。</small></span>
+        </label>
+      </div>
+      <div class="source-import-panel" data-import-panel="rss" hidden>
+        <label class="field"><span>RSS 地址</span><input id="sourceImportRssUrl" type="url" placeholder="https://example.com/feed.xml"></label>
+      </div>
+      <div class="form-error" id="sourceImportError" role="alert" hidden></div>
+      <div class="source-import-preview" id="sourceImportPreview"></div>
+    </div>
+    <footer class="dialog-footer">
+      <p class="footer-hint">预览不会创建文章，也不会产生模型费用。</p>
+      <div>
+        <button class="secondary-button" data-close-dialog type="button">取消</button>
+        <button class="primary-button" id="previewSourceImport" type="button">预览导入</button>
+        <button class="primary-button" id="confirmSourceImport" type="button" disabled>确认并加入批次</button>
+      </div>
+    </footer>
+  </dialog>
+
+  <dialog class="app-dialog dialog-stack jobs-dialog" id="jobsDialog">
+    <header class="dialog-header">
+      <div>
+        <span class="section-kicker">BACKGROUND ANALYSIS</span>
+        <h2>后台解析任务</h2>
+        <p>任务由本地服务持续执行。完成后会保存 JSON 并显示提醒。</p>
+      </div>
+      <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <svg><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="dialog-body jobs-body">
+      <section class="batch-section">
+        <div class="batch-section-heading">
+          <div><span class="section-kicker">ARTICLE BATCHES</span><h3>批次</h3></div>
+          <button class="subtle-button" id="jobsOpenBatchImport" type="button"><svg><use href="#i-plus"/></svg>新建批次</button>
+        </div>
+        <div class="batch-list" id="batchList"></div>
+      </section>
+      <div class="jobs-toolbar">
+        <span id="jobsSummary">后台任务会实时更新</span>
+        <button class="subtle-button" id="clearFinishedJobs" type="button">清除已完成 / 失败</button>
+      </div>
+      <div class="jobs-list" id="jobsList"></div>
+    </div>
+  </dialog>
+
+  <dialog class="app-dialog dialog-stack raw-dialog" id="rawDialog">
+    <header class="dialog-header">
+      <div>
+        <span class="section-kicker">SOURCE OF TRUTH</span>
+        <h2>精读 JSON</h2>
+        <p id="rawDialogSubtitle">文章库中的完整结构化数据。</p>
+      </div>
+      <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <svg><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="dialog-body raw-body">
+      <div class="raw-toolbar">
+        <span id="rawMetaLabel">JSON</span>
+        <div>
+          <button class="subtle-button" id="copyRawJson" type="button"><svg><use href="#i-copy"/></svg>复制 JSON</button>
+          <a class="subtle-button" id="rawDownloadLink" href="#" download><svg><use href="#i-download"/></svg>下载文件</a>
+        </div>
+      </div>
+      <pre id="rawJsonContent"></pre>
+    </div>
+  </dialog>
+
+  <dialog class="confirm-dialog" id="deleteDialog">
+    <span class="confirm-icon"><svg><use href="#i-trash"/></svg></span>
+    <h2>将这篇精读移出文章库？</h2>
+    <p>JSON 文件会被移动到 <code>data/trash</code>，不会永久删除，之后仍可从磁盘恢复。</p>
+    <div class="confirm-actions">
+      <button class="secondary-button" type="button" data-close-dialog>保留文章</button>
+      <button class="danger-button" id="confirmDelete" type="button">移至回收区</button>
+    </div>
+  </dialog>
+
+  <dialog class="app-dialog dialog-stack article-challenge-dialog" id="articleChallengeDialog">
+    <header class="dialog-header">
+      <div>
+        <span class="section-kicker">ARTICLE CHALLENGE</span>
+        <h2>选择挑战文章</h2>
+        <p>用一篇文章的选择/填空练习评估阅读与语言能力（8-10 题）。</p>
+      </div>
+      <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <svg><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="dialog-body">
+      <div class="challenge-list" id="challengeList"></div>
+    </div>
+  </dialog>
+
+  <dialog class="app-dialog plan-prompt-dialog" id="planPromptDialog">
+    <form id="planPromptForm">
+      <header class="dialog-header">
+        <div>
+          <span class="section-kicker">TODAY'S PLAN</span>
+          <h2 id="planPromptTitle">完成计划任务</h2>
+          <p id="planPromptDescription">记录这次任务的实际用时。</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+          <svg><use href="#i-close"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body plan-prompt-body">
+        <label class="field">
+          <span id="planMinutesLabel">实际用时（分钟）</span>
+          <input id="planMinutesInput" type="number" min="1" max="120" step="1" required>
+        </label>
+        <p id="planPromptHint" class="footer-hint"></p>
+        <div class="form-error" id="planPromptError" role="alert" hidden></div>
+      </div>
+      <footer class="dialog-footer">
+        <p class="footer-hint">目标只用于安排节奏，偏差过大时只给调整建议。</p>
+        <div>
+          <button class="secondary-button" type="button" data-close-dialog>取消</button>
+          <button class="primary-button" id="planPromptSubmit" type="submit">确认</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="app-dialog dialog-stack data-safety-dialog" id="dataSafetyDialog">
+    <header class="dialog-header">
+      <div>
+        <span class="section-kicker">DATA SAFETY</span>
+        <h2>数据安全与回收区</h2>
+        <p>检查本地状态、创建可校验快照，并恢复误删的文章。</p>
+      </div>
+      <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <svg><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="dialog-body data-safety-body">
+      <section class="data-safety-section" aria-labelledby="dataHealthHeading">
+        <header>
+          <div>
+            <h3 id="dataHealthHeading">数据体检</h3>
+            <p id="dataHealthSummary">正在检查本机数据…</p>
+          </div>
+          <button class="secondary-button" id="refreshDataSafety" type="button">重新检查</button>
+        </header>
+        <div class="data-health-grid" id="dataHealthGrid"></div>
+        <div class="data-diagnostics-list" id="dataDiagnosticsList"></div>
+        <div class="data-migration-row">
+          <div>
+            <strong>数据迁移</strong>
+            <small id="dataMigrationSummary">检查旧 schema 是否需要升级。</small>
+          </div>
+          <button class="secondary-button" id="previewDataMigration" type="button">预览迁移</button>
+        </div>
+      </section>
+
+      <section class="data-safety-section" aria-labelledby="dataSnapshotsHeading">
+        <header>
+          <div>
+            <h3 id="dataSnapshotsHeading">状态快照</h3>
+            <p id="dataSnapshotPolicyText">最近备份列在下方；每日快照与总量会按保留策略自动清理，恢复前会先创建“恢复前”快照。</p>
+          </div>
+          <button class="primary-button" id="createDataSnapshot" type="button">立即备份</button>
+        </header>
+        <div class="data-safety-list" id="dataSnapshotList"></div>
+      </section>
+
+      <section class="data-safety-section restore-preview-section" id="restorePreviewSection"
+               aria-labelledby="restorePreviewHeading" hidden>
+        <header>
+          <div>
+            <span class="section-kicker">RESTORE PREVIEW</span>
+            <h3 id="restorePreviewHeading">恢复预览</h3>
+            <p id="restorePreviewSummary">选择快照后加载将新增、覆盖和跳过的文件。</p>
+          </div>
+          <button class="subtle-button" id="closeRestorePreview" type="button">关闭预览</button>
+        </header>
+        <div class="restore-preview-body">
+          <div class="restore-preview-loading" id="restorePreviewLoading" hidden>
+            <span class="loader-ring"></span>
+            <p>正在读取快照清单并比对当前文件…</p>
+          </div>
+          <div class="restore-preview-stats" id="restorePreviewStats"></div>
+          <p class="restore-preview-note">
+            恢复只会写入快照中的文件；快照之外的新文件不会被删除。覆盖前会先自动创建一份“恢复前”快照。
+          </p>
+          <div class="restore-preview-list" id="restorePreviewList"
+               aria-label="恢复文件变更清单" tabindex="0"></div>
+          <div class="restore-preview-actions">
+            <button class="secondary-button" id="cancelRestorePreview" type="button">取消</button>
+            <button class="primary-button" id="confirmRestorePreview" type="button" disabled>确认恢复</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="data-safety-section" aria-labelledby="trashHeading">
+        <header>
+          <div>
+            <h3 id="trashHeading">回收区</h3>
+            <p id="trashSummary">文章移入回收区后仍可恢复。</p>
+          </div>
+          <button class="secondary-button" id="refreshTrash" type="button">刷新回收区</button>
+        </header>
+        <div class="data-safety-list trash-list" id="trashList"></div>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog class="confirm-dialog data-delete-preview-dialog" id="dataDeletePreviewDialog">
+    <span class="confirm-icon"><svg><use href="#i-trash"/></svg></span>
+    <h2 id="dataDeletePreviewTitle">确认删除</h2>
+    <p id="dataDeletePreviewMessage">删除前请确认目标与影响范围。</p>
+    <dl class="data-delete-preview-details" id="dataDeletePreviewDetails"></dl>
+    <div class="confirm-actions">
+      <button class="secondary-button" type="button" data-close-dialog>取消</button>
+      <button class="danger-button" id="confirmDataDeletePreview" type="button">确认删除</button>
+    </div>
+  </dialog>
+
+  <dialog class="app-dialog html-export-dialog" id="htmlExportDialog">
+    <header class="dialog-header">
+      <div>
+        <span class="section-kicker">STANDALONE HTML EXPORT</span>
+        <h2>导出单篇精读 HTML</h2>
+        <p id="htmlExportArticleLabel">准备当前文章…</p>
+      </div>
+      <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <svg><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="dialog-body html-export-body">
+      <fieldset class="export-mode-fieldset">
+        <legend>词典</legend>
+        <label class="export-mode-row">
+          <input type="radio" name="htmlExportMode" value="none" checked>
+          <span><strong>不内嵌离线词典</strong><small id="htmlExportSizeNone">约 —</small></span>
+        </label>
+        <label class="export-mode-row">
+          <input type="radio" name="htmlExportMode" value="builtin">
+          <span><strong>内嵌内置柯林斯词典</strong><small id="htmlExportSizeBuiltin">约 —</small></span>
+        </label>
+        <label class="export-mode-row">
+          <input type="radio" name="htmlExportMode" value="custom">
+          <span><strong>内嵌自定义词典</strong><small id="htmlExportCustomStatus">尚未选择</small></span>
+        </label>
+      </fieldset>
+      <div class="export-custom-controls" id="exportCustomControls" hidden>
+        <label class="field">
+          <span>本地词典文件</span>
+          <div class="path-input-row">
+            <input id="htmlExportCustomPath" type="text" placeholder="选择 .mdx / .sqlite / .json.gz 文件">
+            <button class="secondary-button" id="chooseHtmlDictionary" type="button">选择词典…</button>
+          </div>
+        </label>
+        <div class="form-error" id="htmlExportError" role="alert" hidden></div>
+        <button class="secondary-button" id="prepareHtmlDictionary" type="button">登记并准备词典</button>
+      </div>
+      <label class="inline-check export-online-check">
+        <input id="htmlExportOnlineFallback" type="checkbox">
+        <span><strong>允许在线词典兜底</strong></span>
+      </label>
+      <label class="field">
+        <span>文件名</span>
+        <input id="htmlExportFilename" type="text" maxlength="160">
+      </label>
+      <div class="html-export-stage" id="htmlExportStage" role="status" aria-live="polite"></div>
+      <p class="html-export-note">
+        关闭在线兜底时，导出文件完全离线；词典未命中的词仍可查本篇词表。体积与隐私提示不可折叠，导出不会改动文章或学习进度。
+      </p>
+    </div>
+    <footer class="dialog-footer">
+      <div>
+        <button class="secondary-button" type="button" data-close-dialog>取消</button>
+        <button class="primary-button" id="generateHtmlExport" type="button">生成并下载</button>
+      </div>
+    </footer>
+  </dialog>
+
+  <dialog class="app-dialog command-palette-dialog" id="commandPaletteDialog">
+    <h2 class="sr-only" id="commandPaletteTitle">全文搜索与命令面板</h2>
+    <div class="command-palette-shell">
+      <header class="command-palette-input-row">
+        <svg aria-hidden="true"><use href="#i-search"/></svg>
+        <label class="sr-only" for="commandPaletteInput">搜索文章、段落、词汇、句型、错题或批注</label>
+        <input id="commandPaletteInput" type="search" autocomplete="off" autofocus
+               placeholder="搜索你记得的表达、错题或一句批注…"
+               aria-controls="commandSearchResults" aria-describedby="commandPaletteSummary">
+        <kbd>ESC</kbd>
+        <button class="dialog-close" id="closeCommandPalette" type="button" aria-label="关闭全文搜索">
+          <svg><use href="#i-close"/></svg>
+        </button>
+      </header>
+      <div class="command-palette-filters">
+        <label>
+          <span>内容类型</span>
+          <select id="commandSearchType">
+            <option value="all">全部类型</option>
+            <option value="article">文章</option>
+            <option value="paragraph">段落</option>
+            <option value="vocabulary">词汇</option>
+            <option value="pattern">句型</option>
+            <option value="mistake">错题</option>
+            <option value="annotation">批注</option>
+          </select>
+        </label>
+        <label>
+          <span>来源</span>
+          <select id="commandSearchSource"><option value="">全部来源</option></select>
+        </label>
+        <label>
+          <span>年份</span>
+          <select id="commandSearchYear"><option value="">全部年份</option></select>
+        </label>
+        <label>
+          <span>阅读状态</span>
+          <select id="commandSearchStatus">
+            <option value="">全部状态</option>
+            <option value="unread">未开始</option>
+            <option value="reading">阅读中</option>
+            <option value="completed">已完成</option>
+          </select>
+        </label>
+        <button class="subtle-button" id="clearCommandFilters" type="button">清除筛选</button>
+      </div>
+      <div class="command-palette-suggestions" id="commandSuggestions" hidden>
+        <span>搜索建议</span>
+        <div id="commandSuggestionList"></div>
+      </div>
+      <div class="command-palette-status-row">
+        <span id="commandPaletteSummary" role="status" aria-live="polite">
+          输入关键词开始搜索
+        </span>
+        <span id="commandPaletteShortcutHint">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
+      </div>
+      <div class="command-search-results" id="commandSearchResults"></div>
+      <div class="command-search-empty" id="commandSearchEmpty" hidden>
+        <span class="command-empty-mark" aria-hidden="true">⌕</span>
+        <strong>没有找到匹配内容</strong>
+        <p>可以清除筛选、换一个表达，或重建本机搜索索引。</p>
+        <div>
+          <button class="secondary-button" id="emptyClearCommandFilters" type="button">清除筛选</button>
+          <button class="secondary-button" id="emptyRebuildSearchIndex" type="button">重建搜索索引</button>
+        </div>
+      </div>
+      <footer class="command-palette-footer">
+        <span>搜索只读取本机文章与学习数据</span>
+        <button class="subtle-button" id="rebuildSearchIndex" type="button">重建索引</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="confirm-dialog annotation-delete-dialog" id="annotationDeleteDialog">
+    <span class="confirm-icon"><svg><use href="#i-trash"/></svg></span>
+    <h2>删除这条批注？</h2>
+    <p>原文不会被修改，但这句笔记和高亮会从本篇批注中移除。</p>
+    <div class="confirm-actions">
+      <button class="secondary-button" type="button" data-close-dialog>保留批注</button>
+      <button class="danger-button" id="confirmAnnotationDelete" type="button">删除批注</button>
+    </div>
+  </dialog>
+
+  <dialog class="app-dialog manual-vocab-dialog" id="manualVocabDialog">
+    <form id="manualVocabForm">
+      <header class="dialog-header">
+        <div>
+          <span class="section-kicker">MANUAL VOCABULARY</span>
+          <h2>手动加入词汇本</h2>
+          <p>词典没有收录这个表达，请补充释义后再加入；内容只保存在本机。</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
+          <svg><use href="#i-close"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body manual-vocab-body">
+        <label class="field">
+          <span>表达</span>
+          <input id="manualVocabTerm" type="text" readonly>
+        </label>
+        <label class="field">
+          <span>释义 <b>必填</b></span>
+          <textarea id="manualVocabMeaning" rows="2" placeholder="例如：持续消耗资金 / 逐步削弱可信度"></textarea>
+        </label>
+        <div class="settings-field-grid">
+          <label class="field">
+            <span>词性 / 类型</span>
+            <input id="manualVocabPos" type="text" placeholder="phrase / verb / noun">
+          </label>
+          <label class="field">
+            <span>分级</span>
+            <select id="manualVocabTier">
+              <option value="must_master">必掌握</option>
+              <option value="writing_upgrade">写作升级</option>
+              <option value="obscure">进阶难点</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>例句 <small>可选</small></span>
+          <textarea id="manualVocabExample" rows="2" placeholder="自己写一句可用于写作或口语的例句。"></textarea>
+        </label>
+        <label class="field">
+          <span>笔记 <small>可选</small></span>
+          <textarea id="manualVocabNotes" rows="2" placeholder="记录搭配、语气或使用场景。"></textarea>
+        </label>
+        <div class="form-error" id="manualVocabError" role="alert" hidden></div>
+      </div>
+      <footer class="dialog-footer">
+        <p class="footer-hint">词典未收录不等于不能学习；手动释义会参与复习队列。</p>
+        <div>
+          <button class="secondary-button" type="button" data-close-dialog>取消</button>
+          <button class="primary-button" id="saveManualVocab" type="submit">加入词汇本</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <span class="sr-only" id="sidebarResizeStatus" role="status" aria-live="polite"></span>
+  <div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <template id="emptyLibraryTemplate">
+    <div class="library-empty">
+      <span class="empty-glyph">¶</span>
+      <strong>文章库还是空的</strong>
+      <p>粘贴一篇英文，或导入已有精读 JSON。</p>
+    </div>
+  </template>
+
+  <script src="/assets/learning-state.js"></script>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>

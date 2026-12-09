@@ -1,0 +1,18 @@
+{
+  "name": "periodical-study-workbench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:python && npm run test:node && npm run test:browser",
+    "test:python": "python3 -m unittest discover -s tests -v",
+    "test:contracts": "python3 -m unittest discover -s tests -p 'test_contracts_*.py' -v",
+    "test:traceability": "python3 -m unittest discover -s tests -p 'test_requirements_traceability.py' -v",
+    "test:node": "node --test tests/test_learning_sync.mjs",
+    "test:browser": "playwright test",
+    "test:browser:headed": "playwright test --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.52.0",
+    "axe-core": "4.14.1"
+  }
+}

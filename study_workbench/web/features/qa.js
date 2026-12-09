@@ -1,0 +1,704 @@
+/** Article-grounded AI question drawer with citations, estimates, unlimited
+    follow-ups, locally persisted conversation history, and cross-view jumps. */
+  const QA_CONFIDENCE_LABELS = {
+    low: "低置信度",
+    medium: "中等置信度",
+    high: "高置信度",
+  };
+
+  function qaPanel() {
+    return state.qaPanel;
+  }
+
+  function normalizeQaSelection(selection) {
+    if (!selection || typeof selection !== "object") return null;
+    const quote = String(selection.quote || "").replace(/\s+/g, " ").trim();
+    if (!quote) return null;
+    const start = Math.max(0, Number(selection.start_offset) || 0);
+    return {
+      quote,
+      text_kind: selection.text_kind === "cn" ? "cn" : "en",
+      start_offset: start,
+      end_offset: Math.max(start, Number(selection.end_offset) || start),
+    };
+  }
+
+  function sameQaSelection(left, right) {
+    if (!left || !right) return left === right;
+    return (
+      left.quote === right.quote &&
+      left.text_kind === right.text_kind &&
+      Number(left.start_offset) === Number(right.start_offset) &&
+      Number(left.end_offset) === Number(right.end_offset)
+    );
+  }
+
+  function qaArticleUid() {
+    const article = state.activeArticle;
+    return String(article?.article_uid || article?.id || "");
+  }
+
+  function qaConversationLabel(conversation) {
+    const first = Array.isArray(conversation.turns) ? conversation.turns[0] : null;
+    const question = String(first?.question || "未命名对话").slice(0, 26);
+    const when = formatDate(conversation.created_at || first?.created_at || "");
+    const paragraph = Number(conversation.paragraph_index) + 1;
+    return `${when || "—"} · P${paragraph} · ${question}`;
+  }
+
+  function renderQaHistoryBar() {
+    const panel = qaPanel();
+    const bar = $("#qaHistoryBar");
+    const select = $("#qaConversationSelect");
+    if (!bar || !select) return;
+    bar.hidden = !panel.articleId;
+    const conversations = Array.isArray(panel.history) ? panel.history : [];
+    select.innerHTML =
+      '<option value="">新对话</option>' +
+      conversations
+        .map(
+          (conversation) =>
+            `<option value="${escapeHTML(conversation.thread_id)}">${escapeHTML(
+              qaConversationLabel(conversation)
+            )}</option>`
+        )
+        .join("");
+    const active = conversations.find(
+      (conversation) => conversation.thread_id === panel.threadId
+    );
+    select.value = active ? active.thread_id : "";
+    $("#qaHistorySummary").textContent = panel.historyLoading
+      ? "正在读取…"
+      : conversations.length
+        ? `${conversations.length} 个历史对话`
+        : "暂无历史对话";
+  }
+
+  async function loadQaHistory({ quiet = false } = {}) {
+    const panel = qaPanel();
+    if (!panel.articleId) return;
+    const articleUid = qaArticleUid();
+    const sequence = ++panel.historySeq;
+    panel.historyLoading = true;
+    renderQaHistoryBar();
+    try {
+      const payload = await requestJSON(
+        `/api/qa/history?article_uid=${encodeURIComponent(articleUid)}`
+      );
+      if (sequence !== panel.historySeq || panel.articleId !== state.activeId) return;
+      panel.history = Array.isArray(payload.conversations)
+        ? payload.conversations
+        : [];
+      panel.historyLoading = false;
+      renderQaHistoryBar();
+    } catch (error) {
+      if (sequence !== panel.historySeq) return;
+      panel.historyLoading = false;
+      renderQaHistoryBar();
+      if (!quiet) {
+        showToast("无法读取历史对话", error.message, "error");
+      }
+    }
+  }
+
+  async function openQaConversation(threadId) {
+    const panel = qaPanel();
+    const requested = String(threadId || "").trim();
+    if (!requested) {
+      startNewQaConversation({ focusInput: false });
+      return;
+    }
+    if (panel.busy) {
+      showToast("请稍候", "当前回答生成中，完成后可再切换对话。", "error");
+      return;
+    }
+    try {
+      const payload = await requestJSON(
+        `/api/qa/thread?thread_id=${encodeURIComponent(requested)}`
+      );
+      if (panel.articleId !== state.activeId) return;
+      const thread = payload.thread || {};
+      panel.threadId = requested;
+      panel.turns = Array.isArray(thread.turns) ? thread.turns : [];
+      panel.paragraphIndex = Math.max(
+        0,
+        Number(thread.paragraph_index) || 0
+      );
+      panel.selection =
+        thread.selected_passage &&
+        typeof thread.selected_passage === "object"
+          ? normalizeQaSelection(thread.selected_passage)
+          : null;
+      panel.paragraphContext = null;
+      panel.contextLoading = false;
+      panel.contextError = "";
+      panel.estimate = null;
+      panel.question = "";
+      panel.error = "";
+      $("#qaQuestionInput").value = "";
+      renderQaHistoryBar();
+      void loadQaParagraphContext(state.activeId, panel.paragraphIndex);
+      renderQaDrawer();
+    } catch (error) {
+      panel.error = `无法打开历史对话：${error.message}`;
+      renderQaDrawer();
+    }
+  }
+  window.openQaConversation = openQaConversation;
+
+  window.startNewQaConversation = function startNewQaConversation({
+    focusInput = true,
+  } = {}) {
+    const panel = qaPanel();
+    if (panel.busy) {
+      showToast("请稍候", "当前回答生成中，完成后可再开新对话。", "error");
+      return;
+    }
+    panel.threadId = "";
+    panel.turns = [];
+    panel.selection = null;
+    panel.estimate = null;
+    panel.question = "";
+    panel.error = "";
+    panel.paragraphContext = null;
+    panel.contextLoading = false;
+    panel.contextError = "";
+    $("#qaQuestionInput").value = "";
+    renderQaHistoryBar();
+    renderQaParagraphContext();
+    renderQaDrawer();
+    void loadQaParagraphContext(state.activeId, panel.paragraphIndex);
+    if (focusInput) {
+      window.requestAnimationFrame(() =>
+        $("#qaQuestionInput")?.focus({ preventScroll: true })
+      );
+    }
+  }
+
+  function renderQaParagraphContext() {
+    const panel = qaPanel();
+    const section = $("#qaCurrentParagraph");
+    if (!section) return;
+    section.hidden = !panel.articleId;
+    section.classList.toggle("is-collapsed", Boolean(panel.paragraphCollapsed));
+    const context = panel.paragraphContext;
+    $("#qaCurrentParagraphHeading").textContent = context
+      ? `当前段落 · P${context.number}`
+      : `当前段落 · P${panel.paragraphIndex + 1}`;
+    $("#qaCurrentParagraphTopic").textContent = context
+      ? context.topic || `第 ${context.number} 段`
+      : "";
+    $("#qaCurrentParagraphEn").textContent = panel.contextLoading
+      ? "正在读取当前段落…"
+      : panel.contextError
+        ? panel.contextError
+        : context?.en || "";
+    const selected = panel.selection;
+    const selectedBox = $("#qaSelectedPassage");
+    selectedBox.hidden = !selected;
+    $("#qaSelectedPassageText").textContent = selected?.quote || "";
+    const translation = $("#qaCurrentParagraphTranslation");
+    const chinese = $("#qaCurrentParagraphCn");
+    chinese.textContent = context?.cn || "";
+    translation.hidden = !context?.cn;
+    translation.open = false;
+    $("#qaLocateCurrentParagraph").disabled = !context;
+    const toggle = $("#qaToggleParagraph");
+    if (toggle) {
+      toggle.textContent = panel.paragraphCollapsed ? "显示原文" : "隐藏原文";
+      toggle.setAttribute(
+        "aria-expanded",
+        String(!panel.paragraphCollapsed)
+      );
+    }
+    $("#qaContextLabel").textContent = selected
+      ? `第 ${panel.paragraphIndex + 1} 段选区提问 · 相邻段落仅作上下文`
+      : `当前第 ${panel.paragraphIndex + 1} 段 · 只发送当前段及相邻段落`;
+  }
+
+  async function loadQaParagraphContext(articleId, paragraphIndex) {
+    const panel = qaPanel();
+    const sequence = ++panel.contextRequestSeq;
+    panel.contextLoading = true;
+    panel.contextError = "";
+    panel.paragraphContext = null;
+    renderQaParagraphContext();
+    try {
+      const payload = await requestJSON(
+        `/api/articles/${encodeURIComponent(articleId)}`
+      );
+      if (
+        sequence !== panel.contextRequestSeq ||
+        panel.articleId !== state.activeId ||
+        panel.paragraphIndex !== paragraphIndex
+      ) {
+        return;
+      }
+      const paragraph = payload.data?.paragraphs?.[paragraphIndex];
+      if (!paragraph) {
+        throw new Error("文章中没有这个段落");
+      }
+      panel.paragraphContext = {
+        number: Number(paragraph.index) || paragraphIndex + 1,
+        topic: String(paragraph.topic || ""),
+        en: String(paragraph.en || ""),
+        cn: String(paragraph.cn || ""),
+      };
+      panel.contextLoading = false;
+      panel.contextError = "";
+      renderQaParagraphContext();
+    } catch (error) {
+      if (sequence !== panel.contextRequestSeq) return;
+      panel.contextLoading = false;
+      panel.contextError = `无法读取当前段落：${error.message}`;
+      renderQaParagraphContext();
+    }
+  }
+
+  function qaCurrentQuestion() {
+    return String($("#qaQuestionInput")?.value || "").trim();
+  }
+
+  function qaEvidenceMarkup(turn) {
+    const evidence = Array.isArray(turn.evidence_paragraphs)
+      ? turn.evidence_paragraphs
+      : [];
+    if (!evidence.length) return "";
+    return `
+      <div class="qa-citations" aria-label="回答引用段落">
+        <span>引用</span>
+        ${evidence
+          .map(
+            (number) =>
+              `<button type="button" data-qa-evidence="${Number(number)}">P${Number(number)}</button>`
+          )
+          .join("")}
+      </div>`;
+  }
+
+  function qaTurnMarkup(turn) {
+    return `
+      <article class="qa-turn">
+        <div class="qa-user-question">
+          <span>你</span>
+          <p>${escapeHTML(turn.question || "")}</p>
+        </div>
+        <div class="qa-ai-answer ${turn.reliable === false ? "is-unreliable" : ""}">
+          <header>
+            <span class="qa-ai-label"><svg aria-hidden="true"><use href="#i-spark"/></svg> AI 回答</span>
+            <span class="qa-scope-badge ${turn.scope === "selected_passage" ? "is-selection" : ""}">
+              ${turn.scope === "selected_passage" ? "围绕选区" : "围绕整段"}
+            </span>
+            <span class="qa-confidence confidence-${escapeHTML(turn.confidence || "low")}">
+              ${escapeHTML(QA_CONFIDENCE_LABELS[turn.confidence] || "低置信度")}
+            </span>
+            ${turn.external_context_needed
+              ? '<span class="qa-context-badge">含外部背景</span>'
+              : '<span class="qa-context-badge is-local">基于原文</span>'}
+            ${turn.cache_hit
+              ? '<span class="qa-cache-badge">缓存命中 · 未重复计费</span>'
+              : ""}
+          </header>
+          <p>${escapeHTML(turn.answer || "").replace(/\n/g, "<br>")}</p>
+          ${turn.reliable === false
+            ? `<div class="qa-unreliable-warning" role="alert">
+                 <strong>此回答不可靠</strong>
+                 <span>${escapeHTML(turn.warning || "回答没有引用原文中的有效段落。")}</span>
+               </div>`
+            : ""}
+          ${qaEvidenceMarkup(turn)}
+          <footer>
+            <span>${escapeHTML(turn.model || turn.model_id || "模型")}</span>
+            ${turn.cache_hit
+              ? "<span>本次费用 0</span>"
+              : `<span>${escapeHTML(turn.currency || "USD")} ${Number(turn.estimated_cost || 0).toFixed(6)}</span>`}
+          </footer>
+        </div>
+      </article>`;
+  }
+
+  window.renderQaDrawer = function renderQaDrawer() {
+    const panel = qaPanel();
+    const article = state.activeArticle;
+    const thread = $("#qaThread");
+    if (!thread || !article) return;
+    renderQaHistoryBar();
+    $("#qaContextLabel").textContent = panel.selection
+      ? `第 ${panel.paragraphIndex + 1} 段选区提问 · 相邻段落仅作上下文`
+      : `当前第 ${panel.paragraphIndex + 1} 段 · 只发送当前段及相邻段落`;
+    const turns = panel.turns.length
+      ? panel.turns.map(qaTurnMarkup).join("")
+      : '<p class="qa-empty-line" id="qaEmptyState">向当前段落提问，回答会标注引用段落和费用。</p>';
+    const loading = panel.busy
+      ? `<div class="qa-loading" role="status">
+           <span></span>
+           <div><strong>正在阅读当前段落并组织回答</strong><small>完成后会显示引用和费用记录。</small></div>
+         </div>`
+      : "";
+    thread.innerHTML = turns + loading;
+    const error = $("#qaError");
+    error.textContent = panel.error || "";
+    error.hidden = !panel.error;
+    const input = $("#qaQuestionInput");
+    const submit = $("#submitQaQuestion");
+    input.disabled = panel.busy;
+    submit.disabled =
+      panel.busy ||
+      panel.estimating ||
+      !qaCurrentQuestion() ||
+      !panel.estimate;
+    submit.innerHTML =
+      panel.busy
+        ? "正在生成…"
+        : "确认并提问";
+    const estimate = $("#qaEstimateText");
+    if (panel.estimating) {
+      estimate.textContent = "正在估算 token 与最坏费用…";
+    } else if (panel.estimate?.cache_hit) {
+      estimate.textContent = "答案已缓存：本次不调用模型，费用为 0。";
+    } else if (panel.estimate) {
+      estimate.textContent =
+        `约 ${panel.estimate.estimated_input_tokens} 输入 + ` +
+        `${panel.estimate.estimated_output_tokens} 输出 token · ` +
+        `最坏 ${panel.estimate.currency} ${Number(panel.estimate.estimated_cost || 0).toFixed(6)}`;
+    } else {
+      estimate.textContent = "输入问题后显示 token 和费用估算。";
+    }
+    $("#qaEstimateModel").textContent =
+      panel.estimate?.models?.[0]
+        ? panel.estimate.models[0].name || panel.estimate.models[0].model || ""
+        : "";
+    if (panel.busy) {
+      thread.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  window.openQaDrawer = function openQaDrawer({
+    paragraphIndex = 0,
+    focus = true,
+    reset = false,
+    selection = undefined,
+  } = {}) {
+    const drawer = $("#qaDrawer");
+    if (!drawer || !state.activeArticle) return;
+    const panel = qaPanel();
+    const requestedParagraph = Math.max(0, Number(paragraphIndex) || 0);
+    const requestedSelection =
+      selection === undefined
+        ? panel.articleId === state.activeId
+          ? panel.selection
+          : null
+        : normalizeQaSelection(selection);
+    const selectionChanged = !sameQaSelection(
+      panel.selection,
+      requestedSelection
+    );
+    if (drawer.hidden) panel.returnFocus = document.activeElement;
+    if (
+      panel.articleId !== state.activeId ||
+      reset ||
+      (panel.threadId &&
+        (panel.paragraphIndex !== requestedParagraph || selectionChanged))
+    ) {
+      panel.articleId = state.activeId;
+      panel.paragraphIndex = requestedParagraph;
+      panel.selection = requestedSelection;
+      panel.paragraphContext = null;
+      panel.paragraphCollapsed = false;
+      panel.contextLoading = false;
+      panel.contextError = "";
+      panel.threadId = "";
+      panel.turns = [];
+      panel.estimate = null;
+      panel.question = "";
+      panel.error = "";
+      $("#qaQuestionInput").value = "";
+      panel.history = [];
+      void loadQaHistory({ quiet: true });
+    } else {
+      panel.paragraphIndex = requestedParagraph;
+      panel.selection = requestedSelection;
+      if (!panel.history.length && !panel.historyLoading) {
+        void loadQaHistory({ quiet: true });
+      }
+    }
+    closeAnnotationDrawer({ restoreFocus: false });
+    drawer.hidden = false;
+    document.body.classList.add("qa-drawer-open");
+    $("#openQaDrawer")?.setAttribute("aria-expanded", "true");
+    if (!panel.contextLoading && !panel.paragraphContext) {
+      void loadQaParagraphContext(state.activeId, requestedParagraph);
+    } else {
+      renderQaParagraphContext();
+    }
+    renderQaDrawer();
+    if (focus) {
+      window.requestAnimationFrame(() =>
+        $("#qaQuestionInput")?.focus({ preventScroll: true })
+      );
+    }
+  }
+
+  window.openQaDrawerForParagraph = function openQaDrawerForParagraph(payload) {
+    openQaDrawer({
+      paragraphIndex: payload.paragraph_index,
+      focus: true,
+      selection: payload.selection || null,
+    });
+  }
+
+  window.closeQaDrawer = function closeQaDrawer({
+    reset = false,
+    restoreFocus = true,
+  } = {}) {
+    const drawer = $("#qaDrawer");
+    if (!drawer) return;
+    const panel = qaPanel();
+    drawer.hidden = true;
+    document.body.classList.remove("qa-drawer-open");
+    $("#openQaDrawer")?.setAttribute("aria-expanded", "false");
+    if (reset) {
+      panel.threadId = "";
+      panel.turns = [];
+      panel.selection = null;
+      panel.paragraphContext = null;
+      panel.paragraphCollapsed = false;
+      panel.contextLoading = false;
+      panel.contextError = "";
+      panel.contextRequestSeq += 1;
+      panel.estimate = null;
+      panel.question = "";
+      panel.error = "";
+      if ($("#qaQuestionInput")) $("#qaQuestionInput").value = "";
+    }
+    const returnTarget = panel.returnFocus;
+    panel.returnFocus = null;
+    if (!restoreFocus) return;
+    window.restoreFocusOrFallback(returnTarget, "#studyFrame");
+  }
+
+  async function requestQaEstimate() {
+    const panel = qaPanel();
+    const question = qaCurrentQuestion();
+    const sequence = ++panel.estimateSeq;
+    panel.question = question;
+    panel.estimate = null;
+    panel.error = "";
+    if (!question) {
+      panel.estimating = false;
+      renderQaDrawer();
+      return;
+    }
+    if (!apiReady()) {
+      panel.estimating = false;
+      panel.error = "原文问答需要模型配置。请先在设置中配置模型和 API Key。";
+      renderQaDrawer();
+      return;
+    }
+    panel.estimating = true;
+    renderQaDrawer();
+    try {
+      const payload = await requestJSON("/api/qa", {
+        method: "POST",
+        body: JSON.stringify({
+          article_uid: state.activeArticle.article_uid || state.activeArticle.id,
+          paragraph_index: panel.paragraphIndex,
+          question,
+          thread_id: panel.threadId,
+          selection: panel.selection,
+          estimate_only: true,
+          models: modelChainForTask(),
+          options: {
+            fallback_limit: state.route.fallbackLimit,
+            max_attempts: state.route.maxAttempts,
+          },
+        }),
+      });
+      if (sequence !== panel.estimateSeq) return;
+      panel.estimate = payload;
+      panel.estimating = false;
+      renderQaDrawer();
+    } catch (error) {
+      if (sequence !== panel.estimateSeq) return;
+      panel.estimating = false;
+      panel.estimate = null;
+      panel.error = `费用估算失败：${error.message}`;
+      renderQaDrawer();
+    }
+  }
+
+  function scheduleQaEstimate() {
+    const panel = qaPanel();
+    window.clearTimeout(panel.estimateTimer);
+    panel.estimateTimer = window.setTimeout(() => void requestQaEstimate(), 320);
+  }
+
+  async function submitQaQuestion(event) {
+    event.preventDefault();
+    const panel = qaPanel();
+    const question = qaCurrentQuestion();
+    if (!question || !panel.estimate || panel.busy) {
+      return;
+    }
+    const sequence = ++panel.answerSeq;
+    panel.busy = true;
+    panel.error = "";
+    renderQaDrawer();
+    try {
+      const payload = await requestJSON("/api/qa", {
+        method: "POST",
+        body: JSON.stringify({
+          article_uid: state.activeArticle.article_uid || state.activeArticle.id,
+          paragraph_index: panel.paragraphIndex,
+          question,
+          thread_id: panel.threadId,
+          selection: panel.selection,
+          models: modelChainForTask(),
+          options: {
+            fallback_limit: state.route.fallbackLimit,
+            max_attempts: state.route.maxAttempts,
+          },
+        }),
+      });
+      if (sequence !== panel.answerSeq) return;
+      panel.threadId = payload.thread_id || panel.threadId;
+      if (payload.selected_passage) {
+        panel.selection = normalizeQaSelection(payload.selected_passage);
+      }
+      const sameCachedTurn =
+        payload.cache_hit &&
+        panel.turns.length &&
+        panel.turns[panel.turns.length - 1].question === question;
+      if (sameCachedTurn) {
+        panel.turns[panel.turns.length - 1] = payload;
+      } else {
+        panel.turns.push(payload);
+      }
+      panel.busy = false;
+      panel.estimate = null;
+      panel.question = "";
+      $("#qaQuestionInput").value = "";
+      renderQaDrawer();
+      void loadQaHistory({ quiet: true });
+      window.setTimeout(() => {
+        const last = $$(".qa-turn").at(-1);
+        last?.scrollIntoView({
+          block: "nearest",
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+        });
+      }, 30);
+    } catch (error) {
+      if (sequence !== panel.answerSeq) return;
+      panel.busy = false;
+      panel.error = `回答失败：${error.message}。原文阅读不会受影响；可直接再次提交重试。`;
+      renderQaDrawer();
+    }
+  }
+
+  window.ensureStudyArticleThenFocusParagraph = function ensureStudyArticleThenFocusParagraph(
+    articleId,
+    paragraphIndex
+  ) {
+    const index = Math.max(0, Number(paragraphIndex) || 0);
+    const send = () => {
+      const frame = $("#studyFrame");
+      if (!frame?.contentWindow) return;
+      frame.contentWindow.postMessage(
+        {
+          type: "periodical-focus-paragraph",
+          paragraph_index: index,
+          term: "",
+        },
+        window.location.origin
+      );
+    };
+    if (state.activeId === articleId && state.view === "study") {
+      send();
+      return;
+    }
+    const target = state.articles.find((item) => item.id === articleId);
+    if (!target) {
+      showToast("找不到文章", "文章可能已被移动，请刷新文章库。", "error");
+      return;
+    }
+    const sequence = ++qaPanel().jumpSeq;
+    selectArticle(articleId, {
+      historyMode: "replace",
+      force: state.activeId === articleId,
+    });
+    const frameTokenAtStart = state.frameToken;
+    const deadline = Date.now() + 12_000;
+    (function waitForFrame() {
+      if (sequence !== qaPanel().jumpSeq) return;
+      const frame = $("#studyFrame");
+      const ready =
+        frame?.contentWindow &&
+        $("#frameLoading")?.hidden &&
+        state.frameToken === frameTokenAtStart &&
+        state.activeId === articleId;
+      if (ready) {
+        send();
+        return;
+      }
+      if (Date.now() >= deadline) {
+        showToast("定位失败", "精读页面还没有加载完成，请稍后再试。", "error");
+        return;
+      }
+      window.setTimeout(waitForFrame, 150);
+    })();
+  }
+
+  $("#openQaDrawer")?.addEventListener("click", () => {
+    const drawer = $("#qaDrawer");
+    if (drawer && !drawer.hidden) {
+      closeQaDrawer();
+      return;
+    }
+    const activeParagraph = Number(state.progress?.[state.activeId]?.activeParagraph || 1);
+    openQaDrawer({ paragraphIndex: Math.max(0, activeParagraph - 1) });
+  });
+  $("#closeQaDrawer")?.addEventListener("click", () => closeQaDrawer());
+  $("#newQaConversation")?.addEventListener("click", () =>
+    startNewQaConversation()
+  );
+  $("#qaConversationSelect")?.addEventListener("change", (event) => {
+    void openQaConversation(event.target.value);
+  });
+  $("#qaQuestionInput")?.addEventListener("input", () => {
+    qaPanel().question = qaCurrentQuestion();
+    qaPanel().estimate = null;
+    scheduleQaEstimate();
+  });
+  $("#qaForm")?.addEventListener("submit", submitQaQuestion);
+  $("#qaThread")?.addEventListener("click", (event) => {
+    const citation = event.target.closest("[data-qa-evidence]");
+    if (!citation) return;
+    const paragraphNumber = Number(citation.dataset.qaEvidence);
+    const articleId = qaPanel().articleId || state.activeId;
+    if (!articleId) return;
+    ensureStudyArticleThenFocusParagraph(articleId, paragraphNumber - 1);
+  });
+  $("#qaLocateCurrentParagraph")?.addEventListener("click", () => {
+    const context = qaPanel().paragraphContext;
+    if (!context) return;
+    ensureStudyArticleThenFocusParagraph(
+      qaPanel().articleId || state.activeId,
+      Math.max(0, context.number - 1)
+    );
+  });
+  $("#qaToggleParagraph")?.addEventListener("click", () => {
+    const panel = qaPanel();
+    panel.paragraphCollapsed = !panel.paragraphCollapsed;
+    renderQaParagraphContext();
+  });
+  $("#qaUseWholeParagraph")?.addEventListener("click", () => {
+    startNewQaConversation();
+  });
+  $("#qaDrawer")?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeQaDrawer();
+    }
+  });

@@ -1,0 +1,1057 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-08",
+  "source": "docs/项目审阅与功能需求设计方案.md",
+  "status_legend": {
+    "implemented": "需求已实现并有通过测试",
+    "partial": "已有部分实现，但仍有明确待完成契约",
+    "not_started": "尚未实现，已有预期失败契约"
+  },
+  "requirements": [
+    {
+      "id": "R01",
+      "title": "统一学习档案与状态中心",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "learning_state.py",
+        "server.py",
+        "web/learning-state.js",
+        "web/features/learning-center.js",
+        "web/features/stats-plan-dashboard.js",
+        "data/learning/workbench.db"
+      ],
+      "acceptance": [
+        "清除浏览器数据后可从服务端恢复阅读进度、练习和最近学习时间",
+        "离线事件恢复网络后只入库一次，刷新不重复累计",
+        "旧 localStorage 迁移幂等且失败时保留原数据",
+        "学习同步状态可访问并支持 revision 冲突合并",
+        "学习中心卡片可紧凑瀑布流排列、自由改宽、排序、折叠并保持滚动位置"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_learning_state.py::LearningStateStoreTests::test_progress_survives_restart_and_stale_revision_is_rejected",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_state.py::LearningStateStoreTests::test_attempt_and_activity_events_are_idempotent_and_use_local_day",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_state.py::LearningStateStoreTests::test_sync_receipt_prevents_duplicate_progress_application",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_state.py::LearningStateStoreTests::test_local_storage_migration_is_idempotent_and_preserves_assets",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_state.py::LearningStateStoreTests::test_learning_payload_merges_fallback_without_regressing_server",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_learning_state_sync_has_accessible_status_and_server_paths",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_learning_state_sync_bootstrap_and_revision_conflict_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_local_migration_and_learning_stats_use_server_state_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_sync.mjs::outbox normalization drops malformed rows and deduplicates operation ids",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_sync.mjs::progress merge preserves the strongest progress and latest active paragraph",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_sync.mjs::article patches coalesce only for the same article while unsent",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_sync.mjs::attempt and activity operations are distinct idempotent entries",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and rank-based assessment entry",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning dashboard cards can be moved and collapsed and persist after reload",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning dashboard packs cards tightly without overlaps and keeps scroll position when adjusting",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning dashboard cards can be freely resized by dragging the corner handle",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning map uses the rank showcase without an assessment card and keeps compact vocabulary and weekly toolbars",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::customizable learning dashboard passes WCAG A/AA automated checks",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R02",
+      "title": "稳定文章身份",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "library.py",
+        "server.py",
+        "data/index/article_registry.json"
+      ],
+      "acceptance": [
+        "文章移动或改名后 UID、进度、难度和错题关联保持不变",
+        "旧短 ID 和路径别名继续可用",
+        "重复正文得到可识别的独立 UID",
+        "编辑同一路径不丢失身份并保留内容历史"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_article_identity.py::ArticleIdentityTests::test_legacy_file_gets_registry_uid_without_rewriting_json",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_article_identity.py::ArticleIdentityTests::test_rename_and_move_keep_uid_canonical_id_and_old_aliases",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_article_identity.py::ArticleIdentityTests::test_editing_same_path_keeps_uid_and_accumulates_content_history",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_article_identity.py::ArticleIdentityTests::test_saved_article_persists_uid_and_independent_duplicate_gets_new_uid",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_article_identity.py::ArticleIdentityTests::test_two_identical_files_created_before_first_scan_remain_distinct",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_article_identity_survives_http_rename_and_resolves_uid_alias",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_duplicate_check_returns_existing_identity_over_http",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R03",
+      "title": "数据备份、损坏恢复与回收区",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "persistence.py",
+        "data_safety.py",
+        "library.py",
+        "server.py",
+        "web/features/data-safety.js"
+      ],
+      "acceptance": [
+        "JSON 损坏时不覆盖原文件并从备份恢复",
+        "快照校验、恢复预览、恢复前快照和删除回执可用",
+        "回收区支持列出、恢复、冲突改名与永久删除",
+        "数据安全界面可访问且危险操作要求明确确认"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_data_safety.py::JsonSafetyTests::test_writes_rotate_backups_and_refuse_to_overwrite_corruption",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_data_safety.py::JsonSafetyTests::test_snapshot_preview_and_restore_are_checksum_verified",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_data_safety.py::JsonSafetyTests::test_diagnostics_reports_corrupt_copies_and_read_only_state",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_data_safety.py::TrashLifecycleTests::test_delete_list_restore_keeps_identity_and_handles_collision",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_data_safety.py::TrashLifecycleTests::test_permanent_delete_keeps_a_receipt",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_data_snapshot_preview_restore_and_health_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_trash_restore_and_permanent_delete_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_corrupt_state_is_preserved_and_reported_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_data_safety_dialog_exposes_backup_restore_and_trash_actions",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_data_safety.py::SnapshotRetentionTests::test_daily_and_total_retention_prune_oldest_snapshots",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_data_safety.py::SnapshotRetentionTests::test_create_snapshot_applies_policy_and_reports_it_in_diagnostics",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "title": "今日学习计划与复习闭环",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "study_plan.py",
+        "server.py",
+        "web/features/stats-plan-dashboard.js",
+        "web/index.html"
+      ],
+      "acceptance": [
+        "新用户只看到明确的起步任务",
+        "组合计划覆盖到期词汇、续读、薄弱练习和句型",
+        "同一学习日计划幂等，完成操作可重复调用",
+        "500 篇文章下计划构建满足性能目标"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_study_plan.py::PlanBuilderTests::test_empty_library_returns_one_first_article_task",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_study_plan.py::PlanBuilderTests::test_combo_plan_avoids_duplicate_articles_and_fits_target",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_study_plan.py::PlanBuilderTests::test_500_articles_build_without_article_file_reads",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_study_plan.py::TodayPlanManagerTests::test_session_is_idempotent_and_completion_is_repeatable",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_study_plan.py::TodayPlanManagerTests::test_preferences_are_persisted_and_validated",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_today_plan_new_user_and_preference_rebuild_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_today_plan_combo_completion_is_idempotent_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_today_plan_panel_is_actionable_and_idempotent_frontend",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R05",
+      "title": "能力测试题库与质量门槛",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "question_bank.py",
+        "assessment.py",
+        "server.py",
+        "web/features/assessment.js"
+      ],
+      "acceptance": [
+        "快速测试无模型也可完成",
+        "题目经过结构、唯一答案、目标词、解析和重复模板门槛",
+        "模型失败时可降级本地题库且不会无限等待",
+        "作答可回写难度校准统计并记录来源"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_quick_exam_runs_without_model_and_records_calibration",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_model_failure_falls_back_to_local_bank",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_failed_model_generation_returns_a_terminal_state",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_exam_generation_stops_at_the_hard_call_limit",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_quality_gate_rejects_ambiguous_duplicate_and_repeated_items",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_seed_question_must_contain_the_seed_in_the_prompt",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_quick_flow_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_local_bank_runs_quick_exam_without_model",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_start_reports_missing_local_bank_without_model",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_final_answer_applies_rank_and_archive_exports",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_assessment_surfaces_local_bank_source_and_fallback_recovery",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning dashboard filters cards and opens assessment from the rank card",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R06",
+      "title": "前端模块化与可访问性",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "web/app.js",
+        "web/core",
+        "web/features",
+        "web/ui",
+        "web/styles"
+      ],
+      "acceptance": [
+        "前端入口保持有界，样式和功能拆分为模块",
+        "键盘操作、焦点返回、移动端布局和 reduced-motion 可用",
+        "关键主题与对话框通过 axe WCAG A/AA 检查",
+        "iframe 消息校验来源、schema 和载荷大小"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_frontend_is_split_into_bounded_es_modules_with_accessibility_guards",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_direct_child_dialogs_use_the_scrollable_stack_layout",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::startup loads split ES modules and focuses the page heading",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::dialog contains focus and restores the trigger after Escape",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::article list and assessment options support arrow-key navigation",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::mobile sidebar opens with focus and Escape returns it to the trigger",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::mobile assessment page has no horizontal overflow",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::route changes focus the destination heading",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::theme, font size, sidebar width, and reading progress survive reload",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::reduced motion suppresses interaction ripples",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::toasts announce status without stealing focus",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::study iframe bridge rejects wrong origins, sources, schemas, and oversized payloads",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::all four reading themes pass WCAG A/AA automated checks",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::assessment and settings dialog pass WCAG A/AA automated checks",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::settings dialog groups controls into navigable sections",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning map uses the homepage-style rank showcase and makes the vocabulary search prominent",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::sidebar prioritizes article management and learning map under the Margin brand",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R07",
+      "title": "本地端口安全、密钥与成本治理",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "security.py",
+        "server.py",
+        "web/features/settings.js",
+        "web/features/state-models.js"
+      ],
+      "acceptance": [
+        "Host、Origin、会话 Cookie 和写请求标识均受校验",
+        "会话、Keychain、不保存三种密钥策略边界正确",
+        "混合币种预算不隐式相加，调用硬上限可终止付费循环",
+        "安全响应头和请求体限制有回归覆盖"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_security.py::LocalRequestGuardTests::test_host_origin_and_write_token_are_enforced",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_security.py::KeychainSecretStoreTests::test_keychain_round_trip_and_hydration_without_filesystem_secret",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_security.py::BudgetGovernanceTests::test_mixed_currencies_produce_separate_budget_violations",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_security.py::BudgetGovernanceTests::test_batch_preview_keeps_currencies_separate",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_local_request_guard_rejects_bad_host_origin_and_csrf",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_security_headers_and_request_size_limit",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_keychain_reference_never_returns_secret_in_http_metadata",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_key_storage_modes_and_security_headers_are_wired",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::key storage options explain session, Keychain, and no-save boundaries",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::session-only API keys do not cross top-level browsing contexts",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R08",
+      "title": "文章库索引与聚合性能",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "article_index.py",
+        "library.py",
+        "server.py"
+      ],
+      "acceptance": [
+        "500 篇文章列表 p95 小于 500ms",
+        "500 篇文章首页聚合 p95 小于 300ms",
+        "文件移动、修改、删除在一个扫描内刷新索引",
+        "索引损坏可重建且不影响文章和学习档案"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_article_index.py::ArticleIndexTests::test_incremental_library_only_parses_changed_files",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_article_index.py::ArticleIndexTests::test_query_filter_sort_cursor_and_rebuild_after_corruption",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_article_index.py::ArticleIndexTests::test_move_modify_and_delete_invalidate_index_in_one_scan",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_article_index.py::ArticleIndexTests::test_500_article_index_p95_stays_under_targets",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_500_article_index_query_and_dashboard_performance",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R09",
+      "title": "精读批注、段落笔记与高亮",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "annotations.py",
+        "server.py",
+        "web/features/annotations.js",
+        "web/core/iframe-bridge.js",
+        "web/styles/annotations.css",
+        "data/learning/annotations.json"
+      ],
+      "acceptance": [
+        "批注使用段落、引用和范围偏移锚定，刷新后仍存在",
+        "原文微调后重新定位，找不到时明确标记待重新定位",
+        "颜色有文字标签并可隐藏显示",
+        "导出 Markdown 包含原文引用、批注和来源"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_annotations.py::AnnotationManagerTests::test_create_persist_and_reanchor_after_text_shift",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_annotations.py::AnnotationManagerTests::test_missing_quote_is_kept_as_needs_relocation_and_export_is_markdown",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_annotations.py::AnnotationManagerTests::test_update_delete_and_automatic_reanchor",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_annotations.py::AnnotationManagerTests::test_validation_rejects_missing_quote_bad_color_and_unsafe_ranges",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::AnnotationContracts::test_annotation_lifecycle_persists_with_a_precise_paragraph_anchor",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::AnnotationContracts::test_annotation_reanchors_after_minor_edit_and_marks_missing_quote",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::AnnotationContracts::test_annotation_export_contains_quote_note_and_source",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::AnnotationContracts::test_annotation_ui_exposes_accessible_tools_drawer_and_visibility_toggle",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::selection toolbar creates a paragraph note, renders its highlight, and restores it after reload",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::selection toolbar quick highlight saves without opening the note drawer",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::mobile annotation drawer uses the full viewport without horizontal overflow",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::insights board lists conversations and annotations and jumps back to the article",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::annotation list writes a local browser mirror for offline reading",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::annotation drawer passes WCAG A/AA automated checks",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::annotation cards locate the article directly and use a rounded red delete action",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::editing a lower annotation opens an inline editor without jumping to the top",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::QA and annotation drawers toggle and dismiss when clicking the article",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::unknown expressions ask for a user-written definition before joining the notebook",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R10",
+      "title": "全文检索与命令面板",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "search_index.py",
+        "server.py",
+        "learning_state.py",
+        "web/features/search.js",
+        "web/styles/search.css",
+        "data/index/search.db"
+      ],
+      "acceptance": [
+        "搜索覆盖文章、段落、词汇、句型、错题和批注",
+        "结果分组、排序并在同一文章限制高亮片段",
+        "提供搜索建议、筛选和无结果恢复入口",
+        "命令面板支持快捷键与直接跳转"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_search_index.py::SearchIndexTests::test_incremental_article_index_reuses_unchanged_content",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_search_index.py::SearchIndexTests::test_search_groups_rank_filters_and_caps_paragraph_snippets_per_article",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_search_index.py::SearchIndexTests::test_state_search_covers_notebook_patterns_annotations_and_mistakes",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_search_index.py::SearchIndexTests::test_suggestions_are_prefix_ranked_and_no_results_include_recovery",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_search_index.py::SearchIndexTests::test_corrupt_index_rebuilds_without_article_data_loss",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_learning_state.py::LearningStateStoreTests::test_wrong_attempt_query_uses_only_each_exercises_latest_result",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::SearchContracts::test_search_returns_grouped_typed_results_and_merges_article_hits",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::SearchContracts::test_search_suggestions_are_prefix_ranked_and_empty_search_keeps_reading_available",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::SearchContracts::test_exact_dictionary_lookup_is_added_when_vocabulary_index_has_no_hit",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::SearchContracts::test_command_palette_supports_shortcut_filters_and_rebuild_recovery",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::command palette groups results, navigates by keyboard, clears filters, and rebuilds the index",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::command palette paragraph result opens the article and focuses the matching paragraph",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::command palette dictionary result opens a vocabulary detail even before it is saved",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::mobile command palette uses the full viewport without horizontal overflow",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::command palette passes WCAG A/AA automated checks",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R11",
+      "title": "文章内基于原文的问答",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "qa_service.py",
+        "server.py",
+        "web/features/qa.js",
+        "web/styles/qa.css",
+        "web/core/iframe-bridge.js",
+        "data/learning/qa_cache.json"
+      ],
+      "acceptance": [
+        "回答只引用当前文章真实存在的段落",
+        "无引用回答标记为不可靠，外部知识明确区分",
+        "调用前显示 token 和费用，缓存避免重复付费",
+        "对话不限追问次数，历史会话保存在本机并可随时续接",
+        "问答失败不影响原文阅读"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_estimate_is_local_and_cache_hit_has_zero_future_cost",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_answer_validates_citations_and_reuses_cache_without_second_charge",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_answer_without_citations_is_explicitly_unreliable",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_selected_passage_is_sent_to_model_and_cached_separately_from_whole_paragraph",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_invalid_selection_is_rejected_instead_of_falling_back_to_whole_paragraph",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_followups_are_unlimited_and_history_keeps_every_turn",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_model_failure_falls_back_and_keeps_cache_clean",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_context_only_contains_current_and_adjacent_paragraphs",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::GroundedQuestionAnswerContracts::test_answer_schema_only_cites_existing_paragraphs",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::GroundedQuestionAnswerContracts::test_estimate_precedes_paid_answer_and_service_failure_does_not_block_reading",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::GroundedQuestionAnswerContracts::test_answer_cache_unlimited_followups_and_history_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::GroundedQuestionAnswerContracts::test_selected_passage_is_sent_and_invalid_selection_is_rejected_over_http",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_reading.py::GroundedQuestionAnswerContracts::test_qa_ui_shows_evidence_cost_retry_and_unreliable_state",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::paragraph ask button shows estimate, cites evidence, jumps to a citation, and allows unlimited follow-ups with history",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::question drawer shows the exact selected paragraph before asking",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::selected sentence question sends the exact quote and stays focused on that passage",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::article question marks uncited external answer as unreliable",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::question service failure keeps the article readable and shows retry recovery",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::mobile article question drawer uses the full viewport without horizontal overflow",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::question drawer locates the paragraph even when the study iframe shows a non-reading tab",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::article question drawer passes WCAG A/AA automated checks",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::AI conversations open as a dedicated page and resume into the article",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::conversation page deletes the selected thread after confirmation",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_qa_service.py::QAServiceTests::test_delete_thread_removes_conversation_and_turns",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R13",
+      "title": "句型产出训练与跟读",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "notebook.py",
+        "server.py",
+        "web/features/notebook-patterns.js",
+        "web/features/events.js"
+      ],
+      "acceptance": [
+        "句型槽位自动识别并保存用户产出和历史",
+        "产出经历反馈并安排 1/3/7 天复习",
+        "跟读使用设备本地语音和 0.75/1/1.25 倍速",
+        "默认不上传或保存录音"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_contracts_practice_import.py::PatternProductionContracts::test_pattern_attempt_round_trip_keeps_user_sentence_and_feedback",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_practice_import.py::PatternProductionContracts::test_pattern_production_schedules_one_three_and_seven_day_reviews",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_practice_import.py::PatternProductionContracts::test_speech_practice_stays_on_device_and_exposes_three_speeds",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::pattern practice exposes speech speeds and mastery controls without history actions",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R14",
+      "title": "URL、EPUB、RSS 导入流水线",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "import_service.py",
+        "server.py",
+        "web/features/imports.js",
+        "web/index.html"
+      ],
+      "acceptance": [
+        "URL 只允许 http/https，并限制重定向、大小和超时",
+        "预览显示标题、字数、重复、预计费用且尚未入库或计费",
+        "EPUB 可单篇或全书选择，RSS 可解析条目",
+        "失败保留来源和错误，可在 staging 重试"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_contracts_practice_import.py::ImportPipelineContracts::test_url_preview_detects_duplicate_without_model_cost_or_library_write",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_practice_import.py::ImportPipelineContracts::test_url_import_rejects_non_http_and_unbounded_remote_fetching",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_practice_import.py::ImportPipelineContracts::test_epub_preview_allows_one_article_or_the_whole_book",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_practice_import.py::ImportPipelineContracts::test_failed_import_keeps_retryable_source_and_error_in_staging",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_practice_import.py::ImportPipelineContracts::test_import_ui_surfaces_preview_quality_and_does_not_spend_before_confirmation",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::source import dialog previews URL content before confirming",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R15",
+      "title": "数据备份、迁移与体检中心",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "data_safety.py",
+        "server.py",
+        "web/features/data-safety.js"
+      ],
+      "acceptance": [
+        "快照覆盖文章、学习档案、词汇本、设置和索引元数据",
+        "快照可独立复制到另一工作区恢复",
+        "恢复预览区分新增、覆盖、跳过并自动备份",
+        "体检覆盖损坏、孤立引用、重复文章、缺失上下文和旧 schema",
+        "schema 迁移前可预览影响并自动创建快照"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_contracts_centers_export.py::ExistingDataAndWeeklyRegression::test_snapshot_manifest_covers_articles_settings_learning_and_index_metadata",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::PortableSnapshotRegression::test_snapshot_copy_can_restore_into_a_second_workspace",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::ExistingDataAndWeeklyRegression::test_data_center_diagnoses_orphans_duplicates_contexts_and_old_schema",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::ExistingDataAndWeeklyRegression::test_migration_preview_snapshots_before_apply",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::ExistingDataAndWeeklyRegression::test_data_center_ui_exposes_restore_preview_and_all_health_categories",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::data center shows diagnostics and migration controls",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::data safety dialog body scrolls when the snapshot list is long",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::data center migration preview calls the preview endpoint without the old missing-route error",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::data center previews restore file actions and delete targets before confirmation",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R16",
+      "title": "周目标、复盘点与学习建议",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "stats.py",
+        "weekly_guidance.py",
+        "server.py",
+        "web/features/stats-plan-dashboard.js"
+      ],
+      "acceptance": [
+        "可设置每周次数、分钟和词汇复习目标",
+        "周报识别正确率下降题型、反复遗忘词和重读文章",
+        "建议由本地规则生成，最多 3 条且可跳转",
+        "数据不足时明确说明，不输出猜测性结论"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_features.py::StatsTests::test_activity_series_and_streak",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::ExistingDataAndWeeklyRegression::test_week_overview_exposes_existing_metric_baseline",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::WeeklyGuidanceContracts::test_weekly_goals_persist_and_report_completion_against_them",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::WeeklyGuidanceContracts::test_weekly_suggestions_are_local_deterministic_linked_and_capped_at_three",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::WeeklyGuidanceContracts::test_weekly_empty_state_says_there_is_not_enough_data_for_advice",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::WeeklyGuidanceContracts::test_weekly_ui_has_goal_controls_and_links_each_suggestion_to_an_action",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::weekly goals save and render the local guidance report",
+          "state": "passing"
+        }
+      ]
+    },
+    {
+      "id": "R17",
+      "title": "单篇 HTML 下载与词典选择",
+      "implementation_status": "implemented",
+      "implementation_paths": [
+        "html_export.py",
+        "server.py",
+        "web/features/html-export.js",
+        "web/index.html"
+      ],
+      "acceptance": [
+        "每篇文章可下载无需工作台服务即可打开的单个 HTML",
+        "三种词典模式和在线兜底可独立选择",
+        "无词典、内置词典、自定义词典均离线可查询正确结果",
+        "关闭在线兜底时无外部网络请求",
+        "HTML 不含本机地址、API、父窗口依赖或源词典绝对路径",
+        "同一词典索引使用哈希缓存，不支持词典明确报错",
+        "中文、引号和 script 结束标签在文件名与 HTML 中安全处理"
+      ],
+      "tests": [
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_export_options_offer_none_builtin_and_custom_dictionary_modes",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_none_mode_exports_one_self_contained_offline_html_file",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_builtin_dictionary_mode_embeds_index_without_network_dependency",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_custom_dictionary_registration_prepares_hash_cached_browser_index",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_custom_dictionary_export_hides_source_path_and_online_requests",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_invalid_empty_oversized_and_corrupt_dictionaries_fail_explicitly",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_filename_and_html_escape_chinese_quotes_and_script_end_tags",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_centers_export.py::HtmlExportContracts::test_export_ui_has_dropdown_three_modes_stages_and_mobile_warning",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::standalone HTML export dialog lists all dictionary modes",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::standalone HTML export downloads the generated file",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::source import and HTML export dialogs pass WCAG A/AA automated checks",
+          "state": "passing"
+        }
+      ]
+    }
+  ]
+}

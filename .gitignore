@@ -1,0 +1,29 @@
+.DS_Store
+.env
+
+# Local runtime and private learning data
+data/*
+!data/schema.json
+!data/questions/
+data/questions/*
+!data/questions/dictionary.json
+learning/
+2026_articles/
+2026_articles_report.json
+awesome-english-ebooks/
+*.epub
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Node and browser tests
+study_workbench/node_modules/
+study_workbench/test-results/
+study_workbench/playwright-report/
+
+# Local tooling
+.agents/

@@ -1,0 +1,2555 @@
+import { expect, test } from "@playwright/test";
+
+async function waitForStartup(page) {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#articleList .article-item").first()).toBeVisible();
+}
+
+async function configureBrowserModel(page) {
+  await page.addInitScript(() => {
+    const modelId = "qa-browser-model";
+    localStorage.setItem(
+      "periodical_workbench_models_v1",
+      JSON.stringify({
+        version: 1,
+        selectedId: modelId,
+        models: [
+          {
+            id: modelId,
+            name: "QA Browser Model",
+            baseUrl: "https://example.invalid/v1",
+            model: "qa-browser-v1",
+            apiMode: "chat",
+            apiKeyStorage: "session",
+            rememberKey: false,
+            fallbackPriority: 0,
+            inputPrice: 1,
+            outputPrice: 2,
+            currency: "USD",
+          },
+        ],
+      })
+    );
+    sessionStorage.setItem(
+      `periodical_workbench_model_key_v1_${modelId}`,
+      "qa-browser-secret"
+    );
+  });
+}
+
+test("startup loads split ES modules and focuses the page heading", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await waitForStartup(page);
+  await expect(page).toHaveTitle(/Margin/);
+  const heroHeading = page.getByRole("heading", { level: 1 });
+  await expect(heroHeading).toBeFocused();
+  await expect(heroHeading).toContainText("AI 驱动英语外刊学习工作站");
+  await expect(page.locator("#rendererStatus")).toHaveCount(0);
+  expect(await page.evaluate(() => typeof window.requestJSON)).toBe("function");
+  expect(await page.evaluate(() => document.querySelectorAll('script[type="module"]').length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("dialog contains focus and restores the trigger after Escape", async ({ page }) => {
+  await waitForStartup(page);
+  const trigger = page.locator("#openSettings");
+  await trigger.focus();
+  await trigger.press("Enter");
+  const dialog = page.locator("#settingsDialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(dialog).toHaveAttribute("aria-labelledby", /settingsDialog-accessibility-title/);
+  await expect(page.locator("#libraryPath")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test("key storage options explain session, Keychain, and no-save boundaries", async ({ page }) => {
+  await waitForStartup(page);
+  await page.click("#openSettings");
+  const storage = page.locator("#apiKeyStorage");
+  await expect(storage).toBeVisible();
+  await storage.selectOption("keychain");
+  await expect(page.locator("#apiKeyStorageHelp")).toContainText("macOS 钥匙串");
+  await expect(page.locator("#apiKeyStorageHelp")).toContainText("不读取或回显密钥");
+  await storage.selectOption("none");
+  await expect(page.locator("#apiKeyStorageHelp")).toContainText("刷新或关闭页面后必须重新输入");
+  await storage.selectOption("session");
+  await expect(page.locator("#apiKeyStorageHelp")).toContainText("sessionStorage");
+});
+
+test("session-only API keys do not cross top-level browsing contexts", async ({ context, page }) => {
+  await waitForStartup(page);
+  await page.evaluate(() => {
+    const modelId = "session-only-model";
+    localStorage.setItem(
+      "periodical_workbench_models_v1",
+      JSON.stringify({
+        version: 1,
+        selectedId: modelId,
+        models: [
+          {
+            id: modelId,
+            name: "Session only",
+            baseUrl: "https://example.invalid/v1",
+            model: "session-model",
+            apiMode: "chat",
+            apiKeyStorage: "session",
+            rememberKey: false,
+            fallbackPriority: 0,
+          },
+        ],
+      })
+    );
+    sessionStorage.setItem(
+      "periodical_workbench_model_key_v1_session-only-model",
+      "session-secret"
+    );
+  });
+  await page.close();
+  const nextPage = await context.newPage();
+  await waitForStartup(nextPage);
+  const loaded = await nextPage.evaluate(() => ({
+    apiKey: window.state.config.apiKey,
+    sessionKey: sessionStorage.getItem(
+      "periodical_workbench_model_key_v1_session-only-model"
+    ),
+    localKey: localStorage.getItem(
+      "periodical_workbench_model_key_v1_session-only-model"
+    ),
+  }));
+  expect(loaded.apiKey).toBe("");
+  expect(loaded.sessionKey).toBeNull();
+  expect(loaded.localKey).toBeNull();
+});
+
+test("article list and assessment options support arrow-key navigation", async ({ page }) => {
+  await waitForStartup(page);
+  const articles = page.locator("#articleList .article-item");
+  await articles.nth(0).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(articles.nth(1)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(articles.last()).toBeFocused();
+
+  await page.route("**/api/assessment/next", async (route) => {
+    await route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "no active assessment" }),
+    });
+  });
+  await page.route("**/api/assessment/start", async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        session_id: "browser-test",
+        kind: "quick",
+        length: 2,
+        status: "running",
+        answered: [],
+        source_counts: { local: 2, model: 0, article: 0 },
+        generation: { progress: 100, generated: 2, total: 2, stage: "本地题库已就绪" },
+        current: {
+          id: "q-browser-1",
+          type: "choice",
+          difficulty: 0,
+          source: "local",
+          calibration_status: "initial",
+          prompt_cn: "选择正确答案。",
+          prompt_en: "The policy will ___ the risk.",
+          options: [
+            { id: "A", text: "reduce" },
+            { id: "B", text: "expand" },
+            { id: "C", text: "ignore" },
+          ],
+        },
+      }),
+    });
+  });
+  await page.evaluate(() => window.showAssessmentView());
+  await page.locator('[data-exam-kind="quick"]').focus();
+  await page.keyboard.press("Enter");
+  const options = page.locator(".assessment-option");
+  await expect(options).toHaveCount(3);
+  await options.nth(0).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(options.nth(1)).toBeFocused();
+});
+
+test("mobile sidebar opens with focus and Escape returns it to the trigger", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitForStartup(page);
+  await page.click("#openSidebar");
+  await expect(page.locator("body")).toHaveClass(/sidebar-open/);
+  await expect(page.locator("[data-close-sidebar]").last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("body")).not.toHaveClass(/sidebar-open/);
+  await expect(page.locator("#openSidebar")).toBeFocused();
+});
+
+test("mobile assessment page has no horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitForStartup(page);
+  await page.evaluate(() => window.showAssessmentView());
+  await expect(page.getByRole("heading", { name: "英语能力测试" })).toBeFocused();
+  const dimensions = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1);
+});
+
+test("learning map supports fluid freeform drag, resize, keyboard movement, and undo", async ({
+  page,
+}) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await waitForStartup(page);
+  await page.click("#learningStatsButton");
+  await expect(page.locator("#statsGrid")).toHaveClass(/is-ready/);
+  await page.locator('[data-stats-layout-mode="free"]').click();
+  await expect(page.locator("#statsGrid")).toHaveClass(/is-free/);
+
+  const card = page.locator('[data-stats-card="rank"]');
+  const header = card.locator(".stats-card-heading");
+  const before = {
+    x: Number(await card.getAttribute("data-layout-x")),
+    y: Number(await card.getAttribute("data-layout-y")),
+    width: Number(await card.getAttribute("data-layout-w")),
+    height: Number(await card.getAttribute("data-layout-h")),
+  };
+  const headerBox = await header.boundingBox();
+  await page.mouse.move(headerBox.x + 36, headerBox.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(headerBox.x + 116, headerBox.y + 86, { steps: 10 });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => Number(await card.getAttribute("data-layout-x")))
+    .toBeGreaterThan(before.x);
+  await expect
+    .poll(async () => Number(await card.getAttribute("data-layout-y")))
+    .toBeGreaterThan(before.y);
+
+  const handle = card.locator("[data-stats-resize]");
+  const resizedBefore = {
+    width: Number(await card.getAttribute("data-layout-w")),
+    height: Number(await card.getAttribute("data-layout-h")),
+  };
+  const handleBox = await handle.boundingBox();
+  await page.mouse.move(
+    handleBox.x + handleBox.width / 2,
+    handleBox.y + handleBox.height / 2
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    handleBox.x + handleBox.width / 2 + 72,
+    handleBox.y + handleBox.height / 2 + 48,
+    { steps: 10 }
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () => Number(await card.getAttribute("data-layout-w")))
+    .toBeGreaterThan(resizedBefore.width);
+  await expect
+    .poll(async () => Number(await card.getAttribute("data-layout-h")))
+    .toBeGreaterThan(resizedBefore.height);
+
+  const resizedAfter = Number(await card.getAttribute("data-layout-w"));
+  const keyboardStart = Number(await card.getAttribute("data-layout-x"));
+  await card.locator("[data-stats-drag]").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(async () => Number(await card.getAttribute("data-layout-x")))
+    .toBeGreaterThan(keyboardStart);
+
+  await expect(page.locator("#statsUndoLayout")).toBeVisible();
+  await page.locator("#statsUndoLayout").click();
+  await expect
+    .poll(async () => Number(await card.getAttribute("data-layout-w")))
+    .toBe(resizedAfter);
+
+  await page.locator('[data-stats-layout-mode="smart"]').click();
+  await expect(page.locator("#statsGrid")).not.toHaveClass(/is-free/);
+  expect(errors).toEqual([]);
+});
+
+
+test("mobile annotation drawer uses the full viewport without horizontal overflow", async ({ page }) => {
+  await page.route("**/api/annotations?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ annotations: [], count: 0, article_uid: "" }),
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitForStartup(page);
+  await page.click("#openSidebar");
+  await page.locator("#articleList .article-item").first().click();
+  await page.click("#openAnnotations");
+  await expect(page.locator("#annotationDrawer")).toBeVisible();
+  const dimensions = await page.evaluate(() => ({
+    drawerWidth: document.querySelector("#annotationDrawer").getBoundingClientRect().width,
+    viewportWidth: window.innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(dimensions.drawerWidth).toBe(dimensions.viewportWidth);
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1);
+});
+
+
+test("route changes focus the destination heading", async ({ page }) => {
+  await waitForStartup(page);
+  await page.evaluate(() => window.showNotebookView());
+  await expect(page.getByRole("heading", { name: "词汇本", exact: true })).toBeFocused();
+  await page.evaluate(() => window.showPatternsView());
+  await expect(page.getByRole("heading", { name: "句型收藏", exact: true })).toBeFocused();
+});
+
+test("theme, font size, sidebar width, and reading progress survive reload", async ({ page }) => {
+  await waitForStartup(page);
+  await page.click("#openSettings");
+  await page.locator('label.theme-option:has(input[value="forest"])').click();
+  await page.locator("#fontSizeSelect").selectOption("xlarge");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+  await page.locator("#sidebarWidthResize").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => window.state.learningSync.initialized === true);
+  const before = await page.evaluate(() => {
+    const articleId = window.state.articles[0].id;
+    const current = window.state.progress[articleId] || {};
+    window.state.progress[articleId] = {
+      ...current,
+      reading: 55,
+      activeParagraph: 2,
+    };
+    window.persistProgress();
+    return {
+      articleId,
+      sidebarWidth: window.state.sidebarLayout.width,
+    };
+  });
+  await page.route("**/api/state/bootstrap?*", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.progress = {};
+    payload.server_progress = [];
+    await route.fulfill({ response, json: payload });
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("#articleList .article-item").first()).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "forest");
+  await expect(page.locator("#fontSizeSelect")).toHaveValue("xlarge");
+  const after = await page.evaluate((articleId) => ({
+    sidebarWidth: window.state.sidebarLayout.width,
+    reading: Number(window.state.progress[articleId]?.reading || 0),
+  }), before.articleId);
+  expect(after.sidebarWidth).toBe(before.sidebarWidth);
+  expect(after.reading).toBe(55);
+});
+
+test("reduced motion suppresses interaction ripples", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await waitForStartup(page);
+  await page.click("#topbarNewStudy");
+  await expect(page.locator("#analysisDialog")).toBeVisible();
+  await expect(page.locator(".press-ripple")).toHaveCount(0);
+  const animationDuration = await page.evaluate(
+    () => getComputedStyle(document.querySelector("#analysisDialog")).animationDuration
+  );
+  expect(Number.parseFloat(animationDuration)).toBeLessThanOrEqual(0.001);
+});
+
+test("toasts announce status without stealing focus", async ({ page }) => {
+  await waitForStartup(page);
+  await page.evaluate(() => window.showToast("已保存", "学习进度已同步。", "success", 800));
+  const success = page.locator("#toastRegion .toast.success");
+  await expect(success).toHaveAttribute("role", "status");
+  await expect(success).toContainText("已保存");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await page.evaluate(() => window.showToast("保存失败", "请重试。", "error", 800));
+  await expect(page.locator("#toastRegion .toast.error")).toHaveAttribute("role", "alert");
+});
+
+test("study iframe bridge rejects wrong origins, sources, schemas, and oversized payloads", async ({ page }) => {
+  await waitForStartup(page);
+  await page.route("**/api/notebook/items/from-text", async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        dictionary: { meaning: "政策", pos: "noun", example_en: "Policy matters." },
+      }),
+    });
+  });
+  await page.route("**/api/state/activity", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true }),
+    });
+  });
+  await page.route("**/api/stats/activity", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true }),
+    });
+  });
+  const result = await page.evaluate(async () => {
+    const frame = document.querySelector("#studyFrame");
+    frame.srcdoc = "<!doctype html><title>frame</title>";
+    await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+    const source = frame.contentWindow;
+    const message = {
+      type: "periodical-collect-text",
+      payload: { text: "policy", context: { paragraph: 1, sentence: "Policy matters." } },
+    };
+    const acceptedShape = window.handleStudyMessage({
+      origin: window.location.origin,
+      source,
+      data: message,
+    });
+    const rejectedOrigin = window.handleStudyMessage({
+      origin: "https://example.invalid",
+      source,
+      data: message,
+    });
+    const rejectedSource = window.handleStudyMessage({
+      origin: window.location.origin,
+      source: window,
+      data: message,
+    });
+    const rejectedSchema = window.handleStudyMessage({
+      origin: window.location.origin,
+      source,
+      data: { type: "periodical-collect-text", payload: { value: "policy" } },
+    });
+    const rejectedSize = window.handleStudyMessage({
+      origin: window.location.origin,
+      source,
+      data: { type: "periodical-collect-text", payload: { text: "x".repeat(20_000) } },
+    });
+    return { acceptedShape, rejectedOrigin, rejectedSource, rejectedSchema, rejectedSize };
+  });
+  expect(result.rejectedOrigin).toBe(false);
+  expect(result.rejectedSource).toBe(false);
+  expect(result.rejectedSchema).toBe(false);
+  expect(result.rejectedSize).toBe(false);
+  expect(result.acceptedShape).toBe(true);
+});
+
+test("selection toolbar creates a paragraph note, renders its highlight, and restores it after reload", async ({ page }) => {
+  let annotations = [];
+  await page.route("**/api/annotations?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        article_uid: annotations[0]?.article_uid || "",
+        annotations,
+        count: annotations.length,
+      }),
+    });
+  });
+  await page.route("**/api/annotations", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    const payload = route.request().postDataJSON();
+    annotations = [
+      {
+        annotation_id: "ann_browser_contract",
+        article_uid: payload.article_uid,
+        paragraph_index: payload.paragraph_index,
+        text_kind: payload.text_kind,
+        quote: payload.quote,
+        start_offset: payload.start_offset,
+        end_offset: payload.end_offset,
+        color: payload.color,
+        color_label: payload.color === "evidence" ? "证据" : "论点",
+        note: payload.note,
+        tags: payload.tags,
+        anchor_status: "active",
+        created_at: "2026-12-08T12:00:00Z",
+        updated_at: "2026-12-08T12:00:00Z",
+      },
+    ];
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ annotation: annotations[0] }),
+    });
+  });
+
+  await waitForStartup(page);
+  const studyFramePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  await expect(page.locator("#studyFrame")).toBeVisible();
+  const studyFrame = await studyFramePromise;
+  await studyFrame.locator(".english-text").first().waitFor();
+  await studyFrame.locator(".english-text").first().scrollIntoViewIfNeeded();
+  await studyFrame.locator(".english-text").first().evaluate((element) => {
+    const text = element.textContent || "";
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const node = walker.nextNode();
+    if (!node) throw new Error("no text node");
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(48, node.data.length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+
+  const toolbar = studyFrame.locator(".workbench-annotation-toolbar");
+  await expect(toolbar).toBeVisible();
+  await studyFrame.getByRole("button", { name: "写笔记" }).click();
+  const drawer = page.locator("#annotationDrawer");
+  await expect(drawer).toBeVisible();
+  await expect(page.locator("#annotationNoteInput")).toBeFocused();
+  await page.locator("#annotationNoteInput").fill("这里把政策目标与后果分开。");
+  await page.locator('label.annotation-color-choice.evidence').click();
+  await page.locator("#annotationTagsInput").fill("policy, argument");
+  await page.click("#saveAnnotation");
+
+  await expect(page.locator("#annotationList .annotation-item").first()).toContainText(
+    "这里把政策目标与后果分开。"
+  );
+  await expect(
+    studyFrame.locator('mark[data-workbench-annotation-id="ann_browser_contract"]')
+  ).toHaveCount(1);
+  await page.click("#toggleAnnotationVisibility");
+  await expect(studyFrame.locator("mark[data-workbench-annotation-id]")).toHaveCount(0);
+  await page.click("#toggleAnnotationVisibility");
+  await expect(studyFrame.locator("mark[data-workbench-annotation-id]")).toHaveCount(1);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("#articleList .article-item").first()).toBeVisible();
+  await expect(page.locator("#annotationCount")).toHaveText("1");
+});
+
+test("selection toolbar quick highlight saves without opening the note drawer", async ({ page }) => {
+  let annotations = [];
+  await page.route("**/api/annotations?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ annotations, count: annotations.length, article_uid: "" }),
+    });
+  });
+  await page.route("**/api/annotations", async (route) => {
+    const payload = route.request().postDataJSON();
+    annotations = [
+      {
+        annotation_id: "ann_browser_highlight",
+        article_uid: payload.article_uid,
+        paragraph_index: payload.paragraph_index,
+        text_kind: payload.text_kind,
+        quote: payload.quote,
+        start_offset: payload.start_offset,
+        end_offset: payload.end_offset,
+        color: "argument",
+        color_label: "论点",
+        note: "",
+        tags: [],
+        anchor_status: "active",
+        created_at: "2026-12-08T12:00:00Z",
+        updated_at: "2026-12-08T12:00:00Z",
+      },
+    ];
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ annotation: annotations[0] }),
+    });
+  });
+
+  await waitForStartup(page);
+  const studyFramePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await studyFramePromise;
+  const english = studyFrame.locator(".english-text").first();
+  await english.waitFor();
+  await english.scrollIntoViewIfNeeded();
+  await english.evaluate((element) => {
+    const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    if (!node) throw new Error("no text node");
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(36, node.data.length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  await expect(studyFrame.locator(".workbench-annotation-toolbar")).toBeVisible();
+  await studyFrame.getByRole("button", { name: "高亮", exact: true }).click();
+  await expect(page.locator("#annotationDrawer")).toBeHidden();
+  await expect(page.locator("#annotationCount")).toHaveText("1");
+  await expect(
+    studyFrame.locator('mark[data-workbench-annotation-id="ann_browser_highlight"]')
+  ).toHaveCount(1);
+});
+
+test("command palette groups results, navigates by keyboard, clears filters, and rebuilds the index", async ({ page }) => {
+  let rebuildCalls = 0;
+  const row = (kind, label, index) => ({
+    id: `browser-search-${kind}`,
+    kind,
+    kind_label: label,
+    title: kind === "article" ? "Mitigation Policy" : `mitigate ${label} ${index}`,
+    snippet: "The policy was designed to mitigate a visible risk.",
+    article_uid: "",
+    article_title: "",
+    source: "Browser Journal / 2026",
+    year: "2026",
+    reading_status: "reading",
+    paragraph_index: kind === "paragraph" ? 0 : 0,
+    target_id: "mitigate",
+    route: kind === "annotation" ? "#/study/browser" : "",
+    match_rank: index,
+  });
+  const results = [
+    row("article", "文章", 4),
+    row("paragraph", "段落", 1),
+    row("vocabulary", "词汇", 3),
+    row("pattern", "句型", 3),
+    row("mistake", "错题", 3),
+    row("annotation", "批注", 3),
+  ];
+  await page.route("**/api/search/suggest?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        suggestions: [{ text: "mitigate", kind: "vocabulary", kind_label: "词汇" }],
+      }),
+    });
+  });
+  await page.route("**/api/search?*", async (route) => {
+    const url = new URL(route.request().url());
+    const query = url.searchParams.get("q") || "";
+    const type = url.searchParams.get("type") || "all";
+    const hasResults = query !== "definitely-missing";
+    const filtered = hasResults
+      ? type === "all"
+        ? results
+        : results.filter((item) => item.kind === type)
+      : [];
+    const groups = {
+      articles: filtered.filter((item) => item.kind === "article"),
+      paragraphs: filtered.filter((item) => item.kind === "paragraph"),
+      vocabulary: filtered.filter((item) => item.kind === "vocabulary"),
+      patterns: filtered.filter((item) => item.kind === "pattern"),
+      mistakes: filtered.filter((item) => item.kind === "mistake"),
+      annotations: filtered.filter((item) => item.kind === "annotation"),
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        query,
+        type,
+        groups,
+        results: filtered,
+        total: filtered.length,
+        facets: {
+          sources: ["Browser Journal / 2026"],
+          years: ["2026"],
+          reading_statuses: ["reading"],
+        },
+        empty_recovery: hasResults
+          ? {}
+          : { clear_filters: true, rebuild_index: true },
+      }),
+    });
+  });
+  await page.route("**/api/search/rebuild", async (route) => {
+    rebuildCalls += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ rebuilt: true, index: { ok: true } }),
+    });
+  });
+
+  await waitForStartup(page);
+  await page.keyboard.press("Meta+k");
+  const dialog = page.locator("#commandPaletteDialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#commandPaletteInput")).toBeFocused();
+  await page.locator("#commandPaletteInput").fill("mitigate");
+  await expect(page.getByRole("heading", { name: "文章" })).toBeVisible();
+  for (const label of ["段落", "词汇", "句型", "错题", "批注"]) {
+    await expect(page.locator(".command-result-group h3", { hasText: label })).toBeVisible();
+  }
+  await expect(page.locator("#commandSuggestions")).toContainText("mitigate");
+  await page.locator("#commandPaletteInput").press("ArrowDown");
+  await expect(page.locator(".command-search-result").first()).toBeFocused();
+
+  await page.locator("#commandSearchType").selectOption("annotation");
+  await expect(page.locator(".command-result-group h3")).toHaveText(["批注"]);
+  await page.locator("#commandPaletteInput").fill("definitely-missing");
+  await expect(page.locator("#commandSearchEmpty")).toBeVisible();
+  await page.click("#emptyClearCommandFilters");
+  await expect(page.locator("#commandSearchType")).toHaveValue("all");
+  await page.click("#emptyRebuildSearchIndex");
+  await expect.poll(() => rebuildCalls).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("command palette paragraph result opens the article and focuses the matching paragraph", async ({ page }) => {
+  await waitForStartup(page);
+  const firstArticle = await page.evaluate(() => ({
+    id: window.state.articles[0].id,
+    article_uid: window.state.articles[0].article_uid,
+  }));
+  await page.route("**/api/search/suggest?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ suggestions: [] }),
+    });
+  });
+  await page.route("**/api/search?*", async (route) => {
+    const result = {
+      id: "paragraph-result",
+      kind: "paragraph",
+      kind_label: "段落",
+      title: "Mitigation Policy · P2",
+      snippet: "A paragraph selected from the full-text index.",
+      article_uid: firstArticle.article_uid,
+      article_title: "Mitigation Policy",
+      source: "Browser Journal / 2026",
+      year: "2026",
+      reading_status: "unread",
+      paragraph_index: 1,
+      target_id: "1",
+      route: `#/study/${firstArticle.id}`,
+      match_rank: 1,
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        query: "mitigation",
+        groups: {
+          articles: [],
+          paragraphs: [result],
+          vocabulary: [],
+          patterns: [],
+          mistakes: [],
+          annotations: [],
+        },
+        results: [result],
+        total: 1,
+        facets: { sources: [], years: [], reading_statuses: [] },
+        empty_recovery: {},
+      }),
+    });
+  });
+
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.click("#openCommandPalette");
+  await page.locator("#commandPaletteInput").fill("mitigation");
+  await page.locator(".command-search-result").click();
+  const studyFrame = await framePromise;
+  await expect(page.locator("#commandPaletteDialog")).toBeHidden();
+  await expect(studyFrame.locator(".reading-card").nth(1)).toHaveClass(/focus-flash/);
+});
+
+test("command palette dictionary result opens a vocabulary detail even before it is saved", async ({ page }) => {
+  await page.route("**/api/search?*", async (route) => {
+    const result = {
+      id: "dictionary-vocabulary-result",
+      kind: "vocabulary",
+      kind_label: "词汇",
+      title: "mitigate",
+      snippet: "缓解；减轻。mitigate risk 表示降低风险。",
+      article_uid: "",
+      article_title: "",
+      source: "本地词典",
+      year: "",
+      reading_status: "all",
+      paragraph_index: 0,
+      target_id: "mitigate",
+      route: "#/notebook",
+      match_rank: 3,
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        query: "mitigate",
+        groups: {
+          articles: [],
+          paragraphs: [],
+          vocabulary: [result],
+          patterns: [],
+          mistakes: [],
+          annotations: [],
+        },
+        results: [result],
+        total: 1,
+        facets: { sources: ["本地词典"], years: [], reading_statuses: [] },
+        empty_recovery: {},
+      }),
+    });
+  });
+  await page.route("**/api/notebook/items", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [],
+        summary: { items: 0, mastered: 0, due_today: 0, patterns: 0 },
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openCommandPalette");
+  await page.locator("#commandPaletteInput").fill("mitigate");
+  await page.locator(".command-search-result").click();
+  await expect(page.getByRole("heading", { name: "词汇本", exact: true })).toBeVisible();
+  await expect(page.locator("#notebookSearchDetail")).toBeVisible();
+  await expect(page.locator("#notebookSearchDetail")).toBeFocused();
+  await expect(page.locator("#notebookSearchDetailTerm")).toHaveText("mitigate");
+  await expect(page.locator("#notebookSearchDetailMeaning")).toContainText("缓解");
+});
+
+test("paragraph ask button shows estimate, cites evidence, jumps to a citation, and allows unlimited follow-ups with history", async ({ page }) => {
+  await configureBrowserModel(page);
+  let estimateCalls = 0;
+  let answerCalls = 0;
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ conversations: [] }),
+    });
+  });
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      estimateCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          estimated_input_tokens: 240,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.00264,
+          currency: "USD",
+          models: [{ name: "QA Browser Model", model: "qa-browser-v1" }],
+        }),
+      });
+      return;
+    }
+    answerCalls += 1;
+    const followup = Boolean(body.thread_id);
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: "qa-browser-thread",
+        turn_id: `qa-browser-turn-${answerCalls}`,
+        turn_index: followup ? 1 : 0,
+        question: body.question,
+        answer: followup
+          ? "第二段用 however 把结论限制为有条件成立。[P2]"
+          : "作者先用第一段提出风险，再用第二段引入限制。[P1][P2]",
+        evidence_paragraphs: followup ? [2] : [1, 2],
+        confidence: followup ? "medium" : "high",
+        external_context_needed: false,
+        reliable: true,
+        warning: "",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        model_id: "qa-browser-model",
+        usage: { input_tokens: 240, output_tokens: 90, total_tokens: 330 },
+        calls: 1,
+        estimated_cost: 0.00042,
+        currency: "USD",
+      }),
+    });
+  });
+
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await expect(studyFrame.getByRole("button", { name: "问这一段" }).first()).toBeVisible();
+  await studyFrame.getByRole("button", { name: "问这一段" }).first().click();
+  const drawer = page.locator("#qaDrawer");
+  await expect(drawer).toBeVisible();
+  await expect(page.locator("#qaQuestionInput")).toBeFocused();
+  await page.locator("#qaQuestionInput").fill("作者为什么在这里改变论证方向？");
+  await expect(page.locator("#qaEstimateText")).toContainText("240 输入");
+  await expect(page.locator("#qaEstimateText")).toContainText("USD");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator(".qa-turn")).toHaveCount(1);
+  await expect(page.locator(".qa-ai-label")).toContainText("AI 回答");
+  await expect(page.locator(".qa-citations button")).toHaveCount(2);
+  await page.locator('.qa-citations button[data-qa-evidence="2"]').click();
+  await expect(studyFrame.locator(".reading-card").nth(1)).toHaveClass(/focus-flash/);
+
+  await page.locator("#qaQuestionInput").fill("这个限制具体落在哪一段？");
+  await expect(page.locator("#qaEstimateText")).toContainText("240 输入");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator(".qa-turn")).toHaveCount(2);
+  await expect(page.locator("#qaQuestionInput")).toBeEnabled();
+  await page.locator("#qaQuestionInput").fill("这个转折的结论可以迁移到写作中吗？");
+  await expect(page.locator("#qaEstimateText")).toContainText("240 输入");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator(".qa-turn")).toHaveCount(3);
+  await expect(page.locator("#qaHistoryBar")).toBeVisible();
+  await page.click("#newQaConversation");
+  await expect(page.locator(".qa-turn")).toHaveCount(0);
+  expect(estimateCalls).toBe(3);
+  expect(answerCalls).toBe(3);
+});
+
+test("question drawer shows the exact selected paragraph before asking", async ({ page }) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  const secondCard = studyFrame.locator(".reading-card").nth(1);
+  await secondCard.scrollIntoViewIfNeeded();
+  const selectedEnglish = await secondCard.locator(".english-text").textContent();
+  const selectedTopic = await secondCard.locator(".paragraph-title-wrap h3").textContent();
+  await secondCard.getByRole("button", { name: "问这一段" }).click();
+  await expect(page.locator("#qaCurrentParagraph")).toBeVisible();
+  await expect(page.locator("#qaCurrentParagraphHeading")).toContainText("P2");
+  await expect(page.locator("#qaCurrentParagraphTopic")).toHaveText(selectedTopic.trim());
+  expect(
+    (await page.locator("#qaCurrentParagraphEn").textContent()).trim()
+  ).toBe(selectedEnglish.trim());
+  await page.click("#qaToggleParagraph");
+  await expect(page.locator("#qaParagraphContent")).toBeHidden();
+  await expect(page.locator("#qaToggleParagraph")).toHaveText("显示原文");
+  await page.click("#qaToggleParagraph");
+  await expect(page.locator("#qaParagraphContent")).toBeVisible();
+  await page.click("#qaLocateCurrentParagraph");
+  await expect(secondCard).toHaveClass(/focus-flash/);
+});
+
+test("selected sentence question sends the exact quote and stays focused on that passage", async ({ page }) => {
+  await configureBrowserModel(page);
+  let estimatedSelection = null;
+  let answeredSelection = null;
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      estimatedSelection = body.selection;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          scope: "selected_passage",
+          selected_passage: body.selection,
+          estimated_input_tokens: 210,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.002,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+        }),
+      });
+      return;
+    }
+    answeredSelection = body.selection;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: "qa-selection-thread",
+        turn_id: "qa-selection-turn",
+        turn_index: 0,
+        question: body.question,
+        scope: "selected_passage",
+        selected_passage: body.selection,
+        answer: "这句话先提出政策目标，为下一句转折建立前提。[P1]",
+        evidence_paragraphs: [1],
+        confidence: "high",
+        external_context_needed: false,
+        reliable: true,
+        warning: "",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        usage: { total_tokens: 300 },
+        calls: 1,
+        estimated_cost: 0.0004,
+        currency: "USD",
+      }),
+    });
+  });
+
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  const english = studyFrame.locator(".english-text").first();
+  await english.scrollIntoViewIfNeeded();
+  const selectedQuote = await english.evaluate((element) => {
+    const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    if (!node) throw new Error("no text node");
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(52, node.data.length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    return range.toString().replace(/\s+/g, " ").trim();
+  });
+  await expect(studyFrame.getByRole("button", { name: "提问", exact: true })).toBeVisible();
+  await studyFrame.getByRole("button", { name: "提问", exact: true }).click();
+  await expect(page.locator("#qaSelectedPassage")).toBeVisible();
+  await expect(page.locator("#qaSelectedPassageText")).toHaveText(selectedQuote);
+  await expect(page.locator("#qaContextLabel")).toContainText("选区提问");
+  await page.locator("#qaQuestionInput").fill("这句话在论证中起什么作用？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  expect(estimatedSelection.quote).toBe(selectedQuote);
+  await page.click("#submitQaQuestion");
+  await expect(page.locator(".qa-scope-badge")).toHaveText("围绕选区");
+  expect(answeredSelection.quote).toBe(selectedQuote);
+  await page.click("#qaUseWholeParagraph");
+  await expect(page.locator("#qaSelectedPassage")).toBeHidden();
+  await expect(page.locator("#qaQuestionInput")).toHaveValue("");
+});
+
+test("article question marks uncited external answer as unreliable", async ({ page }) => {
+  await configureBrowserModel(page);
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          estimated_input_tokens: 180,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.001,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: "qa-unreliable-thread",
+        turn_id: "qa-unreliable-turn",
+        turn_index: 0,
+        question: body.question,
+        answer: "这类政策在其他国家也有先例。[外部背景]",
+        evidence_paragraphs: [],
+        confidence: "low",
+        external_context_needed: true,
+        reliable: false,
+        warning: "这条回答未引用原文中的有效段落，结论不可靠，请回到原文核对。",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        usage: { total_tokens: 210 },
+        calls: 1,
+        estimated_cost: 0.0002,
+        currency: "USD",
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.locator("#articleList .article-item").first().click();
+  await expect(page.locator("#openQaDrawer")).toBeVisible();
+  await page.click("#openQaDrawer");
+  await page.locator("#qaQuestionInput").fill("别的国家会采用吗？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator(".qa-context-badge")).toContainText("含外部背景");
+  await expect(page.locator(".qa-unreliable-warning")).toContainText("不可靠");
+  await expect(page.locator(".qa-unreliable-warning")).toContainText("未引用原文");
+});
+
+test("question service failure keeps the article readable and shows retry recovery", async ({ page }) => {
+  await configureBrowserModel(page);
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          estimated_input_tokens: 160,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.001,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "模型服务暂时不可用" }),
+    });
+  });
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await page.click("#openQaDrawer");
+  await page.locator("#qaQuestionInput").fill("这一段的核心论点是什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator("#qaError")).toContainText("原文阅读不会受影响");
+  await expect(page.locator("#qaError")).toContainText("重试");
+  await expect(studyFrame.locator(".reading-card").first()).toBeVisible();
+});
+
+test("mobile command palette uses the full viewport without horizontal overflow", async ({ page }) => {
+  await page.route("**/api/search?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        groups: {
+          articles: [],
+          paragraphs: [],
+          vocabulary: [],
+          patterns: [],
+          mistakes: [],
+          annotations: [],
+        },
+        results: [],
+        total: 0,
+        facets: { sources: [], years: [], reading_statuses: [] },
+        empty_recovery: {},
+      }),
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitForStartup(page);
+  await page.click("#openCommandPalette");
+  await expect(page.locator("#commandPaletteDialog")).toBeVisible();
+  const dimensions = await page.evaluate(() => {
+    const dialog = document.querySelector("#commandPaletteDialog").getBoundingClientRect();
+    return {
+      dialogWidth: dialog.width,
+      dialogHeight: dialog.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    };
+  });
+  expect(Math.abs(dimensions.dialogWidth - dimensions.viewportWidth)).toBeLessThanOrEqual(8);
+  expect(Math.abs(dimensions.dialogHeight - dimensions.viewportHeight)).toBeLessThanOrEqual(8);
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1);
+});
+
+test("mobile article question drawer uses the full viewport without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitForStartup(page);
+  await page.click("#openSidebar");
+  await page.locator("#articleList .article-item").first().click();
+  await page.click("#openQaDrawer");
+  await expect(page.locator("#qaDrawer")).toBeVisible();
+  const dimensions = await page.evaluate(() => {
+    const drawer = document.querySelector("#qaDrawer").getBoundingClientRect();
+    return {
+      drawerWidth: drawer.width,
+      drawerHeight: drawer.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    };
+  });
+  expect(Math.abs(dimensions.drawerWidth - dimensions.viewportWidth)).toBeLessThanOrEqual(8);
+  expect(Math.abs(dimensions.drawerHeight - dimensions.viewportHeight + 64)).toBeLessThanOrEqual(8);
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1);
+});
+
+test("source import dialog previews URL content before confirming", async ({ page }) => {
+  await page.route("**/api/import/url", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        preview: {
+          title: "Imported preview article",
+          source: "example.com",
+          word_count: 34,
+          duplicate: false,
+          estimated_model_cost: 0,
+          staged: true,
+          body: "This is a previewed article body.",
+        },
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openSourceImport");
+  await expect(page.locator("#sourceImportDialog")).toBeVisible();
+  await page.fill("#sourceImportUrl", "https://example.com/article");
+  await page.click("#previewSourceImport");
+  await expect(page.locator(".source-preview-row")).toContainText("Imported preview article");
+  await page.click('[data-import-kind="epub"]');
+  await expect(page.locator('[data-import-panel="epub"]')).toBeVisible();
+});
+
+test("pattern practice exposes speech speeds and mastery controls without history actions", async ({ page }) => {
+  await page.route("**/api/notebook/patterns", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        patterns: [
+          {
+            id: "pattern-browser",
+            pattern: "The policy was designed to __X__, but __Y__.",
+            slots: ["X", "Y"],
+            source_sentence: "The policy was designed to mitigate risk, but its effects varied.",
+          },
+        ],
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.evaluate(() => window.showPatternsView());
+  await expect(page.locator(".pattern-card")).toContainText("SLOT PRACTICE");
+  await expect(page.locator('[data-pattern-rate="pattern-browser"] option')).toHaveCount(3);
+  await page.click('[data-pattern-speak="pattern-browser"]');
+  await expect(page.locator("[data-pattern-check]")).toHaveCount(0);
+  await expect(page.locator("[data-pattern-history]")).toHaveCount(0);
+});
+
+test("weekly goals save and render the local guidance report", async ({ page }) => {
+  await page.route("**/api/stats/weekly-report?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        period: { week_start: "2026-12-02", week_end: "2026-12-08" },
+        goals: { sessions: 3, minutes: 120, vocab_reviews: 40 },
+        completion: { sessions: 1, minutes: 22, vocab_reviews: 8 },
+        declining_question_types: [],
+        repeatedly_forgotten_words: [],
+        reread_candidates: [],
+        suggestions: [
+          {
+            rule_id: "declining_type",
+            text: "choice 最近正确率低于 60%，重做 5 道该题型。",
+            action: { label: "打开", route: "#/notebook" },
+          },
+        ],
+        insufficient_data_reason: "",
+        message: "本周报告。",
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#learningStatsButton");
+  await expect(page.locator("#weeklyGoalSessions")).toBeVisible();
+  await page.fill("#weeklyGoalSessions", "5");
+  const requestPromise = page.waitForRequest(
+    (request) =>
+      request.method() === "PATCH"
+      && request.url().includes("/api/stats/weekly-goals")
+  );
+  await page.click("#saveWeeklyGoals");
+  await requestPromise;
+  await expect(page.locator("#weeklyGuidance")).toContainText("1/3");
+});
+
+test("data center shows diagnostics and migration controls", async ({ page }) => {
+  await page.route("**/api/health/data", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        orphan_references: [],
+        duplicate_articles: [],
+        missing_vocabulary_contexts: [],
+        schema_migrations: [{ id: "schema-2", from_schema: 1, to_schema: 2, status: "ready" }],
+        invalid_json: [],
+        corrupt_copies: [],
+        read_only_files: [],
+        latest_snapshot: null,
+        snapshot_count: 0,
+      }),
+    });
+  });
+  await page.route("**/api/data/snapshots?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ snapshots: [], latest: null }),
+    });
+  });
+  await page.route("**/api/trash", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: [], count: 0 }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openDataSafety");
+  await expect(page.locator("#dataSafetyDialog")).toBeVisible();
+  await expect(page.locator("#dataDiagnosticsList")).toContainText("孤立引用");
+  await expect(page.locator("#dataMigrationSummary")).toContainText("1 个可应用");
+});
+
+test("standalone HTML export dialog lists all dictionary modes", async ({ page }) => {
+  await page.route("**/api/export/html/options?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        article_uid: "browser-article",
+        filename: "export-article-2026-12-09-offline.html",
+        options: [
+          { dictionary_mode: "none", available: true, estimated_size_bytes: 120000, offline_ready: true },
+          { dictionary_mode: "builtin", available: true, estimated_size_bytes: 8200000, offline_ready: true },
+          { dictionary_mode: "custom", available: false, estimated_size_bytes: 120000, offline_ready: false },
+        ],
+        custom: [],
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.evaluate(() => window.selectArticle(window.state.articles[0].id));
+  await page.click("#openHtmlExport");
+  await expect(page.locator("#htmlExportDialog")).toBeVisible();
+  for (const text of ["不内嵌离线词典", "内嵌内置柯林斯词典", "内嵌自定义词典", "允许在线词典兜底"]) {
+    await expect(page.locator("#htmlExportDialog")).toContainText(text);
+  }
+  await expect(page.locator('input[name="htmlExportMode"]')).toHaveCount(3);
+});
+
+test("question drawer locates the paragraph even when the study iframe shows a non-reading tab", async ({ page }) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await studyFrame.locator('.main-tab[data-view="practice"]').click();
+  await expect(studyFrame.locator("#view-reading")).not.toHaveClass(/active/);
+  await page.evaluate(() => window.openQaDrawer({ paragraphIndex: 1 }));
+  await expect(page.locator("#qaDrawer")).toBeVisible();
+  await expect(page.locator("#qaCurrentParagraph")).toBeVisible();
+  await page.click("#qaLocateCurrentParagraph");
+  await expect(studyFrame.locator("#view-reading")).toHaveClass(/active/);
+  await expect(studyFrame.locator(".reading-card").nth(1)).toHaveClass(/focus-flash/);
+});
+
+test("standalone HTML export downloads the generated file", async ({ page }) => {
+  await page.route("**/api/export/html/options?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        article_uid: "browser-article",
+        filename: "browser-export.html",
+        options: [
+          { dictionary_mode: "none", available: true, estimated_size_bytes: 120000, offline_ready: true },
+          { dictionary_mode: "builtin", available: true, estimated_size_bytes: 8200000, offline_ready: true },
+          { dictionary_mode: "custom", available: false, estimated_size_bytes: 120000, offline_ready: false },
+        ],
+        custom: [],
+      }),
+    });
+  });
+  await page.route("**/api/export/html", async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        task: {
+          task_id: "html_export_browser",
+          status: "ready",
+          filename: "browser-export.html",
+          size_bytes: 12345,
+        },
+      }),
+    });
+  });
+  await page.route(
+    "**/api/export/html/tasks/html_export_browser/download",
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        headers: {
+          "Content-Disposition":
+            "attachment; filename=\"browser-export.html\"; filename*=UTF-8''browser-export.html",
+        },
+        body: "<!doctype html><html><body>offline study</body></html>",
+      });
+    }
+  );
+  await waitForStartup(page);
+  await page.evaluate(() => window.selectArticle(window.state.articles[0].id));
+  await page.click("#openHtmlExport");
+  await expect(page.locator("#htmlExportDialog")).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.click("#generateHtmlExport");
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("browser-export.html");
+  await expect(page.locator("#htmlExportStage")).toContainText("正在下载");
+});
+
+test("insights board lists conversations and annotations and jumps back to the article", async ({ page }) => {
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: [
+          {
+            thread_id: "qa_board_thread",
+            article_uid: uid,
+            paragraph_index: 1,
+            created_at: "2026-12-08T12:00:00+00:00",
+            turns: [
+              {
+                turn_id: "qa_board_turn",
+                turn_index: 0,
+                question: "作者为什么在这里转折？",
+                answer: "为了限定前一句的适用范围。[P2]",
+                evidence_paragraphs: [2],
+                scope: "whole_paragraph",
+                selected_passage: null,
+                confidence: "high",
+                reliable: true,
+                warning: "",
+                external_context_needed: false,
+                cache_hit: false,
+                model: "qa-browser-v1",
+                model_id: "qa-browser-model",
+                estimated_cost: 0.0001,
+                currency: "USD",
+                created_at: "2026-12-08T12:00:00+00:00",
+              },
+            ],
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/annotations/all", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        annotations: [
+          {
+            annotation_id: "ann_board_1",
+            article_uid: uid,
+            paragraph_index: 1,
+            quote: "board annotation quote",
+            note: "看板批注",
+            color: "argument",
+            color_label: "论点",
+            tags: ["board"],
+            created_at: "2026-12-08T12:00:00+00:00",
+            updated_at: "2026-12-08T12:00:00+00:00",
+          },
+        ],
+        count: 1,
+      }),
+    });
+  });
+  await page.route("**/api/qa/thread**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread: {
+          thread_id: "qa_board_thread",
+          article_uid: uid,
+          paragraph_index: 1,
+          selected_passage: null,
+          created_at: "2026-12-08T12:00:00+00:00",
+          turns: [
+            {
+              turn_id: "qa_board_turn",
+              turn_index: 0,
+              question: "作者为什么在这里转折？",
+              answer: "为了限定前一句的适用范围。[P2]",
+              evidence_paragraphs: [2],
+              scope: "whole_paragraph",
+              selected_passage: null,
+              confidence: "high",
+              reliable: true,
+              warning: "",
+              external_context_needed: false,
+              cache_hit: false,
+              model: "qa-browser-v1",
+              model_id: "qa-browser-model",
+              estimated_cost: 0.0001,
+              currency: "USD",
+              created_at: "2026-12-08T12:00:00+00:00",
+            },
+          ],
+        },
+      }),
+    });
+  });
+  await page.route("**/api/annotations?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        article_uid: uid,
+        annotations: [
+          {
+            annotation_id: "ann_board_1",
+            article_uid: uid,
+            paragraph_index: 1,
+            quote: "board annotation quote",
+            note: "看板批注",
+            color: "argument",
+            color_label: "论点",
+            tags: ["board"],
+            created_at: "2026-12-08T12:00:00+00:00",
+            updated_at: "2026-12-08T12:00:00+00:00",
+          },
+        ],
+        count: 1,
+      }),
+    });
+  });
+  await page.evaluate(() => window.showInsightsView());
+  await expect(page.locator("#insightsView")).toBeVisible();
+  await expect(page.locator("#insightsQaList")).toContainText("作者为什么在这里转折");
+  await expect(page.locator("#insightsAnnotationList")).toContainText("board annotation quote");
+  await page.locator("#insightsQaList [data-insights-open-conversation]").click();
+  await expect(page.locator("#studyView")).toBeVisible();
+  await expect(page.locator("#qaDrawer")).toBeVisible();
+  await expect(page.locator(".qa-turn")).toHaveCount(1);
+  await page.evaluate(() => window.showInsightsView());
+  await page.locator("#insightsAnnotationList [data-insights-open-annotation]").click();
+  await expect(page.locator("#annotationDrawer")).toBeVisible();
+  await expect(page.locator("#annotationList .annotation-item")).toHaveCount(1);
+});
+
+test("data safety dialog body scrolls when the snapshot list is long", async ({ page }) => {
+  await waitForStartup(page);
+  await page.click("#openDataSafety");
+  await expect(page.locator("#dataSafetyDialog")).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const list = document.querySelector("#dataSnapshotList");
+    let rows = "";
+    for (let index = 0; index < 40; index += 1) {
+      rows += `<div class="data-safety-row"><span class="data-safety-row-copy"><strong>快照 ${index}</strong><small>详情</small></span></div>`;
+    }
+    list.innerHTML = rows;
+    const body = document.querySelector("#dataSafetyDialog .dialog-body");
+    const before = body.scrollTop;
+    body.scrollTop = body.scrollHeight;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return {
+      scrollHeight: body.scrollHeight,
+      clientHeight: body.clientHeight,
+      overflowY: getComputedStyle(body).overflowY,
+      scrolled: body.scrollTop,
+      before,
+    };
+  });
+  expect(result.overflowY).toBe("auto");
+  expect(result.scrollHeight).toBeGreaterThan(result.clientHeight);
+  expect(result.scrolled).toBeGreaterThan(result.before);
+});
+
+test("annotation list writes a local browser mirror for offline reading", async ({ page }) => {
+  await waitForStartup(page);
+  await page.evaluate(() => window.selectArticle(window.state.articles[0].id));
+  await page.click("#openAnnotations");
+  await expect(page.locator("#annotationDrawer")).toBeVisible();
+  await expect(page.locator("#annotationListSummary")).not.toContainText("正在读取");
+  const mirror = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((item) =>
+      item.startsWith("periodical_workbench_annotations_v1_")
+    );
+    return key ? JSON.parse(localStorage.getItem(key)) : null;
+  });
+  expect(Array.isArray(mirror)).toBe(true);
+});
+
+test("learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and rank-based assessment entry", async ({ page }) => {
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  await page.route("**/api/learning-stats", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        stats: {
+          summary: {
+            learned_article_count: 3,
+            article_count: 10,
+            reading_average: 62,
+            exercise_completion_rate: 48,
+            exercise_completed: 12,
+            exercise_total: 25,
+            vocab_mastery_rate: 31,
+            vocab_mastered: 8,
+            vocab_total: 26,
+            streak_days: 4,
+            active_last_7_days: 5,
+            articles_with_wrong_answers: 2,
+          },
+          trend_30_days: [],
+          practice_types: [],
+          completion_distribution: {},
+          high_frequency_unmastered: [],
+          writing_expressions: [],
+          mastered_but_rare: [],
+          repeated_mistakes: [],
+          vocabulary: [
+            {
+              normalized: "mitigate",
+              term: "mitigate",
+              article_count: 3,
+              paragraph_count: 4,
+              meanings: ["缓解；减轻"],
+              pos: ["verb"],
+              tiers: ["must_master"],
+              occurrences: [
+                {
+                  article_id: uid,
+                  article_title: "Dashboard article",
+                  paragraph_index: 2,
+                  term: "mitigate",
+                  meaning: "缓解；减轻",
+                  tier: "must_master",
+                },
+              ],
+            },
+          ],
+          generated_at: "2026-12-09T10:00:00+00:00",
+        },
+      }),
+    });
+  });
+  await page.route("**/api/stats/overview", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        overview: {
+          rank: {
+            name: "黄金 I",
+            hidden_score: 1480,
+            progress_to_next: 0.42,
+            freshness: "今天",
+            description: "能稳定理解常见论证。",
+          },
+          accuracy_by_type_7d: {},
+          weekly_report: null,
+        },
+      }),
+    });
+  });
+  await page.route("**/api/notebook/items", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [
+          {
+            term: "sage",
+            lemma: "sage",
+            meaning: "智者；贤哲",
+            pos: "noun",
+            phonetic: "/seɪdʒ/",
+            tier: "writing_upgrade",
+            mastered: false,
+            notes: "用于描述经验丰富的人。",
+            contexts: [
+              {
+                article_id: uid,
+                article_title: "Dashboard article",
+                paragraph: 3,
+                sentence: "The sage advice came too late.",
+              },
+            ],
+          },
+        ],
+        summary: { items: 1, mastered: 0, due_today: 1, patterns: 1 },
+      }),
+    });
+  });
+  await page.route("**/api/notebook/patterns", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        patterns: [
+          {
+            id: "pattern_stats_1",
+            pattern: "__X__ is not so much __Y__ as __Z__.",
+            slots: [{ name: "X" }, { name: "Y" }, { name: "Z" }],
+            source_sentence: "Success is not so much luck as preparation.",
+            usage: "用 not so much ... as ... 做对比判断。",
+            mastered: false,
+            reviews: 2,
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: [
+          {
+            thread_id: "stats_qa_thread",
+            article_uid: uid,
+            paragraph_index: 1,
+            created_at: "2026-12-09T08:00:00+00:00",
+            turns: [
+              {
+                question: "作者为什么要用让步？",
+                answer: "让步让结论显得更有条件。[P2]",
+                created_at: "2026-12-09T08:00:00+00:00",
+              },
+            ],
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/annotations/all", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        annotations: [
+          {
+            annotation_id: "stats_annotation_1",
+            article_uid: uid,
+            paragraph_index: 1,
+            quote: "The evidence remains limited.",
+            note: "证据有限是核心限制。",
+            color_label: "证据",
+            tags: ["evidence"],
+            created_at: "2026-12-09T08:00:00+00:00",
+            updated_at: "2026-12-09T08:00:00+00:00",
+          },
+        ],
+        count: 1,
+      }),
+    });
+  });
+  await page.click("#learningStatsButton");
+  await expect(page.locator("#learningView")).toBeVisible();
+  await expect(
+    page.locator("#openAssessment, #openNotebook, #openPatterns, #openInsightsBoard")
+  ).toHaveCount(0);
+  await expect(page.locator("#statsGrid .stats-card")).toHaveCount(15);
+  await expect(page.locator('[data-stats-card="assessment"]')).toHaveCount(0);
+  await expect(page.locator("#vocabularyCardGrid .vocab-card")).toHaveCount(2);
+  await expect(page.locator("#statsPatternGrid .stats-pattern-card")).toHaveCount(1);
+  await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(1);
+  await expect(page.locator("#statsAnnotationList .stats-annotation-card")).toHaveCount(1);
+  await expect(page.locator("#learningView table")).toHaveCount(0);
+});
+
+test("learning dashboard cards can be moved and collapsed and persist after reload", async ({ page }) => {
+  await waitForStartup(page);
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid");
+  const overview = page.locator('[data-stats-card="overview"]');
+  await overview.locator('[data-stats-move="1"]').click();
+  await overview.locator("[data-stats-collapse]").click();
+  await expect(overview).toHaveAttribute("data-span", "12");
+  await expect(overview).toHaveClass(/is-collapsed/);
+  await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
+    "data-stats-card",
+    "rank"
+  );
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("#articleList .article-item").first()).toBeVisible();
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid");
+  const restored = page.locator('[data-stats-card="overview"]');
+  await expect(restored).toHaveAttribute("data-span", "12");
+  await expect(restored).toHaveClass(/is-collapsed/);
+  await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
+    "data-stats-card",
+    "rank"
+  );
+  await page.click("#resetStatsLayout");
+  await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
+    "data-stats-card",
+    "overview"
+  );
+  await expect(restored).toHaveAttribute("data-span", "12");
+  await expect(restored).not.toHaveClass(/is-collapsed/);
+});
+
+test("learning dashboard packs cards tightly without overlaps and keeps scroll position when adjusting", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await waitForStartup(page);
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid.is-ready");
+  await page.waitForTimeout(600);
+  const layout = await page.evaluate(() => {
+    const grid = document.querySelector("#statsGrid");
+    const gridRect = grid.getBoundingClientRect();
+    const cards = [...grid.querySelectorAll(".stats-card:not(.is-filtered-out)")].map(
+      (card) => {
+        const rect = card.getBoundingClientRect();
+        return {
+          id: card.dataset.statsCard,
+          left: rect.left - gridRect.left,
+          right: rect.right - gridRect.left,
+          top: rect.top - gridRect.top,
+          bottom: rect.bottom - gridRect.top,
+        };
+      }
+    );
+    let overlaps = 0;
+    for (let left = 0; left < cards.length; left += 1) {
+      for (let right = left + 1; right < cards.length; right += 1) {
+        const a = cards[left];
+        const b = cards[right];
+        const horizontal = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const vertical = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (horizontal > 1 && vertical > 1) overlaps += 1;
+      }
+    }
+    return {
+      overlaps,
+      gridHeight: gridRect.height,
+      maxBottom: Math.max(...cards.map((card) => card.bottom)),
+      gridPosition: getComputedStyle(grid).position,
+      cardPosition: getComputedStyle(grid.querySelector(".stats-card")).position,
+    };
+  });
+  expect(layout.gridPosition).toBe("relative");
+  expect(layout.cardPosition).toBe("absolute");
+  expect(layout.overlaps).toBe(0);
+  expect(Math.abs(layout.gridHeight - layout.maxBottom)).toBeLessThanOrEqual(3);
+
+  await page.evaluate(() =>
+    document.querySelector('[data-stats-card="trend"]').scrollIntoView({ block: "center" })
+  );
+  await page.waitForTimeout(250);
+  const before = await page.evaluate(
+    () => document.querySelector("#learningView").scrollTop
+  );
+  expect(before).toBeGreaterThan(100);
+  await page.evaluate(() => {
+    document.querySelector('[data-stats-card="overview"] [data-stats-size]').click();
+  });
+  await page.waitForTimeout(250);
+  const afterSize = await page.evaluate(
+    () => document.querySelector("#learningView").scrollTop
+  );
+  expect(Math.abs(afterSize - before)).toBeLessThanOrEqual(2);
+  await page.evaluate(() => {
+    document.querySelector('[data-stats-card="overview"] [data-stats-collapse]').click();
+  });
+  await page.waitForTimeout(250);
+  const afterCollapse = await page.evaluate(
+    () => document.querySelector("#learningView").scrollTop
+  );
+  expect(Math.abs(afterCollapse - before)).toBeLessThanOrEqual(2);
+  await page.evaluate(() => {
+    document.querySelector('[data-stats-card="overview"] [data-stats-move="1"]').click();
+  });
+  await page.waitForTimeout(250);
+  const afterMove = await page.evaluate(
+    () => document.querySelector("#learningView").scrollTop
+  );
+  expect(Math.abs(afterMove - before)).toBeLessThanOrEqual(2);
+});
+
+test("learning dashboard cards can be freely resized by dragging the corner handle", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await waitForStartup(page);
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid.is-ready");
+  await page.waitForTimeout(400);
+  const overview = page.locator('[data-stats-card="overview"]');
+  await expect(overview).toHaveAttribute("data-span", "12");
+  await overview.scrollIntoViewIfNeeded();
+  const handle = overview.locator("[data-stats-resize]");
+  await expect(handle).toBeVisible();
+  const box = await handle.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 130, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(overview).toHaveAttribute("data-span", /^(7|8|9|10|11)$/);
+  const persistedSpan = await overview.getAttribute("data-span");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("#articleList .article-item").first()).toBeVisible();
+  await page.click("#learningStatsButton");
+  await expect(
+    page.locator('[data-stats-card="overview"]')
+  ).toHaveAttribute("data-span", persistedSpan);
+});
+
+test("learning dashboard filters cards and opens assessment from the rank card", async ({ page }) => {
+  await waitForStartup(page);
+  await page.route("**/api/assessment/next", async (route) => {
+    await route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "没有正在作答的测试。" }),
+    });
+  });
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid");
+  await page.click('[data-stats-filter="assets"]');
+  const visibleAssets = await page.evaluate(() =>
+    [...document.querySelectorAll("#statsGrid .stats-card")]
+      .filter((card) => !card.classList.contains("is-filtered-out"))
+      .map((card) => card.dataset.statsCard)
+  );
+  expect(visibleAssets).toEqual(["vocabulary", "patterns"]);
+  await page.click('[data-stats-filter="all"]');
+  await page.click("#learningRankRow [data-start-assessment]");
+  await expect(page.locator("#assessmentView")).toBeVisible();
+  await expect(page.locator("#assessmentStartPanel")).toBeVisible();
+});
+
+test("data center migration preview calls the preview endpoint without the old missing-route error", async ({ page }) => {
+  let previewCalls = 0;
+  await page.route("**/api/health/data", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        latest_snapshot: null,
+        read_only_files: [],
+        corrupt_copies: [],
+        invalid_json: [],
+        orphan_references: [],
+        duplicate_articles: [],
+        missing_vocabulary_contexts: [],
+        schema_migrations: [
+          { id: "schema-2", from_schema: 1, to_schema: 2, status: "ready" },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/data/snapshots?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ snapshots: [], latest: null, policy: {} }),
+    });
+  });
+  await page.route("**/api/trash", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: [], count: 0 }),
+    });
+  });
+  await page.route("**/api/data/migrations/preview", async (route) => {
+    previewCalls += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        migration: {
+          from_schema: 1,
+          to_schema: 2,
+          changes: [{ detail: "写入 schema 版本标记。" }],
+        },
+        token: "migration-preview-token",
+      }),
+    });
+  });
+  page.on("dialog", (dialog) => dialog.dismiss());
+  await waitForStartup(page);
+  await page.click("#openDataSafety");
+  await expect(page.locator("#dataSafetyDialog")).toBeVisible();
+  await expect(page.locator("#previewDataMigration")).toBeEnabled();
+  await page.click("#previewDataMigration");
+  await expect.poll(() => previewCalls).toBe(1);
+  await expect(page.locator(".toast.is-error, .toast.error")).toHaveCount(0);
+});
+
+test("learning map uses the rank showcase without an assessment card and keeps compact vocabulary and weekly toolbars", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await waitForStartup(page);
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid.is-ready");
+  await expect(page.locator('[data-stats-card="assessment"]')).toHaveCount(0);
+  await expect(page.locator("#learningRankRow .rank-card")).toHaveCount(1);
+  await expect(page.locator(".vocabulary-tools .vocabulary-search")).toBeVisible();
+  await expect(page.locator(".vocabulary-filter-group .vocabulary-select")).toHaveCount(2);
+  await expect(page.locator(".vocabulary-action-group #statsVocabularyReview")).toBeVisible();
+  await expect(page.locator(".vocabulary-action-group #exportVocabulary")).toBeVisible();
+  await expect(page.locator(".weekly-goals .weekly-goal")).toHaveCount(3);
+  const inputTops = await page.evaluate(() =>
+    [...document.querySelectorAll(".weekly-goals .weekly-goal input")].map(
+      (input) => Math.round(input.getBoundingClientRect().top)
+    )
+  );
+  expect(Math.max(...inputTops) - Math.min(...inputTops)).toBeLessThanOrEqual(2);
+  await page.click("#topbarNewStudy");
+  await expect(page.locator("#analysisDialog")).toBeVisible();
+  await expect(page.locator("#analysisDialog .contract-card")).toHaveCount(0);
+  await expect(page.locator("#analysisDialog")).not.toContainText("本次会生成");
+});
+
+test("settings dialog groups controls into navigable sections", async ({ page }) => {
+  await waitForStartup(page);
+  await page.click("#openSettings");
+  await expect(page.locator("#settingsDialog")).toBeVisible();
+  await expect(page.locator(".settings-nav [data-settings-target]")).toHaveCount(7);
+  await page.click('[data-settings-target="settingsBilling"]');
+  await expect(page.locator('[data-settings-target="settingsBilling"]')).toHaveClass(
+    /is-active/
+  );
+  await expect(page.locator("#settingsBilling")).toBeInViewport();
+  for (const id of [
+    "settingsLibrary",
+    "settingsAppearance",
+    "settingsModels",
+    "settingsConnection",
+    "settingsLimits",
+    "settingsBilling",
+    "settingsSafety",
+  ]) {
+    await expect(page.locator(`#${id}`)).toHaveCount(1);
+  }
+});
+
+test("data center previews restore file actions and delete targets before confirmation", async ({ page }) => {
+  const snapshot = {
+    id: "snap_preview_test",
+    label: "daily",
+    created_at: "2026-12-09T09:00:00+00:00",
+    file_count: 4,
+    total_bytes: 4096,
+  };
+  await page.route("**/api/health/data", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        latest_snapshot: snapshot,
+        read_only_files: [],
+        corrupt_copies: [],
+        invalid_json: [],
+        orphan_references: [],
+        duplicate_articles: [],
+        missing_vocabulary_contexts: [],
+        schema_migrations: [],
+      }),
+    });
+  });
+  await page.route("**/api/data/snapshots?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        snapshots: [snapshot],
+        latest: snapshot,
+        policy: { daily_keep: 7, total_keep: 24 },
+      }),
+    });
+  });
+  await page.route("**/api/trash", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [
+          {
+            trash_id: "trash_preview_test",
+            title: "待删除文章",
+            file_name: "deleted-article.json",
+            source: "精读文章库",
+            deleted_at: "2026-12-09T09:00:00+00:00",
+            size: 2048,
+            original_path: "data/trash/deleted-article.json",
+          },
+        ],
+        count: 1,
+      }),
+    });
+  });
+  await page.route("**/api/data/restore/preview", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        snapshot,
+        token: "restore-preview-token",
+        counts: { add: 1, overwrite: 1, skip: 1, missing_source: 1 },
+        changes: [
+          { path: "data/added.json", action: "add" },
+          { path: "data/overwritten.json", action: "overwrite" },
+          { path: "data/same.json", action: "skip" },
+          { path: "data/missing.json", action: "missing_source" },
+        ],
+        requires_confirmation: true,
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openDataSafety");
+  await expect(page.locator("#dataSafetyDialog")).toBeVisible();
+  await page.click("[data-restore-snapshot]");
+  await expect(page.locator("#restorePreviewSection")).toBeVisible();
+  await expect(page.locator("#restorePreviewLoading")).toBeVisible();
+  await expect(page.locator("#confirmRestorePreview")).toBeEnabled({ timeout: 5000 });
+  await expect(page.locator("#restorePreviewStats")).toContainText("新增");
+  await expect(page.locator("#restorePreviewStats")).toContainText("覆盖");
+  await expect(page.locator("#restorePreviewList .restore-preview-row")).toHaveCount(4);
+  await expect(page.locator("#restorePreviewList")).toContainText("data/overwritten.json");
+  await expect(page.locator("#restorePreviewList")).toContainText("源文件缺失");
+  await page.click("#closeRestorePreview");
+  await expect(page.locator("#restorePreviewSection")).toBeHidden();
+  await page.click("[data-delete-snapshot]");
+  await expect(page.locator("#dataDeletePreviewDialog")).toBeVisible();
+  await expect(page.locator("#dataDeletePreviewDetails")).toContainText("4 个");
+  await expect(page.locator("#dataDeletePreviewDetails")).toContainText("4.0 KB");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#dataDeletePreviewDialog")).toBeHidden();
+  await page.click("[data-delete-trash]");
+  await expect(page.locator("#dataDeletePreviewDialog")).toBeVisible();
+  await expect(page.locator("#dataDeletePreviewDetails")).toContainText(
+    "待删除文章"
+  );
+  await expect(page.locator("#dataDeletePreviewDetails")).toContainText(
+    "data/trash/deleted-article.json"
+  );
+});
+
+test("learning map uses the homepage-style rank showcase and makes the vocabulary search prominent", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await waitForStartup(page);
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid.is-ready");
+  await page.waitForTimeout(500);
+  const dimensions = await page.evaluate(() => {
+    const search = document.querySelector("#vocabularySearch").getBoundingClientRect();
+    return {
+      searchHeight: Math.round(search.height),
+      searchWidth: Math.round(search.width),
+      particles: document.querySelectorAll("#learningRankRow .rank-particles i").length,
+      assessmentCards: document.querySelectorAll('[data-stats-card="assessment"]').length,
+    };
+  });
+  expect(dimensions.particles).toBe(8);
+  expect(dimensions.assessmentCards).toBe(0);
+  await expect(page.locator("#learningView .learning-header h1")).toHaveClass(/sr-only/);
+  await expect(page.locator(".learning-header p")).toHaveCount(0);
+  await expect(page.locator(".stats-layout-hint")).toContainText("智能排布");
+  expect(dimensions.searchHeight).toBeGreaterThanOrEqual(36);
+  expect(dimensions.searchWidth).toBeGreaterThan(300);
+  await expect(page.locator(".vocabulary-search-label")).toHaveText("搜索词汇与语境");
+  await page.evaluate(() => window.showNotebookView());
+  const notebookSearch = await page.evaluate(() => {
+    const input = document.querySelector("#notebookSearch").getBoundingClientRect();
+    return { height: Math.round(input.height), width: Math.round(input.width) };
+  });
+  expect(notebookSearch.height).toBeGreaterThanOrEqual(36);
+  expect(notebookSearch.width).toBeGreaterThan(200);
+});
+
+test("sidebar prioritizes article management and learning map under the Margin brand", async ({ page }) => {
+  await waitForStartup(page);
+  await expect(page).toHaveTitle(/Margin/);
+  await expect(page.locator(".brand-copy strong")).toHaveText("MARGIN");
+  await expect(page.locator(".brand-copy small")).toHaveText("深读工作台");
+  const order = await page.evaluate(() =>
+    [
+      ...document.querySelectorAll(
+        "#sidebarUpperScroll > button, .sidebar-workflows > button"
+      ),
+    ].map((element) => element.id)
+  );
+  expect(order.slice(0, 2)).toEqual(["openLibraryManager", "learningStatsButton"]);
+  await expect(page.locator("#newStudyButton")).toHaveCount(0);
+  await expect(page.locator("#landingView .theme-option")).toHaveCount(0);
+  await page.click("#openSettings");
+  await expect(page.locator("#settingsDialog .theme-option")).toHaveCount(4);
+});
+
+test("QA and annotation drawers toggle and dismiss when clicking the article", async ({ page }) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await expect(studyFrame.locator(".reading-card").first()).toBeVisible();
+  await expect(studyFrame.locator(".brand")).toContainText("MARGIN");
+  await expect(studyFrame.locator(".brand")).toContainText("深读工作台");
+  await expect(studyFrame.locator(".brand")).not.toContainText("PERIODICAL");
+
+  await page.click("#openQaDrawer");
+  await expect(page.locator("#qaDrawer")).toBeVisible();
+  await page.click("#openQaDrawer");
+  await expect(page.locator("#qaDrawer")).toBeHidden();
+  await page.click("#openQaDrawer");
+  await expect(page.locator("#qaDrawer")).toBeVisible();
+  await studyFrame.locator(".reading-card").first().click();
+  await expect(page.locator("#qaDrawer")).toBeHidden();
+
+  await page.click("#openAnnotations");
+  await expect(page.locator("#annotationDrawer")).toBeVisible();
+  await page.click("#openAnnotations");
+  await expect(page.locator("#annotationDrawer")).toBeHidden();
+  await page.click("#openAnnotations");
+  await expect(page.locator("#annotationDrawer")).toBeVisible();
+  await studyFrame.locator(".reading-card").nth(1).click();
+  await expect(page.locator("#annotationDrawer")).toBeHidden();
+});
+
+test("annotation cards locate the article directly and use a rounded red delete action", async ({ page }) => {
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  await page.route("**/api/annotations?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        article_uid: uid,
+        annotations: [
+          {
+            annotation_id: "ann_clickable_card",
+            article_uid: uid,
+            paragraph_index: 0,
+            quote: "A clickable annotation quote.",
+            note: "点击卡片定位。",
+            color: "argument",
+            color_label: "论点",
+            tags: [],
+            anchor_status: "active",
+            start_offset: 0,
+            end_offset: 10,
+            created_at: "2026-12-09T08:00:00+00:00",
+            updated_at: "2026-12-09T08:00:00+00:00",
+          },
+        ],
+        count: 1,
+      }),
+    });
+  });
+  await page.locator("#articleList .article-item").first().click();
+  await page.click("#openAnnotations");
+  const card = page.locator("#annotationList .annotation-item").first();
+  await expect(card).toContainText("点击卡片定位");
+  await expect(page.locator("[data-annotation-goto]")).toHaveCount(0);
+  const deleteStyle = await page
+    .locator("[data-annotation-delete]")
+    .evaluate((button) => {
+      const style = getComputedStyle(button);
+      return {
+        radius: Number.parseFloat(style.borderRadius),
+        background: style.backgroundColor,
+      };
+    });
+  expect(deleteStyle.radius).toBeGreaterThanOrEqual(12);
+  expect(deleteStyle.background).not.toBe("rgba(0, 0, 0, 0)");
+  await card.locator("blockquote").click();
+  await expect(card).toHaveClass(/is-focused/);
+});
+
+test("editing a lower annotation opens an inline editor without jumping to the top", async ({ page }) => {
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  const annotations = Array.from({ length: 18 }, (_, index) => ({
+    annotation_id: `ann_inline_${index}`,
+    article_uid: uid,
+    paragraph_index: Math.min(index, 5),
+    quote: `Annotation quote ${index}`,
+    note: `Note ${index}`,
+    color: "argument",
+    color_label: "论点",
+    tags: [],
+    anchor_status: "active",
+    start_offset: 0,
+    end_offset: 8,
+    created_at: "2026-12-09T08:00:00+00:00",
+    updated_at: "2026-12-09T08:00:00+00:00",
+  }));
+  await page.route("**/api/annotations?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ article_uid: uid, annotations, count: annotations.length }),
+    });
+  });
+  await page.locator("#articleList .article-item").first().click();
+  await page.click("#openAnnotations");
+  const body = page.locator(".annotation-drawer-body");
+  await page.evaluate(() => {
+    const element = document.querySelector(".annotation-drawer-body");
+    element.scrollTop = element.scrollHeight;
+  });
+  const before = await body.evaluate((element) => element.scrollTop);
+  expect(before).toBeGreaterThan(100);
+  await page.locator("[data-annotation-edit]").last().click();
+  await expect(page.locator(".annotation-inline-editor")).toBeVisible();
+  const after = await body.evaluate((element) => element.scrollTop);
+  expect(after).toBeGreaterThan(100);
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(40);
+});
+
+test("AI conversations open as a dedicated page and resume into the article", async ({ page }) => {
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: [
+          {
+            thread_id: "qa_conversation_page",
+            article_uid: uid,
+            paragraph_index: 1,
+            created_at: "2026-12-09T08:00:00+00:00",
+            turns: [
+              {
+                question: "作者为什么在这里转折？",
+                answer: "为了限制上一句的适用范围。[P2]",
+                evidence_paragraphs: [2],
+                cache_hit: false,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/qa/thread**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread: {
+          thread_id: "qa_conversation_page",
+          article_uid: uid,
+          paragraph_index: 1,
+          selected_passage: null,
+          created_at: "2026-12-09T08:00:00+00:00",
+          turns: [
+            {
+              question: "作者为什么在这里转折？",
+              answer: "为了限制上一句的适用范围。[P2]",
+              evidence_paragraphs: [2],
+              reliable: true,
+              confidence: "high",
+              scope: "whole_paragraph",
+              cache_hit: false,
+            },
+          ],
+        },
+      }),
+    });
+  });
+  await page.locator("#articleList .article-item").first().click();
+  await expect(page.locator("#openConversationHistory")).toBeVisible();
+  await page.click("#openConversationHistory");
+  await expect(page.locator("#conversationView")).toBeVisible();
+  await expect(page.locator("#conversationArticleFilter")).toHaveValue(uid);
+  const conversationSearch = await page
+    .locator("#conversationSearch")
+    .evaluate((input) => {
+      const rect = input.getBoundingClientRect();
+      return { width: Math.round(rect.width), height: Math.round(rect.height) };
+    });
+  expect(conversationSearch.width).toBeGreaterThan(300);
+  expect(conversationSearch.height).toBeGreaterThanOrEqual(36);
+  await expect(page.locator("#conversationList")).toContainText("作者为什么在这里转折");
+  await expect(page.locator("#conversationChat .conversation-turn")).toHaveCount(1);
+  const questionHeight = await page
+    .locator("#conversationChat .conversation-question p")
+    .first()
+    .evaluate((element) => Math.round(element.getBoundingClientRect().height));
+  expect(questionHeight).toBeLessThan(80);
+  await expect(page.locator("#conversationView details")).toHaveCount(0);
+  await page.click("#conversationContinue");
+  await expect(page.locator("#studyView")).toBeVisible();
+  await expect(page.locator("#qaDrawer")).toBeVisible();
+  await expect(page.locator(".qa-turn")).toHaveCount(1);
+});
+
+test("unknown expressions ask for a user-written definition before joining the notebook", async ({ page }) => {
+  await page.route("**/api/notebook/items/from-text", async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "柯林斯词典未收录该表达。" }),
+    });
+  });
+  await page.route("**/api/notebook/items", async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ item: { term: "take a toll" }, summary: {} }),
+    });
+  });
+  await waitForStartup(page);
+  await page.locator("#articleList .article-item").first().click();
+  await page.evaluate(() =>
+    window.collectTextFromStudy({
+      text: "take a toll",
+      context: { paragraph: 1, sentence: "The delays began to take a toll." },
+    })
+  );
+  await expect(page.locator("#manualVocabDialog")).toBeVisible();
+  await expect(page.locator("#manualVocabTerm")).toHaveValue("take a toll");
+  await page.locator("#manualVocabMeaning").fill("造成损耗；产生负面影响");
+  await page.locator("#manualVocabPos").fill("phrase");
+  await page.click("#saveManualVocab");
+  await expect(page.locator("#manualVocabDialog")).toBeHidden();
+  await expect(page.locator("#toastRegion")).toContainText("已加入词汇本");
+});
+
+test("conversation page deletes the selected thread after confirmation", async ({ page }) => {
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  let deleted = false;
+  let deleteCalls = 0;
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: deleted
+          ? []
+          : [
+              {
+                thread_id: "qa_delete_me",
+                article_uid: uid,
+                paragraph_index: 0,
+                created_at: "2026-12-09T08:00:00+00:00",
+                turns: [
+                  {
+                    question: "介绍一下这个人",
+                    answer: "这是人物介绍。[P1]",
+                    evidence_paragraphs: [1],
+                  },
+                ],
+              },
+            ],
+      }),
+    });
+  });
+  await page.route("**/api/qa/threads/**", async (route) => {
+    deleteCalls += 1;
+    deleted = true;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        deleted: true,
+        thread_id: "qa_delete_me",
+        removed_turns: 1,
+      }),
+    });
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#articleList .article-item").first().click();
+  await page.click("#openConversationHistory");
+  await expect(page.locator("#conversationList")).toContainText("介绍一下这个人");
+  await page.click("#conversationDelete");
+  await expect.poll(() => deleteCalls).toBe(1);
+  await expect(page.locator("#conversationEmpty")).toBeVisible();
+  await expect(page.locator("#conversationEmpty")).toContainText("暂无对话");
+});

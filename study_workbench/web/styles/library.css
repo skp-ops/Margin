@@ -1,0 +1,458 @@
+/* Model profiles, quick switching, and background jobs */
+
+.model-switch-wrap {
+  display: flex;
+  width: min(170px, 16vw);
+  height: 32px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink-soft);
+}
+
+.font-size-select {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--muted);
+  font-size: var(--font-meta);
+}
+
+.font-size-select > span {
+  color: var(--ink-soft);
+  font-family: var(--serif);
+  font-weight: 700;
+}
+
+.font-size-select select {
+  max-width: 82px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--font-meta);
+}
+
+.model-switch-wrap svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.model-switch-wrap select {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--font-meta);
+  font-weight: 700;
+}
+
+.model-switch-wrap select:disabled {
+  color: var(--muted-light);
+}
+
+.job-center-button {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.64);
+  color: var(--muted);
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.job-center-button:hover {
+  border-color: var(--line-strong);
+  background: #fff;
+  color: var(--ink);
+}
+
+.job-pulse {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted-light);
+}
+
+.job-center-button.is-running .job-pulse {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(216, 90, 67, 0.1);
+  animation: job-pulse 1.3s ease-in-out infinite;
+}
+
+.job-badge {
+  display: grid;
+  min-width: 16px;
+  height: 16px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 7px;
+}
+
+@keyframes job-pulse {
+  50% { opacity: 0.45; }
+}
+
+.analysis-model-field {
+  margin-bottom: 10px;
+}
+
+.model-profile-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.model-profile-card {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.model-profile-card:hover {
+  border-color: var(--line-strong);
+  background: var(--canvas);
+}
+
+.model-profile-card.active {
+  border-color: var(--ink-soft);
+  box-shadow: 0 0 0 3px rgba(24, 33, 54, 0.05);
+}
+
+.model-profile-mark {
+  color: var(--teal);
+  font-size: 9px;
+}
+
+.model-profile-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.model-profile-copy strong,
+.model-profile-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-profile-copy strong {
+  font-size: 9px;
+}
+
+.model-profile-copy small {
+  color: var(--muted);
+  font-size: 7px;
+}
+
+.model-current-badge {
+  padding: 2px 5px;
+  border-radius: 99px;
+  background: var(--teal-soft);
+  color: var(--teal);
+  font-size: 6px;
+  font-weight: 800;
+}
+
+.model-profile-empty {
+  grid-column: 1 / -1;
+  padding: 15px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 8px;
+  text-align: center;
+}
+
+.model-manager-hint {
+  margin: 8px 1px 17px;
+  color: var(--muted);
+  font-size: 7px;
+}
+
+.model-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 5px;
+}
+
+.text-danger-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.text-danger-button:disabled {
+  color: var(--muted-light);
+  cursor: default;
+}
+
+.model-editor-actions span {
+  color: var(--muted);
+  font-size: 7px;
+}
+
+.field-warning-note {
+  color: #94601a !important;
+}
+
+.field-warning-danger {
+  color: var(--danger) !important;
+  font-weight: 700;
+}
+
+.jobs-dialog {
+  width: min(760px, calc(100vw - 40px));
+}
+
+.jobs-body {
+  min-height: 220px;
+}
+
+.jobs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.jobs-toolbar > span {
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.jobs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jobs-empty {
+  display: flex;
+  min-height: 190px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.jobs-empty strong {
+  color: var(--ink-soft);
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.jobs-empty p {
+  margin: 3px 0 0;
+  font-size: 8px;
+}
+
+.job-card {
+  padding: 14px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.job-card > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.job-card > header strong {
+  color: var(--ink-soft);
+}
+
+.job-card > header small {
+  margin-left: auto;
+  color: var(--muted-light);
+}
+
+.job-state-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted-light);
+}
+
+.job-card.running .job-state-dot,
+.job-card.queued .job-state-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(216, 90, 67, 0.1);
+}
+
+.job-card.completed .job-state-dot {
+  background: var(--teal);
+}
+
+.job-card.failed .job-state-dot {
+  background: var(--danger);
+}
+
+.job-card h3 {
+  margin: 8px 0 3px;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.job-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.job-progress-track {
+  height: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--canvas-deep);
+}
+
+.job-progress-track i {
+  display: block;
+  width: 2%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #e6a17d);
+  transition: width 400ms ease;
+}
+
+.job-card.completed .job-progress-track i {
+  background: var(--teal);
+}
+
+.job-card.failed .job-progress-track i {
+  background: var(--danger);
+}
+
+.job-card.queued .job-progress-track,
+.job-card.running .job-progress-track {
+  position: relative;
+}
+
+.job-card.queued .job-progress-track i,
+.job-card.running .job-progress-track i {
+  width: 34% !important;
+  animation: job-progress-slide 1.45s ease-in-out infinite;
+}
+
+@keyframes job-progress-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(315%); }
+}
+
+.job-error,
+.job-warning {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 8px;
+  line-height: 1.55;
+}
+
+.job-error {
+  background: rgba(170, 61, 52, 0.06);
+  color: var(--danger);
+}
+
+.job-warning {
+  background: #fff8e9;
+  color: #74521a;
+}
+
+.job-raw-details {
+  margin-top: 7px;
+}
+
+.job-raw-details summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.job-raw-details pre {
+  max-height: 240px;
+  margin: 8px 0;
+  padding: 10px;
+  overflow: auto;
+  border-radius: 7px;
+  background: #151d2e;
+  color: #dfe5ee;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 8px;
+  white-space: pre-wrap;
+}
+
+.job-card > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+@media (max-width: 1050px) {
+  .model-switch-wrap {
+    width: 128px;
+  }
+
+  .job-center-button > span:nth-child(2) {
+    display: none;
+  }
+
+  .model-profile-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .model-switch-wrap {
+    width: 112px;
+  }
+}
