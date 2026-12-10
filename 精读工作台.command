@@ -105,7 +105,11 @@ health_ok() {
 }
 
 code_fingerprint_local() {
-  find "$SCRIPT_DIR/study_workbench" -maxdepth 1 -type f -name '*.py' -print 2>/dev/null |
+  {
+    find "$SCRIPT_DIR/study_workbench" -maxdepth 1 -type f -name '*.py' -print 2>/dev/null
+    find "$SCRIPT_DIR/study_workbench/skill/english-periodical-study/scripts" -maxdepth 1 -type f -name '*.py' -print 2>/dev/null
+    find "$SCRIPT_DIR/study_workbench/skill/english-periodical-study/assets" -maxdepth 1 -type f -print 2>/dev/null
+  } |
     LC_ALL=C sort |
     xargs cat 2>/dev/null |
     shasum -a 256 2>/dev/null |

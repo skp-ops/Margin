@@ -138,7 +138,7 @@
     if (!config.skill_available) {
       showToast(
         "精读引擎不可用",
-        "未找到 english-periodical-study skill，精读页暂时无法渲染。",
+        "项目内置精读渲染器不完整，请重新下载完整项目。",
         "error",
         7000
       );

@@ -238,7 +238,7 @@ class HtmlExportService:
         if name in self._modules:
             return self._modules[name]
         if not self.skill_dir:
-            raise HtmlExportError("未找到 english-periodical-study skill。", 503)
+            raise HtmlExportError("项目内置精读渲染器不完整。", 503)
         source = self.skill_dir / "scripts" / relative
         spec = importlib.util.spec_from_file_location(
             f"periodical_export_{name}", source

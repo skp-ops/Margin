@@ -1,8 +1,8 @@
 # Margin 深读工作台
 
-一个本地运行的英文外刊精读工作台。它复用现有的
-`english-periodical-study` skill 渲染与数据契约，把“模型分析 → JSON →
-多篇文章统一学习”合并到同一个界面。
+一个本地运行的英文外刊精读工作台。它内置 `english-periodical-study`
+的渲染运行资源与数据契约，把“模型分析 → JSON → 多篇文章统一学习”
+合并到同一个界面，不要求使用者安装 Codex 或本地 skill。
 
 ## 启动与关闭
 
@@ -174,23 +174,17 @@ API Key 提供三档存储方式：
 工作台不维护供应商地址清单。Base URL 和模型名称应以模型供应商当前控制台文档为准，
 避免因预设链接或模型名过期而产生错误请求。
 
-## Skill 位置
+## 内置精读运行时
 
-服务默认从以下位置寻找现有精读 skill：
+精读渲染器、CSS / JavaScript 和离线柯林斯浏览器索引随项目一起提供：
 
 ```text
-~/.codex/skills/english-periodical-study
+study_workbench/skill/english-periodical-study
 ```
 
-如果 skill 位于其他位置，可以这样启动：
-
-```bash
-ENGLISH_STUDY_SKILL_DIR=/path/to/english-periodical-study \
-python3 study_workbench/server.py
-```
-
-只要 skill 仍包含 `scripts/generate_html.py`、`assets/study.js` 和词典索引，
-现有精读页面行为会保持不变。工作台只是把每个文章请求动态渲染进单一前端，不写 HTML 文件。
+服务只使用这份仓库内置资源，不读取 `~/.codex`、`CODEX_HOME` 或文章库之外的
+个人精读 skill。打包、移动或下载项目时必须保留该目录。工作台把每个文章请求
+动态渲染进单一前端，不写文章级 HTML 文件。
 
 ## 验证
 
@@ -201,9 +195,9 @@ npm test
 
 当前完整测试基线：
 
-- Python：187 项，全部通过，无待实现契约
+- Python：196 项，全部通过，无待实现契约
 - Node：4 项学习同步测试
-- Playwright：60 项真实浏览器回归，覆盖学习地图编排、抽屉与对话、批注、搜索、导入导出、数据安全、响应式布局与关键页面的 axe WCAG A/AA 检查
+- Playwright：67 项真实浏览器回归，覆盖学习地图编排、抽屉与对话、批注、搜索、导入导出、数据安全、响应式布局与关键页面的 axe WCAG A/AA 检查
 - `npm test` 会依次运行 Python、Node 与 Playwright，任一实际失败都会阻断通过
 
 16 项需求的实现状态、验收要点和测试节点保存在
@@ -274,7 +268,8 @@ study_workbench/
 ├── jobs.py            # 后台任务、修复确认、重试与持久化
 ├── batches.py         # 顺序批次、暂停、取消与恢复
 ├── persistence.py     # 原子 JSON 存储与用量账本
-├── prompts.py         # 从精读 skill 整理的模型契约
+├── prompts.py         # 项目内置的精读模型契约
+├── skill/             # 随项目分发的精读渲染器、前端资源与离线词典索引
 ├── question_bank.py   # 本地题库、质量门槛与题目难度校准
 ├── import_service.py  # URL / EPUB / RSS 预览、去重、暂存与重试
 ├── weekly_guidance.py # 周目标与本地规则学习建议

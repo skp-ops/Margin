@@ -1,4 +1,4 @@
-"""Prompts derived from the english-periodical-study skill contract.
+"""Prompts implementing the integrated english-periodical-study contract.
 
 The prompt system is split into a common contract plus one policy block per
 ``analysis_depth`` level (basic / standard / advanced). The model request

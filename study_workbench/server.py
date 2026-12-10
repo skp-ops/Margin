@@ -78,11 +78,15 @@ STUDY_DIR = WORKSPACE_ROOT / "data" / "studies"
 LEGACY_ARTICLES_DIR = WORKSPACE_ROOT / "2026_articles"
 WORKSPACE_SETTINGS_FILE = WORKSPACE_ROOT / "data" / "workspace.json"
 DATA_ROOT = WORKSPACE_ROOT / "data"
+BUNDLED_SKILL_DIR = APP_DIR / "skill" / "english-periodical-study"
 
 
 def _code_fingerprint() -> str:
     digest = hashlib.sha256()
-    for path in sorted(APP_DIR.glob("*.py")):
+    runtime_paths = list(APP_DIR.glob("*.py"))
+    runtime_paths.extend((BUNDLED_SKILL_DIR / "scripts").glob("*.py"))
+    runtime_paths.extend((BUNDLED_SKILL_DIR / "assets").glob("*"))
+    for path in sorted(runtime_paths):
         try:
             digest.update(path.read_bytes())
         except OSError:
@@ -100,27 +104,27 @@ SECRET_STORE = KeychainSecretStore()
 
 
 def _locate_skill_dir() -> Path | None:
-    candidates = []
-    if os.environ.get("ENGLISH_STUDY_SKILL_DIR"):
-        candidates.append(Path(os.environ["ENGLISH_STUDY_SKILL_DIR"]).expanduser())
-    candidates.extend(
-        [
-            Path.home() / ".codex" / "skills" / "english-periodical-study",
-            Path.home() / ".Codex" / "skills" / "english-periodical-study",
-            APP_DIR / "skill" / "english-periodical-study",
-        ]
-    )
-    for candidate in candidates:
-        try:
-            if (candidate / "scripts" / "generate_html.py").exists() and (candidate / "assets" / "study.js").exists():
-                return candidate.resolve()
-        except OSError:
-            continue
+    """Return the renderer bundled with this checkout.
+
+    Study rendering must not depend on a developer's Codex installation. The
+    runtime is versioned with the workbench so downloaded projects behave the
+    same on every machine.
+    """
+    try:
+        required = (
+            BUNDLED_SKILL_DIR / "scripts" / "generate_html.py",
+            BUNDLED_SKILL_DIR / "assets" / "study.js",
+            BUNDLED_SKILL_DIR / "assets" / "study.css",
+        )
+        if all(path.is_file() for path in required):
+            return BUNDLED_SKILL_DIR.resolve()
+    except OSError:
+        pass
     return None
 
 
 class SkillRenderer:
-    """Reuse the installed periodical-study HTML renderer without writing HTML files."""
+    """Render with the project-bundled study runtime without writing HTML files."""
 
     def __init__(self) -> None:
         self.skill_dir = _locate_skill_dir()
@@ -130,7 +134,7 @@ class SkillRenderer:
         self._render_cache_limit = 32
         self.error = ""
         if not self.skill_dir:
-            self.error = "未找到 english-periodical-study skill。"
+            self.error = "项目内置精读渲染器不完整。"
 
     @property
     def dictionary_script(self) -> Path | None:
@@ -1705,7 +1709,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             fallback = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
             <title>精读渲染失败</title><body style="font-family:system-ui;padding:48px;background:#f4f1ea;color:#182238">
             <h1>精读渲染失败</h1><p>{message}</p>
-            <p>请确认 <code>english-periodical-study</code> skill 仍位于 Codex skills 目录。</p></body></html>"""
+            <p>请重新下载完整项目，确认 <code>study_workbench/skill/english-periodical-study</code> 未被删除。</p></body></html>"""
             self._send_html(fallback, 503)
             return
         study_html = _inject_stable_study_storage(study_html, data, entry)

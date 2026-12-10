@@ -11,7 +11,10 @@ Requirements:
 - Python 3.11 or newer
 - macOS for the provided `.command` launchers
 - Node.js 18 or newer only when running browser tests
-- The `english-periodical-study` Codex skill used to render study pages
+
+The study renderer and offline Collins browser indexes are bundled in the
+repository. No Codex skill, local skill directory, or host-specific resource
+needs to be installed.
 
 Start the local workstation:
 
@@ -43,18 +46,15 @@ python3 study_workbench/server.py --host 127.0.0.1 --port 8765
 
 Add an OpenAI-compatible model from the application settings page. Margin does not ship with a provider URL, model name, or API key preset.
 
-The study renderer looks for the existing skill at:
+The integrated study runtime is stored at:
 
 ```text
-~/.codex/skills/english-periodical-study
+study_workbench/skill/english-periodical-study
 ```
 
-Override the location when required:
-
-```bash
-ENGLISH_STUDY_SKILL_DIR=/path/to/english-periodical-study \
-./精读工作台.command start
-```
+Keep this directory with the project when copying or packaging Margin. Python
+and browser launch settings remain configurable, but study rendering does not
+search the user's home directory or Codex installation.
 
 ## Data and Privacy
 
