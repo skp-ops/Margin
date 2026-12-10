@@ -81,6 +81,14 @@
           "state": "passing"
         },
         {
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_notebook_items_inherit_article_writing_and_spoken_alternatives",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/accessibility.spec.js::vocabulary expression popover passes automated checks and closes with Escape",
+          "state": "passing"
+        },
+        {
           "id": "tests/browser/workbench.spec.js::learning dashboard cards can be moved and collapsed and persist after reload",
           "state": "passing"
         },
@@ -563,6 +571,10 @@
           "state": "passing"
         },
         {
+          "id": "tests/test_contracts_reading.py::AnnotationContracts::test_annotation_pages_are_limited_and_overlapping_ranges_are_rejected",
+          "state": "passing"
+        },
+        {
           "id": "tests/test_contracts_reading.py::AnnotationContracts::test_annotation_ui_exposes_accessible_tools_drawer_and_visibility_toggle",
           "state": "passing"
         },
@@ -809,19 +821,20 @@
     },
     {
       "id": "R13",
-      "title": "句型产出训练与跟读",
+      "title": "句型产出训练与掌握",
       "implementation_status": "implemented",
       "implementation_paths": [
         "notebook.py",
         "server.py",
         "web/features/notebook-patterns.js",
-        "web/features/events.js"
+        "web/features/events.js",
+        "tests/test_features.py"
       ],
       "acceptance": [
         "句型槽位自动识别并保存用户产出和历史",
         "产出经历反馈并安排 1/3/7 天复习",
-        "跟读使用设备本地语音和 0.75/1/1.25 倍速",
-        "默认不上传或保存录音"
+        "掌握开关复用词汇本的已掌握控件，标记或取消掌握都不增加复习次数",
+        "句型页面不提供跟读语音功能"
       ],
       "tests": [
         {
@@ -833,11 +846,19 @@
           "state": "passing"
         },
         {
-          "id": "tests/test_contracts_practice_import.py::PatternProductionContracts::test_speech_practice_stays_on_device_and_exposes_three_speeds",
+          "id": "tests/test_contracts_practice_import.py::PatternProductionContracts::test_pattern_ui_removes_speech_and_uses_the_shared_mastery_control",
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::pattern practice exposes speech speeds and mastery controls without history actions",
+          "id": "tests/test_features.py::NotebookTests::test_pattern_mastery_toggle_does_not_increment_reviews",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_contracts_practice_import.py::PatternProductionContracts::test_pattern_mastery_update_is_not_a_review_and_accepts_existing_id",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::pattern page removes read-along and uses the shared mastery checkbox without incrementing reviews",
           "state": "passing"
         }
       ]
@@ -856,7 +877,8 @@
         "URL 只允许 http/https，并限制重定向、大小和超时",
         "预览显示标题、字数、重复、预计费用且尚未入库或计费",
         "EPUB 可单篇或全书选择，RSS 可解析条目",
-        "失败保留来源和错误，可在 staging 重试"
+        "失败保留来源和错误，可在 staging 重试",
+        "左侧只保留一个导入管理入口，JSON、Markdown/TXT 与来源导入统一在独立页面管理"
       ],
       "tests": [
         {
@@ -881,6 +903,14 @@
         },
         {
           "id": "tests/browser/workbench.spec.js::source import dialog previews URL content before confirming",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::single sidebar entry opens the import manager with JSON, batch, and source actions",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::mobile import manager has no horizontal overflow",
           "state": "passing"
         }
       ]

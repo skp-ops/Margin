@@ -358,6 +358,44 @@ class QAServiceTests(unittest.TestCase):
         self.assertEqual(history[0]["thread_id"], first["thread_id"])
         self.assertEqual(len(history[0]["turns"]), 3)
 
+    def test_history_is_paginated_without_changing_legacy_list_shape(self):
+        self.caller.return_value = call_result(
+            {
+                "answer": "这是针对当前段落的回答。[P1]",
+                "evidence_paragraphs": [1],
+                "confidence": "high",
+                "external_context_needed": False,
+            }
+        )
+        first = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "第一段的问题",
+            model_chain(),
+        )
+        second = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            1,
+            "第二段的问题",
+            model_chain(),
+        )
+        page = self.service.history_page("art_qa", limit=1, offset=1)
+        self.assertEqual(page["total"], 2)
+        self.assertEqual(page["limit"], 1)
+        self.assertEqual(page["offset"], 1)
+        self.assertEqual(len(page["conversations"]), 1)
+        self.assertIn(
+            page["conversations"][0]["thread_id"],
+            {first["thread_id"], second["thread_id"]},
+        )
+        legacy = self.service.history("art_qa", limit=2)
+        self.assertIsInstance(legacy, list)
+        self.assertEqual(len(legacy), 2)
+
     def test_model_failure_falls_back_and_keeps_cache_clean(self):
         chain = model_chain() + [
             {

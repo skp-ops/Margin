@@ -8,6 +8,44 @@
   const ANNOTATION_MIRROR_PREFIX = "periodical_workbench_annotations_v1_";
   const ANNOTATION_OUTBOX_KEY = "periodical_workbench_annotation_outbox_v1";
 
+  function splitAnnotationTags(value) {
+    return String(value || "")
+      .split(/[,，]/)
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+  }
+
+  function annotationConflict(payload, ignoreId = "") {
+    const paragraph = Number(payload.paragraph_index) || 0;
+    const kind = payload.text_kind === "cn" ? "cn" : "en";
+    const quote = String(payload.quote || "").replace(/\s+/g, " ").trim();
+    const start = Math.max(0, Number(payload.start_offset) || 0);
+    const end = Math.max(start, Number(payload.end_offset) || start);
+    return (
+      annotationPanel().items.find((item) => {
+        if (
+          item.annotation_id === ignoreId ||
+          (Number(item.paragraph_index) || 0) !== paragraph ||
+          (item.text_kind === "cn" ? "cn" : "en") !== kind
+        ) {
+          return false;
+        }
+        const itemStart = Math.max(0, Number(item.start_offset) || 0);
+        const itemEnd = Math.max(
+          itemStart,
+          Number(item.end_offset) || itemStart
+        );
+        const itemQuote = String(item.quote || "")
+          .replace(/\s+/g, " ")
+          .trim();
+        return (
+          Math.max(itemStart, start) < Math.min(itemEnd, end) ||
+          Boolean(quote && quote === itemQuote)
+        );
+      }) || null
+    );
+  }
+
   function annotationPanel() {
     return state.annotationPanel;
   }
@@ -131,7 +169,7 @@
           <textarea data-inline-annotation-note rows="3">${escapeHTML(annotation.note || "")}</textarea>
         </label>
         <label class="field">
-          <span>标签 <small>逗号分隔</small></span>
+          <span>标签 <small>中英文逗号均可</small></span>
           <input data-inline-annotation-tags type="text" value="${escapeHTML(tags)}">
         </label>
         <div class="annotation-inline-colors" role="radiogroup" aria-label="批注类型">
@@ -196,6 +234,11 @@
     if (countBadge) {
       countBadge.textContent = String(count);
       countBadge.hidden = count === 0;
+    }
+    const immersiveCount = $("#immersiveAnnotationCount");
+    if (immersiveCount) {
+      immersiveCount.textContent = String(count);
+      immersiveCount.hidden = count === 0;
     }
     const summary = $("#annotationListSummary");
     if (summary) {
@@ -340,6 +383,7 @@
     drawer.hidden = false;
     document.body.classList.add("annotation-drawer-open");
     $("#openAnnotations")?.setAttribute("aria-expanded", "true");
+    $("#immersiveOpenAnnotations")?.setAttribute("aria-expanded", "true");
     populateAnnotationForm();
     if (!panel.items.length && !panel.loading) {
       void loadAnnotations(state.activeId, { silent: true });
@@ -365,6 +409,7 @@
     drawer.hidden = true;
     document.body.classList.remove("annotation-drawer-open");
     $("#openAnnotations")?.setAttribute("aria-expanded", "false");
+    $("#immersiveOpenAnnotations")?.setAttribute("aria-expanded", "false");
     if (reset) {
       panel.draft = null;
       panel.editingId = "";
@@ -378,6 +423,17 @@
 
   window.openAnnotationDraft = function openAnnotationDraft(payload) {
     const panel = annotationPanel();
+    const existing = annotationConflict(payload);
+    if (existing) {
+      showToast(
+        "这段文字已有批注",
+        "已为你打开现有批注，可直接修改类型、笔记和标签。",
+        "info",
+        3200
+      );
+      void focusAnnotation(existing.annotation_id);
+      return;
+    }
     panel.editingId = "";
     panel.draft = {
       article_uid: payload.article_uid,
@@ -395,6 +451,17 @@
   }
 
   window.createAnnotationFromStudy = async function createAnnotationFromStudy(payload) {
+    const existing = annotationConflict(payload);
+    if (existing) {
+      showToast(
+        "这段文字已有批注",
+        "同段文字不能重复高亮，已为你定位到现有批注。",
+        "info",
+        3200
+      );
+      await focusAnnotation(existing.annotation_id);
+      return;
+    }
     try {
       await requestJSON("/api/annotations", {
         method: "POST",
@@ -479,10 +546,9 @@
     const note = String(
       $("[data-inline-annotation-note]", editor)?.value || ""
     ).trim();
-    const tags = String($("[data-inline-annotation-tags]", editor)?.value || "")
-      .split(",")
-      .map((tag) => tag.trim())
-      .filter(Boolean);
+    const tags = splitAnnotationTags(
+      $("[data-inline-annotation-tags]", editor)?.value
+    );
     const color =
       $('input[name="inlineAnnotationColor"]:checked', editor)?.value ||
       "argument";
@@ -514,10 +580,7 @@
   }
 
   function annotationTags() {
-    return String($("#annotationTagsInput")?.value || "")
-      .split(",")
-      .map((tag) => tag.trim())
-      .filter(Boolean);
+    return splitAnnotationTags($("#annotationTagsInput")?.value);
   }
 
   async function saveAnnotation(event) {
@@ -540,6 +603,17 @@
       note: String($("#annotationNoteInput")?.value || "").trim(),
       tags: annotationTags(),
     };
+    if (!panel.editingId) {
+      const existing = annotationConflict(payload);
+      if (existing) {
+        button.disabled = false;
+        errorBox.textContent =
+          "这段文字已有批注，请直接编辑现有批注，避免重复高亮。";
+        errorBox.hidden = false;
+        errorBox.focus?.();
+        return;
+      }
+    }
     try {
       if (panel.editingId) {
         await requestJSON(`/api/annotations/${encodeURIComponent(panel.editingId)}`, {
@@ -705,6 +779,7 @@
       requestAnnotationDelete(remove.dataset.annotationDelete);
       return;
     }
+    if (event.target.closest(".annotation-inline-editor")) return;
     if (event.target.closest("button, a, input, textarea, select")) return;
     const card = event.target.closest(".annotation-item");
     if (card?.dataset.annotationId) {
@@ -713,6 +788,14 @@
   }
 
   $("#openAnnotations")?.addEventListener("click", () => {
+    const drawer = $("#annotationDrawer");
+    if (drawer && !drawer.hidden) {
+      closeAnnotationDrawer();
+      return;
+    }
+    openAnnotationDrawer();
+  });
+  $("#immersiveOpenAnnotations")?.addEventListener("click", () => {
     const drawer = $("#annotationDrawer");
     if (drawer && !drawer.hidden) {
       closeAnnotationDrawer();

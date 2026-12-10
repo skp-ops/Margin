@@ -1,5 +1,6 @@
 /** Notebook review and pattern practice. */
   window.showNotebookView = function showNotebookView({ updateHistory = true } = {}) {
+    closeVocabularyAlternative();
     setImmersiveMode(false);
     state.view = "notebook";
     state.activeId = "";
@@ -69,7 +70,11 @@
       if (state.notebook.status === "due" && !due) return false;
       if (state.notebook.status === "mastered" && !item.mastered) return false;
       if (query) {
-        const haystack = [item.term, item.meaning, item.pos, item.notes, item.custom_example]
+        const alternatives = [item.writing_alt, item.spoken_alt]
+          .filter((alternative) => alternative && typeof alternative === "object")
+          .map((alternative) => [alternative.expr, alternative.usage, alternative.example].join(" "))
+          .join(" ");
+        const haystack = [item.term, item.meaning, item.pos, item.notes, item.custom_example, alternatives]
           .join(" ")
           .toLowerCase();
         if (!haystack.includes(query)) return false;
@@ -80,6 +85,7 @@
 
   window.renderNotebook = function renderNotebook() {
     if (state.notebook.reviewing) return;
+    closeVocabularyAlternative();
     const summary = state.notebook.summary || {};
     $("#notebookSummary").innerHTML = `
       <div><span>收藏词汇</span><strong>${summary.items || 0}</strong></div>
@@ -111,6 +117,7 @@
               <button class="subtle-button" type="button" data-notebook-toggle="${escapeHTML(item.lemma)}">${expanded ? "收起" : "管理"}</button>
             </header>
             <p class="notebook-meaning">${escapeHTML(item.meaning || "（暂无释义）")}</p>
+            ${renderVocabularyAlternatives(item, `notebook-${item.lemma}`)}
             ${contexts.length ? `<p class="notebook-contexts">出现于 ${contexts.length} 处语境：${escapeHTML(contexts.slice(0, 2).map((context) => context.article_title || context.article_id).join("、"))}${contexts.length > 2 ? " 等" : ""}</p>` : ""}
             ${expanded ? `
               <div class="notebook-editor">
@@ -264,6 +271,8 @@
           pos: payload.pos || "",
           phonetic: payload.phonetic || "",
           tier: payload.tier || "must_master",
+          writing_alt: payload.writing_alt || {},
+          spoken_alt: payload.spoken_alt || {},
           context: {
             article_id: context.article_id || "",
             article_title: article ? articleTitle(article) : "",
@@ -460,7 +469,7 @@
                 ? `<input type="checkbox" class="notebook-select-check" data-pattern-select="${escapeHTML(pattern.id)}" ${state.patternSelected.has(pattern.id) ? "checked" : ""} aria-label="选择句型">`
                 : ""}
               <code class="pattern-template">${escapeHTML(pattern.pattern)}</code>
-              <span class="tag ${pattern.mastered ? "mastered-tag" : ""}">${pattern.mastered ? "已掌握" : `复习 ${pattern.reviews || 0} 次`}</span>
+              <span class="tag ${pattern.mastered ? "mastered-tag" : ""}">复习 ${pattern.reviews || 0} 次</span>
               <button class="danger-text" type="button" data-pattern-remove="${escapeHTML(pattern.id)}">移除</button>
             </header>
             ${pattern.source_sentence ? `<p class="pattern-source">原文：${escapeHTML(pattern.source_sentence)}</p>` : ""}
@@ -469,19 +478,13 @@
             <div class="pattern-practice">
               <span class="section-kicker">SLOT PRACTICE</span>
               ${slotInputs}
-              <div class="pattern-speech-row">
-                <span>跟读原句（设备本地发音，不录制、不上传）</span>
-                <select data-pattern-rate="${escapeHTML(pattern.id)}" aria-label="跟读语速">
-                  <option value="0.75">0.75×</option>
-                  <option value="1" selected>1×</option>
-                  <option value="1.25">1.25×</option>
-                </select>
-                <button class="subtle-button" type="button" data-pattern-speak="${escapeHTML(pattern.id)}">播放原句</button>
-              </div>
               <div class="pattern-practice-actions">
-                ${pattern.mastered
-                  ? `<button class="secondary-button" type="button" data-pattern-unmaster="${escapeHTML(pattern.id)}">取消掌握</button>`
-                  : `<button class="secondary-button" type="button" data-pattern-easy="${escapeHTML(pattern.id)}">标记已掌握</button>`}
+                <label class="inline-check compact-check pattern-master-toggle">
+                  <input type="checkbox"
+                         data-pattern-mastered="${escapeHTML(pattern.id)}"
+                         ${pattern.mastered ? "checked" : ""}>
+                  <span><strong>已掌握</strong></span>
+                </label>
               </div>
             </div>
           </article>`;
@@ -519,23 +522,6 @@
     }
   }
 
-  window.speakPattern = function speakPattern(patternId) {
-    const pattern = state.patterns.find((item) => item.id === patternId);
-    if (!pattern || !("speechSynthesis" in window)) {
-      showToast("无法播放", "当前浏览器不支持本地语音合成。", "error");
-      return;
-    }
-    const rateSelect = $(`[data-pattern-rate="${CSS.escape(patternId)}"]`);
-    const rate = Math.max(0.5, Math.min(2, Number(rateSelect?.value || 1)));
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(
-      pattern.source_sentence || pattern.pattern
-    );
-    utterance.lang = "en-US";
-    utterance.rate = rate;
-    window.speechSynthesis.speak(utterance);
-  }
-
   window.removePattern = async function removePattern(patternId) {
     const pattern = state.patterns.find((item) => item.id === patternId);
     if (!window.confirm(`移除句型“${pattern?.pattern || patternId}”？`)) return;
@@ -547,29 +533,35 @@
     }
   }
 
-  window.markPatternMastered = async function markPatternMastered(patternId) {
+  window.setPatternMastered = async function setPatternMastered(patternId, mastered) {
     try {
-      await requestJSON("/api/notebook/patterns/review", {
+      let pattern = [...(state.patterns || []), ...(state.learningCenter?.patterns || [])]
+        .find((item) => item.id === patternId);
+      if (!pattern) {
+        const payload = await requestJSON("/api/notebook/patterns");
+        const patterns = Array.isArray(payload.patterns) ? payload.patterns : [];
+        pattern = patterns.find((item) => item.id === patternId);
+        if (Array.isArray(state.patterns) && state.patterns.length) {
+          state.patterns = patterns;
+        }
+      }
+      const update = { id: patternId, mastered: Boolean(mastered) };
+      if (pattern?.pattern) update.pattern = pattern.pattern;
+      await requestJSON("/api/notebook/patterns", {
         method: "POST",
-        body: JSON.stringify({ id: patternId, quality: 4 }),
+        body: JSON.stringify(update),
       });
-      await loadPatterns();
+      if (state.view === "patterns") await loadPatterns();
+      if (state.view === "stats") await loadLearningCenter();
       void loadDashboard();
+      showToast(
+        mastered ? "已标记掌握" : "已取消掌握",
+        "句型复习次数保持不变。",
+        "success",
+        1800
+      );
     } catch (error) {
-      showToast("记录失败", error.message, "error");
-    }
-  }
-
-  window.unmarkPatternMastered = async function unmarkPatternMastered(patternId) {
-    try {
-      await requestJSON("/api/notebook/patterns/review", {
-        method: "POST",
-        body: JSON.stringify({ id: patternId, quality: 1 }),
-      });
-      await loadPatterns();
-      void loadDashboard();
-    } catch (error) {
-      showToast("记录失败", error.message, "error");
+      showToast("更新句型状态失败", error.message, "error");
     }
   }
 

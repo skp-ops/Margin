@@ -1224,6 +1224,46 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["result"]["removed"], len(pattern_ids))
 
+    def test_notebook_items_inherit_article_writing_and_spoken_alternatives(self):
+        data = _study_payload()
+        data["paragraphs"][0]["vocab"] = [
+            {
+                "term": "mitigate",
+                "meaning": "缓解",
+                "writing_alt": {
+                    "expr": "temper the impact",
+                    "usage": "用于正式写作。",
+                    "example": "The measures tempered the impact.",
+                },
+                "spoken_alt": {
+                    "expr": "take the edge off",
+                    "usage": "用于口语表达。",
+                    "example": "The aid took the edge off the rise.",
+                },
+            }
+        ]
+        saved = self.request(
+            "POST",
+            "/api/articles",
+            {"data": data, "filename": "notebook-alternatives.json"},
+        )
+        self.assertEqual(saved[0], 201)
+        collected = self.request(
+            "POST",
+            "/api/notebook/items",
+            {"term": "mitigate", "meaning": "缓解"},
+        )
+        self.assertEqual(collected[0], 201)
+        status, payload = self.request("GET", "/api/notebook/items")
+        self.assertEqual(status, 200)
+        item = next(row for row in payload["items"] if row["term"] == "mitigate")
+        self.assertEqual(item["writing_alt"]["expr"], "temper the impact")
+        self.assertEqual(item["spoken_alt"]["expr"], "take the edge off")
+        self.assertEqual(
+            item["writing_alternatives"][0]["expr"],
+            "temper the impact",
+        )
+
     def test_health_config_and_dashboard_over_http(self):
         status, payload = self.request("GET", "/api/health")
         self.assertEqual(status, 200)

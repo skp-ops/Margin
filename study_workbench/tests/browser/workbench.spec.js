@@ -206,6 +206,33 @@ test("mobile assessment page has no horizontal overflow", async ({ page }) => {
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1);
 });
 
+test("mobile import manager has no horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitForStartup(page);
+  await page.evaluate(() => window.showImportManager());
+  await expect(page.getByRole("heading", { name: "导入管理" })).toBeFocused();
+  const dimensions = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    viewportWidth: document.documentElement.clientWidth,
+    viewWidth: document.querySelector("#importsView").scrollWidth,
+    viewClientWidth: document.querySelector("#importsView").clientWidth,
+  }));
+  expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth + 1);
+  expect(dimensions.viewWidth).toBeLessThanOrEqual(dimensions.viewClientWidth + 1);
+});
+
+test("tablet landing keeps the hero compact and exposes today's plan", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await waitForStartup(page);
+  const metrics = await page.evaluate(() => ({
+    heroHeight: document.querySelector(".hero-panel").getBoundingClientRect().height,
+    todayTop: document.querySelector("#todayPlanPanel").getBoundingClientRect().top,
+    viewportHeight: window.innerHeight,
+  }));
+  expect(metrics.heroHeight).toBeLessThanOrEqual(380);
+  expect(metrics.todayTop).toBeLessThan(metrics.viewportHeight);
+});
+
 test("learning map supports fluid freeform drag, resize, keyboard movement, and undo", async ({
   page,
 }) => {
@@ -529,12 +556,15 @@ test("selection toolbar creates a paragraph note, renders its highlight, and res
   await expect(page.locator("#annotationNoteInput")).toBeFocused();
   await page.locator("#annotationNoteInput").fill("这里把政策目标与后果分开。");
   await page.locator('label.annotation-color-choice.evidence').click();
-  await page.locator("#annotationTagsInput").fill("policy, argument");
+  await page.locator("#annotationTagsInput").fill("policy，argument");
   await page.click("#saveAnnotation");
 
   await expect(page.locator("#annotationList .annotation-item").first()).toContainText(
     "这里把政策目标与后果分开。"
   );
+  await expect(
+    page.locator("#annotationList .annotation-tags span")
+  ).toHaveText(["policy", "argument"]);
   await expect(
     studyFrame.locator('mark[data-workbench-annotation-id="ann_browser_contract"]')
   ).toHaveCount(1);
@@ -856,7 +886,28 @@ test("paragraph ask button shows estimate, cites evidence, jumps to a citation, 
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ conversations: [] }),
+      body: JSON.stringify({
+        conversations:
+          answerCalls > 0
+            ? [
+                {
+                  thread_id: "qa-browser-thread",
+                  article_uid: new URL(route.request().url()).searchParams.get(
+                    "article_uid"
+                  ),
+                  paragraph_index: 0,
+                  created_at: "2026-12-09T08:00:00+00:00",
+                  turns: [
+                    {
+                      question: "作者为什么在这里改变论证方向？",
+                      answer: "测试会话",
+                    },
+                  ],
+                },
+              ]
+            : [],
+        total: answerCalls > 0 ? 1 : 0,
+      }),
     });
   });
   await page.route("**/api/qa", async (route) => {
@@ -921,7 +972,7 @@ test("paragraph ask button shows estimate, cites evidence, jumps to a citation, 
   await expect(drawer).toBeVisible();
   await expect(page.locator("#qaQuestionInput")).toBeFocused();
   await page.locator("#qaQuestionInput").fill("作者为什么在这里改变论证方向？");
-  await expect(page.locator("#qaEstimateText")).toContainText("240 输入");
+  await expect(page.locator("#qaEstimateText")).toContainText("240 + 1200 tokens");
   await expect(page.locator("#qaEstimateText")).toContainText("USD");
   await expect(page.locator("#submitQaQuestion")).toBeEnabled();
   await page.click("#submitQaQuestion");
@@ -932,13 +983,13 @@ test("paragraph ask button shows estimate, cites evidence, jumps to a citation, 
   await expect(studyFrame.locator(".reading-card").nth(1)).toHaveClass(/focus-flash/);
 
   await page.locator("#qaQuestionInput").fill("这个限制具体落在哪一段？");
-  await expect(page.locator("#qaEstimateText")).toContainText("240 输入");
+  await expect(page.locator("#qaEstimateText")).toContainText("240 + 1200 tokens");
   await expect(page.locator("#submitQaQuestion")).toBeEnabled();
   await page.click("#submitQaQuestion");
   await expect(page.locator(".qa-turn")).toHaveCount(2);
   await expect(page.locator("#qaQuestionInput")).toBeEnabled();
   await page.locator("#qaQuestionInput").fill("这个转折的结论可以迁移到写作中吗？");
-  await expect(page.locator("#qaEstimateText")).toContainText("240 输入");
+  await expect(page.locator("#qaEstimateText")).toContainText("240 + 1200 tokens");
   await expect(page.locator("#submitQaQuestion")).toBeEnabled();
   await page.click("#submitQaQuestion");
   await expect(page.locator(".qa-turn")).toHaveCount(3);
@@ -967,14 +1018,14 @@ test("question drawer shows the exact selected paragraph before asking", async (
   await expect(page.locator("#qaCurrentParagraph")).toBeVisible();
   await expect(page.locator("#qaCurrentParagraphHeading")).toContainText("P2");
   await expect(page.locator("#qaCurrentParagraphTopic")).toHaveText(selectedTopic.trim());
+  await expect(page.locator("#qaParagraphContent")).toBeHidden();
+  await expect(page.locator("#qaToggleParagraph")).toHaveText("展开原文");
   expect(
     (await page.locator("#qaCurrentParagraphEn").textContent()).trim()
   ).toBe(selectedEnglish.trim());
   await page.click("#qaToggleParagraph");
-  await expect(page.locator("#qaParagraphContent")).toBeHidden();
-  await expect(page.locator("#qaToggleParagraph")).toHaveText("显示原文");
-  await page.click("#qaToggleParagraph");
   await expect(page.locator("#qaParagraphContent")).toBeVisible();
+  await expect(page.locator("#qaToggleParagraph")).toHaveText("收起原文");
   await page.click("#qaLocateCurrentParagraph");
   await expect(secondCard).toHaveClass(/focus-flash/);
 });
@@ -1057,12 +1108,14 @@ test("selected sentence question sends the exact quote and stays focused on that
   await studyFrame.getByRole("button", { name: "提问", exact: true }).click();
   await expect(page.locator("#qaSelectedPassage")).toBeVisible();
   await expect(page.locator("#qaSelectedPassageText")).toHaveText(selectedQuote);
-  await expect(page.locator("#qaContextLabel")).toContainText("选区提问");
+  await expect(page.locator("#qaContextLabel")).toContainText("围绕选区");
   await page.locator("#qaQuestionInput").fill("这句话在论证中起什么作用？");
   await expect(page.locator("#submitQaQuestion")).toBeEnabled();
   expect(estimatedSelection.quote).toBe(selectedQuote);
   await page.click("#submitQaQuestion");
-  await expect(page.locator(".qa-scope-badge")).toHaveText("围绕选区");
+  await expect(page.locator("#qaContextLabel")).toContainText("围绕选区");
+  await page.locator(".qa-turn-details summary").click();
+  await expect(page.locator(".qa-turn-details")).toContainText("选区提问");
   expect(answeredSelection.quote).toBe(selectedQuote);
   await page.click("#qaUseWholeParagraph");
   await expect(page.locator("#qaSelectedPassage")).toBeHidden();
@@ -1249,7 +1302,9 @@ test("source import dialog previews URL content before confirming", async ({ pag
     });
   });
   await waitForStartup(page);
-  await page.click("#openSourceImport");
+  await page.click("#openImportManager");
+  await expect(page.locator("#importsView")).toBeVisible();
+  await page.click("#openSourceImportEntry");
   await expect(page.locator("#sourceImportDialog")).toBeVisible();
   await page.fill("#sourceImportUrl", "https://example.com/article");
   await page.click("#previewSourceImport");
@@ -1258,28 +1313,144 @@ test("source import dialog previews URL content before confirming", async ({ pag
   await expect(page.locator('[data-import-panel="epub"]')).toBeVisible();
 });
 
-test("pattern practice exposes speech speeds and mastery controls without history actions", async ({ page }) => {
-  await page.route("**/api/notebook/patterns", async (route) => {
+test("single sidebar entry opens the import manager with JSON, batch, and source actions", async ({
+  page,
+}) => {
+  await waitForStartup(page);
+  await expect(page.locator("#openBatchImport, #openSourceImport")).toHaveCount(0);
+  await page.click("#openImportManager");
+  await expect(page.locator("#importsView")).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("#/imports");
+  await expect(page.locator(".import-method-card")).toHaveCount(3);
+  await expect(page.locator("#importJsonFromManager")).toBeVisible();
+  await expect(page.locator("#openBatchImportEntry")).toBeVisible();
+  await expect(page.locator("#openSourceImportEntry")).toBeVisible();
+  await expect(page.locator("#jsonFileInput")).toHaveAttribute("multiple", "");
+  const fileChooserPromise = page.waitForEvent("filechooser");
+  await page.click("#importJsonFromManager");
+  expect((await fileChooserPromise).isMultiple()).toBeTruthy();
+
+  await page.click("#openBatchImportEntry");
+  await expect(page.locator("#batchDialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.click("#openSourceImportEntry");
+  await expect(page.locator("#sourceImportDialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#importsView")).toBeVisible();
+});
+
+test("vocabulary notebook exposes expandable writing and spoken alternatives", async ({ page }) => {
+  await page.route("**/api/notebook/items", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        patterns: [
+        items: [
           {
-            id: "pattern-browser",
-            pattern: "The policy was designed to __X__, but __Y__.",
-            slots: ["X", "Y"],
-            source_sentence: "The policy was designed to mitigate risk, but its effects varied.",
+            term: "make a concession",
+            lemma: "make a concession",
+            meaning: "作出让步",
+            pos: "phrase",
+            tier: "must_master",
+            mastered: false,
+            contexts: [],
+            writing_alt: {
+              expr: "concede a point",
+              usage: "正式写作中用于承认对方某一点。",
+              example: "The minister conceded a point during the debate.",
+            },
+            spoken_alt: {
+              expr: "give a little",
+              usage: "口语中表示愿意在某个问题上松动。",
+              example: "We can give a little on the deadline.",
+            },
           },
         ],
+        summary: { items: 1, mastered: 0, due_today: 0, patterns: 0 },
       }),
+    });
+  });
+  await waitForStartup(page);
+  await page.evaluate(() => window.showNotebookView());
+  const item = page.locator(".notebook-item", { hasText: "make a concession" });
+  const writingButton = item.getByRole("button", { name: "书面表达" });
+  const spokenButton = item.getByRole("button", { name: "口语表达" });
+  const beforeHeight = (await item.boundingBox()).height;
+  await writingButton.click();
+  const popover = page.locator(".vocab-expression-panel[data-vocab-expression-open]");
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText("concede a point");
+  expect(
+    await popover.evaluate((element) => getComputedStyle(element).position)
+  ).toBe("fixed");
+  const afterHeight = (await item.boundingBox()).height;
+  expect(Math.abs(afterHeight - beforeHeight)).toBeLessThanOrEqual(1);
+  await expect(writingButton).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(popover).toBeHidden();
+  await expect(writingButton).toBeFocused();
+  await spokenButton.click();
+  await expect(page.locator(".vocab-expression-panel[data-vocab-expression-open]")).toContainText(
+    "give a little"
+  );
+  await expect(writingButton).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+});
+
+test("pattern page removes read-along and uses the shared mastery checkbox without incrementing reviews", async ({ page }) => {
+  const pattern = {
+    id: "pattern-browser",
+    pattern: "The policy was designed to __X__, but __Y__.",
+    slots: ["X", "Y"],
+    source_sentence: "The policy was designed to mitigate risk, but its effects varied.",
+    mastered: false,
+    reviews: 2,
+  };
+  await page.route("**/api/notebook/patterns", async (route) => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      if (!body.pattern) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "缺少句型模板。" }),
+        });
+        return;
+      }
+      if (body.id === pattern.id) pattern.mastered = Boolean(body.mastered);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ pattern }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ patterns: [pattern] }),
     });
   });
   await waitForStartup(page);
   await page.evaluate(() => window.showPatternsView());
   await expect(page.locator(".pattern-card")).toContainText("SLOT PRACTICE");
-  await expect(page.locator('[data-pattern-rate="pattern-browser"] option')).toHaveCount(3);
-  await page.click('[data-pattern-speak="pattern-browser"]');
+  await expect(page.locator(".pattern-card")).toContainText("复习 2 次");
+  await expect(page.locator(".pattern-speech-row, [data-pattern-rate], [data-pattern-speak]")).toHaveCount(0);
+  expect(await page.evaluate(() => typeof window.speakPattern)).toBe("undefined");
+  const masteryRequest = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/api/notebook/patterns")
+  );
+  await page.locator('[data-pattern-mastered="pattern-browser"]').check();
+  const requestBody = (await masteryRequest).postDataJSON();
+  expect(requestBody).toEqual({
+    id: "pattern-browser",
+    pattern: "The policy was designed to __X__, but __Y__.",
+    mastered: true,
+  });
+  await expect(page.locator('[data-pattern-mastered="pattern-browser"]')).toBeChecked();
+  await expect(page.locator(".pattern-card")).toContainText("复习 2 次");
   await expect(page.locator("[data-pattern-check]")).toHaveCount(0);
   await expect(page.locator("[data-pattern-history]")).toHaveCount(0);
 });
@@ -1507,7 +1678,7 @@ test("insights board lists conversations and annotations and jumps back to the a
       }),
     });
   });
-  await page.route("**/api/annotations/all", async (route) => {
+  await page.route("**/api/annotations/all**", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -1594,6 +1765,12 @@ test("insights board lists conversations and annotations and jumps back to the a
   await expect(page.locator("#insightsView")).toBeVisible();
   await expect(page.locator("#insightsQaList")).toContainText("作者为什么在这里转折");
   await expect(page.locator("#insightsAnnotationList")).toContainText("board annotation quote");
+  const locateAnnotation = page.locator(
+    "#insightsAnnotationList [data-insights-open-annotation]"
+  );
+  await expect(locateAnnotation).toHaveAccessibleName("打开并定位批注");
+  await expect(locateAnnotation).toHaveText("");
+  await expect(locateAnnotation.locator("svg")).toBeVisible();
   await page.locator("#insightsQaList [data-insights-open-conversation]").click();
   await expect(page.locator("#studyView")).toBeVisible();
   await expect(page.locator("#qaDrawer")).toBeVisible();
@@ -1688,6 +1865,20 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
               meanings: ["缓解；减轻"],
               pos: ["verb"],
               tiers: ["must_master"],
+              writing_alternatives: [
+                {
+                  expr: "temper the impact",
+                  usage: "用于正式写作中的风险或影响。",
+                  example: "The measures tempered the impact of the shock.",
+                },
+              ],
+              spoken_alternatives: [
+                {
+                  expr: "take the edge off",
+                  usage: "口语中表示让负面影响没那么强。",
+                  example: "The aid took the edge off the price rise.",
+                },
+              ],
               occurrences: [
                 {
                   article_id: uid,
@@ -1795,7 +1986,7 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
       }),
     });
   });
-  await page.route("**/api/annotations/all", async (route) => {
+  await page.route("**/api/annotations/all**", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -1819,6 +2010,24 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
   });
   await page.click("#learningStatsButton");
   await expect(page.locator("#learningView")).toBeVisible();
+  const toolbarOrder = await page.evaluate(() => {
+    const toolbar = document.querySelector(".stats-toolbar-actions");
+    return [...toolbar.children].map((element) => element.className);
+  });
+  expect(toolbarOrder[0]).toContain("stats-toolbar-utility-actions");
+  expect(toolbarOrder[1]).toContain("stats-layout-switch");
+  const toolbarPositions = await page.evaluate(() => {
+    const reset = document.querySelector("#resetStatsLayout").getBoundingClientRect();
+    const refresh = document.querySelector("#refreshLearningStats").getBoundingClientRect();
+    const layout = document.querySelector(".stats-layout-switch").getBoundingClientRect();
+    return {
+      resetRight: reset.right,
+      refreshRight: refresh.right,
+      layoutLeft: layout.left,
+    };
+  });
+  expect(toolbarPositions.resetRight).toBeLessThanOrEqual(toolbarPositions.layoutLeft);
+  expect(toolbarPositions.refreshRight).toBeLessThanOrEqual(toolbarPositions.layoutLeft);
   await expect(
     page.locator("#openAssessment, #openNotebook, #openPatterns, #openInsightsBoard")
   ).toHaveCount(0);
@@ -1828,7 +2037,152 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
   await expect(page.locator("#statsPatternGrid .stats-pattern-card")).toHaveCount(1);
   await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(1);
   await expect(page.locator("#statsAnnotationList .stats-annotation-card")).toHaveCount(1);
+  const statsLocateAnnotation = page.locator(
+    "#statsAnnotationList [data-stats-annotation-open]"
+  );
+  await expect(statsLocateAnnotation).toHaveAccessibleName("打开并定位批注");
+  await expect(statsLocateAnnotation).toHaveText("");
+  await expect(statsLocateAnnotation.locator("svg")).toBeVisible();
+  const mitigateCard = page.locator("#vocabularyCardGrid .vocab-card", { hasText: "mitigate" });
+  await expect(mitigateCard.getByRole("button", { name: "书面表达" })).toBeVisible();
+  await expect(mitigateCard.getByRole("button", { name: "口语表达" })).toBeVisible();
+  await mitigateCard.getByRole("button", { name: "书面表达" }).click();
+  const expressionPopover = page.locator(
+    ".vocab-expression-panel[data-vocab-expression-open]"
+  );
+  await expect(expressionPopover).toContainText("temper the impact");
+  expect(
+    await expressionPopover.evaluate((element) => getComputedStyle(element).position)
+  ).toBe("fixed");
+  expect(await expressionPopover.evaluate((element) => element.parentElement === document.body)).toBe(
+    true
+  );
+  await expect(mitigateCard.getByRole("button", { name: "书面表达" })).toHaveAttribute(
+    "aria-expanded",
+    "true"
+  );
+  await mitigateCard.getByRole("button", { name: "口语表达" }).click();
+  await expect(expressionPopover).toContainText("take the edge off");
+  await expect(mitigateCard.getByRole("button", { name: "书面表达" })).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
   await expect(page.locator("#learningView table")).toHaveCount(0);
+  const sageCard = page.locator("#vocabularyCardGrid .vocab-card", { hasText: "sage" });
+  await expect(sageCard.getByRole("button", { name: "词汇本" })).toBeVisible();
+  await sageCard.getByRole("button", { name: "词汇本" }).click();
+  await expect(page.locator("#notebookView")).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("#/notebook");
+  await expect(page.locator("#notebookSearch")).toHaveValue("sage");
+  await expect(page.locator(".notebook-item", { hasText: "sage" })).toBeVisible();
+});
+
+test("learning map paginates conversations and annotations while leading with annotation text", async ({
+  page,
+}) => {
+  await waitForStartup(page);
+  const article = await page.evaluate(() => ({
+    id: window.state.articles[0].article_uid || window.state.articles[0].id,
+    title: window.articleTitle(window.state.articles[0]),
+  }));
+  const conversations = Array.from({ length: 13 }, (_, index) => ({
+    thread_id: `qa_page_${index}`,
+    article_uid: article.id,
+    paragraph_index: index % 3,
+    created_at: `2026-12-${String(20 - index).padStart(2, "0")}T08:00:00+00:00`,
+    turns: [
+      {
+        question: `分页问题 ${index}`,
+        answer: `分页回答 ${index}`,
+        created_at: "2026-12-09T08:00:00+00:00",
+      },
+    ],
+  }));
+  const annotations = Array.from({ length: 13 }, (_, index) => ({
+    annotation_id: `ann_page_${index}`,
+    article_uid: article.id,
+    paragraph_index: index % 3,
+    quote: `Annotation evidence ${index}`,
+    note: `批注说明 ${index}`,
+    color_label: "证据",
+    tags: ["evidence"],
+    created_at: "2026-12-09T08:00:00+00:00",
+    updated_at: "2026-12-09T08:00:00+00:00",
+  }));
+  const offsets = { conversations: [], annotations: [] };
+  await page.route("**/api/qa/history**", async (route) => {
+    const url = new URL(route.request().url());
+    const limit = Number(url.searchParams.get("limit")) || 12;
+    const offset = Number(url.searchParams.get("offset")) || 0;
+    offsets.conversations.push(offset);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: conversations.slice(offset, offset + limit),
+        total: conversations.length,
+        limit,
+        offset,
+      }),
+    });
+  });
+  await page.route("**/api/annotations/all**", async (route) => {
+    const url = new URL(route.request().url());
+    const limit = Number(url.searchParams.get("limit")) || 12;
+    const offset = Number(url.searchParams.get("offset")) || 0;
+    offsets.annotations.push(offset);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        annotations: annotations.slice(offset, offset + limit),
+        count: Math.min(limit, annotations.length - offset),
+        total: annotations.length,
+        limit,
+        offset,
+      }),
+    });
+  });
+
+  await page.click("#learningStatsButton");
+  await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(12);
+  await expect(
+    page.locator("#statsAnnotationList .stats-annotation-card")
+  ).toHaveCount(12);
+  await expect(page.locator("#statsQaPagination")).toContainText("1–12 / 共 13 条");
+  await expect(page.locator("#statsAnnotationPagination")).toContainText(
+    "1–12 / 共 13 条"
+  );
+  await expect(
+    page.locator('[data-stats-card="qa"] [data-stats-open-conversations]')
+  ).toHaveText(/打开完整 AI 对话/);
+
+  const firstAnnotation = page
+    .locator("#statsAnnotationList .stats-annotation-card")
+    .first();
+  const firstAnnotationText = await firstAnnotation.innerText();
+  expect(firstAnnotationText.indexOf("Annotation evidence 0")).toBe(0);
+  expect(firstAnnotationText.indexOf(article.title)).toBeGreaterThan(
+    firstAnnotationText.indexOf("Annotation evidence 0")
+  );
+
+  await page
+    .locator('#statsQaPagination [data-stats-feed-page="2"]')
+    .click();
+  await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(1);
+  await expect(page.locator("#statsQaList")).toContainText("分页问题 12");
+  expect(offsets.conversations).toContain(12);
+
+  await page
+    .locator('#statsAnnotationPagination [data-stats-feed-page="2"]')
+    .click();
+  await expect(
+    page.locator("#statsAnnotationList .stats-annotation-card")
+  ).toHaveCount(1);
+  await expect(page.locator("#statsAnnotationList")).toContainText(
+    "Annotation evidence 12"
+  );
+  expect(offsets.annotations).toContain(12);
 });
 
 test("learning dashboard cards can be moved and collapsed and persist after reload", async ({ page }) => {
@@ -2222,7 +2576,7 @@ test("learning map uses the homepage-style rank showcase and makes the vocabular
   });
   expect(dimensions.particles).toBe(8);
   expect(dimensions.assessmentCards).toBe(0);
-  await expect(page.locator("#learningView .learning-header h1")).toHaveClass(/sr-only/);
+  await expect(page.locator("#learningView > .learning-scroll > h1")).toHaveClass(/sr-only/);
   await expect(page.locator(".learning-header p")).toHaveCount(0);
   await expect(page.locator(".stats-layout-hint")).toContainText("智能排布");
   expect(dimensions.searchHeight).toBeGreaterThanOrEqual(36);
@@ -2288,6 +2642,32 @@ test("QA and annotation drawers toggle and dismiss when clicking the article", a
   await expect(page.locator("#annotationDrawer")).toBeVisible();
   await studyFrame.locator(".reading-card").nth(1).click();
   await expect(page.locator("#annotationDrawer")).toBeHidden();
+});
+
+test("immersive mode keeps AI conversation and annotation controls available", async ({ page }) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  await framePromise;
+  await page.click("#toggleImmersiveMode");
+  await expect(page.locator("body")).toHaveClass(/immersive-mode/);
+  await expect(page.locator("#immersiveOpenQa")).toBeVisible();
+  await expect(page.locator("#immersiveOpenAnnotations")).toBeVisible();
+
+  await page.click("#immersiveOpenQa");
+  await expect(page.locator("#qaDrawer")).toBeVisible();
+  await expect(page.locator("#qaParagraphContent")).toBeHidden();
+  await page.click("#closeQaDrawer");
+  await page.click("#immersiveOpenAnnotations");
+  await expect(page.locator("#annotationDrawer")).toBeVisible();
+  await page.click("#closeAnnotations");
+  await page.click("#exitImmersiveMode");
+  await expect(page.locator("body")).not.toHaveClass(/immersive-mode/);
 });
 
 test("annotation cards locate the article directly and use a rounded red delete action", async ({ page }) => {
@@ -2383,6 +2763,15 @@ test("editing a lower annotation opens an inline editor without jumping to the t
   const after = await body.evaluate((element) => element.scrollTop);
   expect(after).toBeGreaterThan(100);
   expect(Math.abs(after - before)).toBeLessThanOrEqual(40);
+  const inlineEditor = page.locator(".annotation-inline-editor");
+  await inlineEditor.locator(".annotation-color-choice.evidence").click();
+  await expect(
+    inlineEditor.locator('input[name="inlineAnnotationColor"][value="evidence"]')
+  ).toBeChecked();
+  await inlineEditor.locator(".annotation-color-choice.question").click();
+  await expect(
+    inlineEditor.locator('input[name="inlineAnnotationColor"][value="question"]')
+  ).toBeChecked();
 });
 
 test("AI conversations open as a dedicated page and resume into the article", async ({ page }) => {
@@ -2441,8 +2830,9 @@ test("AI conversations open as a dedicated page and resume into the article", as
     });
   });
   await page.locator("#articleList .article-item").first().click();
-  await expect(page.locator("#openConversationHistory")).toBeVisible();
-  await page.click("#openConversationHistory");
+  await expect(page.locator("#openConversationHistory")).toHaveCount(0);
+  await page.click("#openQaDrawer");
+  await page.click("#expandQaConversation");
   await expect(page.locator("#conversationView")).toBeVisible();
   await expect(page.locator("#conversationArticleFilter")).toHaveValue(uid);
   const conversationSearch = await page
@@ -2546,7 +2936,8 @@ test("conversation page deletes the selected thread after confirmation", async (
   });
   page.on("dialog", (dialog) => dialog.accept());
   await page.locator("#articleList .article-item").first().click();
-  await page.click("#openConversationHistory");
+  await page.click("#openQaDrawer");
+  await page.click("#expandQaConversation");
   await expect(page.locator("#conversationList")).toContainText("介绍一下这个人");
   await page.click("#conversationDelete");
   await expect.poll(() => deleteCalls).toBe(1);

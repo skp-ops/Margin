@@ -6,6 +6,7 @@
   const STATS_MIN_HEIGHT = 128;
   const STATS_DRAG_THRESHOLD = 5;
   const STATS_SNAP_DISTANCE = 8;
+  const STATS_FEED_PAGE_SIZE = 12;
   const STATS_DEFAULT_ORDER = [
     "overview",
     "rank",
@@ -1084,11 +1085,21 @@
     center.loading = true;
     center.error = "";
     renderLearningCenterCards();
+    const conversationOffset =
+      (Math.max(1, Number(center.conversationPage) || 1) - 1) *
+      STATS_FEED_PAGE_SIZE;
+    const annotationOffset =
+      (Math.max(1, Number(center.annotationPage) || 1) - 1) *
+      STATS_FEED_PAGE_SIZE;
     const results = await Promise.allSettled([
       requestJSON("/api/notebook/items"),
       requestJSON("/api/notebook/patterns"),
-      requestJSON("/api/qa/history?limit=120"),
-      requestJSON("/api/annotations/all"),
+      requestJSON(
+        `/api/qa/history?limit=${STATS_FEED_PAGE_SIZE}&offset=${conversationOffset}`
+      ),
+      requestJSON(
+        `/api/annotations/all?limit=${STATS_FEED_PAGE_SIZE}&offset=${annotationOffset}`
+      ),
     ]);
     if (results[0].status === "fulfilled") {
       center.notebookItems = Array.isArray(results[0].value.items)
@@ -1105,11 +1116,19 @@
       center.conversations = Array.isArray(results[2].value.conversations)
         ? results[2].value.conversations
         : [];
+      center.conversationTotal = Math.max(
+        0,
+        Number(results[2].value.total ?? center.conversations.length)
+      );
     }
     if (results[3].status === "fulfilled") {
       center.annotations = Array.isArray(results[3].value.annotations)
         ? results[3].value.annotations
         : [];
+      center.annotationTotal = Math.max(
+        0,
+        Number(results[3].value.total ?? center.annotations.length)
+      );
     }
     center.error = results
       .filter((result) => result.status === "rejected")
@@ -1144,14 +1163,16 @@
     const patternEmpty = $("#statsPatternEmpty");
     if (patternEmpty) patternEmpty.hidden = loading || center.patterns.length > 0;
     const qaEmpty = $("#statsQaEmpty");
-    if (qaEmpty) qaEmpty.hidden = loading || center.conversations.length > 0;
+    if (qaEmpty) qaEmpty.hidden = loading || center.conversationTotal > 0;
     const annotationEmpty = $("#statsAnnotationEmpty");
     if (annotationEmpty) {
-      annotationEmpty.hidden = loading || center.annotations.length > 0;
+      annotationEmpty.hidden = loading || center.annotationTotal > 0;
     }
     renderStatsPatterns();
     renderStatsConversations();
     renderStatsAnnotations();
+    renderStatsFeedPagination("conversations");
+    renderStatsFeedPagination("annotations");
   }
 
   function renderStatsPatterns() {
@@ -1170,16 +1191,20 @@
           <article class="stats-pattern-card ${pattern.mastered ? "is-mastered" : ""}">
             <header>
               <code>${escapeHTML(pattern.pattern || "")}</code>
-              <span class="stats-chip ${pattern.mastered ? "is-mastered" : ""}">${pattern.mastered ? "已掌握" : `练习 ${formatNumber(pattern.reviews || 0)} 次`}</span>
+              <span class="stats-chip ${pattern.mastered ? "is-mastered" : ""}">复习 ${formatNumber(pattern.reviews || 0)} 次</span>
             </header>
             ${pattern.source_sentence ? `<blockquote>${escapeHTML(pattern.source_sentence)}</blockquote>` : ""}
             ${pattern.usage ? `<p>${escapeHTML(pattern.usage)}</p>` : ""}
             <footer>
               <small>${formatNumber(slots.length)} 个槽位${pattern.notes ? ` · ${escapeHTML(String(pattern.notes).slice(0, 40))}` : ""}</small>
-              <div>
-                <button class="subtle-button" type="button" data-stats-pattern-speak="${escapeHTML(pattern.id)}">跟读</button>
+              <div class="stats-pattern-actions">
                 <button class="subtle-button" type="button" data-stats-pattern-practice="${escapeHTML(pattern.id)}">去练习</button>
-                <button class="subtle-button" type="button" data-stats-pattern-master="${escapeHTML(pattern.id)}">${pattern.mastered ? "取消掌握" : "标记掌握"}</button>
+                <label class="inline-check compact-check pattern-master-toggle">
+                  <input type="checkbox"
+                         data-pattern-mastered="${escapeHTML(pattern.id)}"
+                         ${pattern.mastered ? "checked" : ""}>
+                  <span><strong>已掌握</strong></span>
+                </label>
               </div>
             </footer>
           </article>`;
@@ -1202,7 +1227,6 @@
       return;
     }
     grid.innerHTML = conversations
-      .slice(0, 12)
       .map((conversation) => {
         const turns = Array.isArray(conversation.turns) ? conversation.turns : [];
         const first = turns[0] || {};
@@ -1222,14 +1246,6 @@
           </article>`;
       })
       .join("");
-    grid.insertAdjacentHTML(
-      "beforeend",
-      `<button class="stats-more-button" type="button" data-stats-open-conversations>${
-        conversations.length > 12
-          ? `查看全部 ${formatNumber(conversations.length)} 个对话`
-          : "打开 AI 对话页面"
-      }</button>`
-    );
   }
 
   function renderStatsAnnotations() {
@@ -1241,63 +1257,135 @@
       return;
     }
     grid.innerHTML = annotations
-      .slice(0, 12)
       .map(
         (annotation) => `
           <article class="stats-annotation-card">
-            <header>
-              <strong>${escapeHTML(statsArticleTitle(annotation.article_uid))} · P${Number(annotation.paragraph_index) + 1}</strong>
-              <span class="stats-chip">${escapeHTML(annotation.color_label || "批注")}</span>
-            </header>
             <blockquote>${escapeHTML(annotation.quote || "")}</blockquote>
             ${annotation.note ? `<p>${escapeHTML(annotation.note)}</p>` : ""}
             <footer>
-              <small>${escapeHTML(formatDate(annotation.updated_at || annotation.created_at || ""))}${Array.isArray(annotation.tags) && annotation.tags.length ? ` · ${escapeHTML(annotation.tags.join("、"))}` : ""}</small>
-              <button class="secondary-button" type="button" data-stats-annotation-open="${escapeHTML(annotation.annotation_id)}">打开并定位</button>
+              <span class="stats-annotation-source">
+                <b>${escapeHTML(annotation.color_label || "批注")}</b>
+                <small class="stats-annotation-article">${escapeHTML(statsArticleTitle(annotation.article_uid))} · P${Number(annotation.paragraph_index) + 1}</small>
+                ${Array.isArray(annotation.tags) && annotation.tags.length ? `<small class="stats-annotation-tags">${escapeHTML(annotation.tags.join("、"))}</small>` : ""}
+              </span>
+              <button class="annotation-locate-button" type="button"
+                      data-stats-annotation-open="${escapeHTML(annotation.annotation_id)}"
+                      aria-label="打开并定位批注" title="打开并定位">
+                <svg aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
+              </button>
             </footer>
           </article>`
       )
       .join("");
-    if (annotations.length > 12) {
-      grid.insertAdjacentHTML(
-        "beforeend",
-        `<button class="stats-more-button" type="button" data-stats-open-insights>在学习看板查看全部 ${formatNumber(annotations.length)} 条批注</button>`
-      );
+  }
+
+  function statsFeedConfig(kind) {
+    const conversations = kind === "conversations";
+    return {
+      key: conversations ? "conversations" : "annotations",
+      pageKey: conversations ? "conversationPage" : "annotationPage",
+      totalKey: conversations ? "conversationTotal" : "annotationTotal",
+      endpoint: conversations
+        ? "/api/qa/history"
+        : "/api/annotations/all",
+      container: conversations
+        ? "#statsQaPagination"
+        : "#statsAnnotationPagination",
+      check: conversations
+        ? "#statsQaEmpty"
+        : "#statsAnnotationEmpty",
+    };
+  }
+
+  function statsFeedPageNumbers(current, totalPages) {
+    const pages = new Set([1, totalPages]);
+    for (let page = current - 2; page <= current + 2; page += 1) {
+      if (page >= 1 && page <= totalPages) pages.add(page);
     }
+    return [...pages].sort((left, right) => left - right);
   }
 
-  function speakPattern(pattern) {
-    const text = pattern.source_sentence || pattern.pattern || "";
-    if (!text || !window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "en-US";
-    utterance.rate = 1;
-    window.speechSynthesis.speak(utterance);
-  }
-
-  async function toggleStatsPatternMastered(patternId) {
-    const pattern = (state.learningCenter.patterns || []).find(
-      (item) => item.id === patternId
+  function renderStatsFeedPagination(kind) {
+    const config = statsFeedConfig(kind);
+    const center = state.learningCenter;
+    const container = $(config.container);
+    if (!container) return;
+    const total = Math.max(0, Number(center[config.totalKey]) || 0);
+    if (!total) {
+      container.hidden = true;
+      container.innerHTML = "";
+      return;
+    }
+    const totalPages = Math.max(
+      1,
+      Math.ceil(total / STATS_FEED_PAGE_SIZE)
     );
-    if (!pattern) return;
-    try {
-      await requestJSON("/api/notebook/patterns/review", {
-        method: "POST",
-        body: JSON.stringify({
-          id: pattern.id,
-          quality: pattern.mastered ? 2 : 5,
-        }),
-      });
-      await loadLearningCenter();
-      showToast(
-        pattern.mastered ? "已取消掌握" : "已标记掌握",
-        pattern.pattern,
-        "success",
-        2200
+    const current = Math.max(
+      1,
+      Math.min(totalPages, Number(center[config.pageKey]) || 1)
+    );
+    center[config.pageKey] = current;
+    const start = (current - 1) * STATS_FEED_PAGE_SIZE + 1;
+    const end = Math.min(total, current * STATS_FEED_PAGE_SIZE);
+    const pageButtons = [];
+    let previous = 0;
+    for (const page of statsFeedPageNumbers(current, totalPages)) {
+      if (page - previous > 1) {
+        pageButtons.push('<span class="pagination-ellipsis">…</span>');
+      }
+      pageButtons.push(
+        `<button type="button" data-stats-feed-page="${page}" data-feed-kind="${kind}" ${page === current ? 'class="active"' : ""}>${page}</button>`
       );
+      previous = page;
+    }
+    container.hidden = false;
+    container.innerHTML = `
+      <span>${formatNumber(start)}–${formatNumber(end)} / 共 ${formatNumber(total)} 条</span>
+      <div class="vocab-pages">${pageButtons.join("")}</div>
+      <div class="vocab-jump">
+        <label>第 <input id="stats-${kind}-jump" type="number" min="1" max="${totalPages}" value="${current}"> / ${totalPages} 页</label>
+        <button type="button" data-stats-feed-jump="${kind}" data-feed-kind="${kind}">跳转</button>
+      </div>`;
+  }
+
+  async function loadLearningCenterFeed(kind, page = 1) {
+    const config = statsFeedConfig(kind);
+    const center = state.learningCenter;
+    const safePage = Math.max(1, Number(page) || 1);
+    const sequence = ++center.feedSeq[kind];
+    const offset = (safePage - 1) * STATS_FEED_PAGE_SIZE;
+    try {
+      const payload = await requestJSON(
+        `${config.endpoint}?limit=${STATS_FEED_PAGE_SIZE}&offset=${offset}`
+      );
+      if (sequence !== center.feedSeq[kind]) return;
+      const rows = Array.isArray(payload[config.key])
+        ? payload[config.key]
+        : [];
+      const total = Math.max(
+        0,
+        Number(payload.total ?? rows.length)
+      );
+      center[config.key] = rows;
+      center[config.totalKey] = total;
+      center[config.pageKey] = safePage;
+      const totalPages = Math.max(
+        1,
+        Math.ceil(total / STATS_FEED_PAGE_SIZE)
+      );
+      if (total > 0 && safePage > totalPages) {
+        await loadLearningCenterFeed(kind, totalPages);
+        return;
+      }
+      if (kind === "conversations") renderStatsConversations();
+      else renderStatsAnnotations();
+      renderStatsFeedPagination(kind);
+      const empty = $(config.check);
+      if (empty) empty.hidden = center[config.totalKey] > 0;
+      scheduleStatsGridLayout();
     } catch (error) {
-      showToast("更新句型状态失败", error.message, "error");
+      if (sequence !== center.feedSeq[kind]) return;
+      showToast("读取更多内容失败", error.message, "error", 3200);
     }
   }
 
@@ -1359,6 +1447,56 @@
 
   window.addEventListener("resize", () => scheduleStatsGridLayout());
 
+  for (const kind of ["conversations", "annotations"]) {
+    const config = statsFeedConfig(kind);
+    const container = $(config.container);
+    container?.addEventListener("click", (event) => {
+      const pageButton = event.target.closest("[data-stats-feed-page]");
+      if (pageButton && !pageButton.disabled) {
+        void loadLearningCenterFeed(
+          pageButton.dataset.feedKind,
+          Number(pageButton.dataset.statsFeedPage)
+        );
+        return;
+      }
+      const jumpButton = event.target.closest("[data-stats-feed-jump]");
+      if (!jumpButton) return;
+      const total = Math.max(
+        0,
+        Number(state.learningCenter[config.totalKey]) || 0
+      );
+      const totalPages = Math.max(
+        1,
+        Math.ceil(total / STATS_FEED_PAGE_SIZE)
+      );
+      const input = $(`#stats-${kind}-jump`);
+      const target = Math.max(
+        1,
+        Math.min(totalPages, Number(input?.value) || 1)
+      );
+      void loadLearningCenterFeed(kind, target);
+    });
+    container?.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.target.id !== `stats-${kind}-jump`) {
+        return;
+      }
+      event.preventDefault();
+      const total = Math.max(
+        0,
+        Number(state.learningCenter[config.totalKey]) || 0
+      );
+      const totalPages = Math.max(
+        1,
+        Math.ceil(total / STATS_FEED_PAGE_SIZE)
+      );
+      const target = Math.max(
+        1,
+        Math.min(totalPages, Number(event.target.value) || 1)
+      );
+      void loadLearningCenterFeed(kind, target);
+    });
+  }
+
   $("#statsGrid")?.addEventListener("click", (event) => {
     const move = event.target.closest("[data-stats-move]");
     if (move) {
@@ -1397,9 +1535,20 @@
       announceStatsLayout(wasCollapsed ? "卡片已展开" : "卡片已折叠");
       return;
     }
-    const vocabOpen = event.target.closest("[data-stats-vocab-open]");
-    if (vocabOpen) {
-      void focusNotebookTerm(vocabOpen.dataset.statsVocabOpen);
+    const vocabNotebook = event.target.closest("[data-stats-vocab-notebook]");
+    if (vocabNotebook) {
+      closeVocabularyAlternative();
+      const term = vocabNotebook.dataset.statsVocabNotebook;
+      if (vocabNotebook.dataset.vocabSaved === "true") {
+        void focusNotebookTerm(term);
+      } else {
+        showNotebookView();
+      }
+      return;
+    }
+    const expression = event.target.closest("[data-vocab-expression]");
+    if (expression) {
+      toggleVocabularyAlternative(expression);
       return;
     }
     const vocabLocate = event.target.closest("[data-stats-vocab-locate]");
@@ -1407,22 +1556,9 @@
       locateStatsVocabulary(vocabLocate);
       return;
     }
-    const patternSpeak = event.target.closest("[data-stats-pattern-speak]");
-    if (patternSpeak) {
-      const pattern = (state.learningCenter.patterns || []).find(
-        (item) => item.id === patternSpeak.dataset.statsPatternSpeak
-      );
-      if (pattern) speakPattern(pattern);
-      return;
-    }
     const patternPractice = event.target.closest("[data-stats-pattern-practice]");
     if (patternPractice) {
       void focusPattern(patternPractice.dataset.statsPatternPractice);
-      return;
-    }
-    const patternMaster = event.target.closest("[data-stats-pattern-master]");
-    if (patternMaster) {
-      void toggleStatsPatternMastered(patternMaster.dataset.statsPatternMaster);
       return;
     }
     const qaOpen = event.target.closest("[data-stats-qa-open]");
@@ -1532,6 +1668,11 @@
   });
 
   $("#statsGrid")?.addEventListener("change", (event) => {
+    const patternMastered = event.target.closest("[data-pattern-mastered]");
+    if (patternMastered) {
+      void setPatternMastered(patternMastered.dataset.patternMastered, patternMastered.checked);
+      return;
+    }
     const mastered = event.target.closest("[data-stats-vocab-mastered]");
     if (mastered) {
       void toggleStatsVocabularyMastered(mastered);

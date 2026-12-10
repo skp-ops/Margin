@@ -8,6 +8,10 @@
       showLibraryManager({ updateHistory: false, favoritesOnly: true });
       return;
     }
+    if (window.location.hash === "#/imports") {
+      showImportManager({ updateHistory: false });
+      return;
+    }
     if (window.location.hash === "#/" || window.location.hash === "#/overview" || !window.location.hash) {
       showLanding({ updateHistory: false });
       return;
@@ -43,7 +47,12 @@
       else showLibraryManager({ updateHistory: false });
       return;
     }
-    if (state.activeId || state.view === "stats" || state.view === "landing") {
+    if (
+      state.activeId ||
+      state.view === "stats" ||
+      state.view === "landing" ||
+      state.view === "imports"
+    ) {
       showLibraryManager({ updateHistory: false });
     }
   }

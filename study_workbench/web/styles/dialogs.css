@@ -1619,6 +1619,7 @@ dialog[open] {
 
 @media (max-width: 1050px) {
   .hero-panel {
+    min-height: 0;
     grid-template-columns: 1fr;
   }
 
@@ -1627,7 +1628,7 @@ dialog[open] {
   }
 
   .hero-copy {
-    min-height: 430px;
+    min-height: 360px;
   }
 
   .recent-grid {

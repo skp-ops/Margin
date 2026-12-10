@@ -837,8 +837,13 @@ class QAService:
                 "turns": self._resolve_turns(thread),
             }
 
-    def history(self, article_uid: str = "", limit: int = 100) -> list[dict]:
-        """List conversations, optionally scoped to one article, newest first."""
+    def history_page(
+        self,
+        article_uid: str = "",
+        limit: int = 100,
+        offset: int = 0,
+    ) -> dict:
+        """Return one page of conversations, optionally scoped to one article."""
         key = _text(article_uid)
         with self._lock:
             rows = []
@@ -855,7 +860,19 @@ class QAService:
             key=lambda row: _text(row.get("created_at")),
             reverse=True,
         )
-        return rows[: max(1, min(200, int(limit)))]
+        total = len(rows)
+        safe_limit = max(1, min(200, int(limit)))
+        safe_offset = max(0, int(offset))
+        return {
+            "conversations": rows[safe_offset : safe_offset + safe_limit],
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+        }
+
+    def history(self, article_uid: str = "", limit: int = 100) -> list[dict]:
+        """List conversations, optionally scoped to one article, newest first."""
+        return self.history_page(article_uid, limit=limit)["conversations"]
 
     def delete_thread(self, thread_id: str) -> dict:
         key = _text(thread_id)

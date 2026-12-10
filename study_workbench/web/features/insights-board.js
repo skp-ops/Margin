@@ -120,8 +120,11 @@
                   <small>${escapeHTML(formatDate(annotation.updated_at || annotation.created_at))} · ${escapeHTML(annotation.color_label || "批注")}${annotation.note ? ` · ${escapeHTML(annotation.note.slice(0, 60))}` : ""}</small>
                 </span>
                 <span class="insights-row-actions">
-                  <button class="secondary-button" type="button"
-                          data-insights-open-annotation="${escapeHTML(annotation.annotation_id)}">打开并定位</button>
+                  <button class="annotation-locate-button" type="button"
+                          data-insights-open-annotation="${escapeHTML(annotation.annotation_id)}"
+                          aria-label="打开并定位批注" title="打开并定位">
+                    <svg aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
+                  </button>
                 </span>
               </div>`
           )
@@ -183,6 +186,7 @@
   window.showConversationView = function showConversationView({
     updateHistory = true,
     articleUid = "",
+    threadId = "",
   } = {}) {
     const currentArticleUid =
       articleUid ||
@@ -196,7 +200,7 @@
     state.activeId = "";
     state.activeArticle = null;
     insightsState().conversationArticle = currentArticleUid;
-    insightsState().conversationSelected = "";
+    insightsState().conversationSelected = String(threadId || "");
     showMainView("conversationView");
     $("#studyActions").hidden = true;
     $("#breadcrumbTitle").textContent = "对话";
@@ -395,11 +399,6 @@
     selectArticle(first.id, { historyMode: "replace", force: true });
     openQaDrawer({ paragraphIndex: 0, reset: true, focus: true });
   });
-  $("#openConversationHistory")?.addEventListener("click", () =>
-    showConversationView({
-      articleUid: state.activeArticle?.article_uid || state.activeArticle?.id || "",
-    })
-  );
   $("#refreshConversationHistory")?.addEventListener("click", () =>
     loadConversationHistory()
   );

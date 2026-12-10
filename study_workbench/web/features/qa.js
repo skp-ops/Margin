@@ -51,8 +51,8 @@
     const bar = $("#qaHistoryBar");
     const select = $("#qaConversationSelect");
     if (!bar || !select) return;
-    bar.hidden = !panel.articleId;
     const conversations = Array.isArray(panel.history) ? panel.history : [];
+    bar.hidden = !panel.articleId || !conversations.length;
     select.innerHTML =
       '<option value="">新对话</option>' +
       conversations
@@ -132,6 +132,7 @@
       panel.paragraphContext = null;
       panel.contextLoading = false;
       panel.contextError = "";
+      panel.paragraphCollapsed = true;
       panel.estimate = null;
       panel.question = "";
       panel.error = "";
@@ -163,6 +164,7 @@
     panel.paragraphContext = null;
     panel.contextLoading = false;
     panel.contextError = "";
+    panel.paragraphCollapsed = true;
     $("#qaQuestionInput").value = "";
     renderQaHistoryBar();
     renderQaParagraphContext();
@@ -205,15 +207,15 @@
     $("#qaLocateCurrentParagraph").disabled = !context;
     const toggle = $("#qaToggleParagraph");
     if (toggle) {
-      toggle.textContent = panel.paragraphCollapsed ? "显示原文" : "隐藏原文";
+      toggle.textContent = panel.paragraphCollapsed ? "展开原文" : "收起原文";
       toggle.setAttribute(
         "aria-expanded",
         String(!panel.paragraphCollapsed)
       );
     }
     $("#qaContextLabel").textContent = selected
-      ? `第 ${panel.paragraphIndex + 1} 段选区提问 · 相邻段落仅作上下文`
-      : `当前第 ${panel.paragraphIndex + 1} 段 · 只发送当前段及相邻段落`;
+      ? `P${panel.paragraphIndex + 1} · 围绕选区`
+      : `P${panel.paragraphIndex + 1} · 围绕当前段落`;
   }
 
   async function loadQaParagraphContext(articleId, paragraphIndex) {
@@ -286,17 +288,12 @@
         <div class="qa-ai-answer ${turn.reliable === false ? "is-unreliable" : ""}">
           <header>
             <span class="qa-ai-label"><svg aria-hidden="true"><use href="#i-spark"/></svg> AI 回答</span>
-            <span class="qa-scope-badge ${turn.scope === "selected_passage" ? "is-selection" : ""}">
-              ${turn.scope === "selected_passage" ? "围绕选区" : "围绕整段"}
-            </span>
             <span class="qa-confidence confidence-${escapeHTML(turn.confidence || "low")}">
               ${escapeHTML(QA_CONFIDENCE_LABELS[turn.confidence] || "低置信度")}
             </span>
-            ${turn.external_context_needed
-              ? '<span class="qa-context-badge">含外部背景</span>'
-              : '<span class="qa-context-badge is-local">基于原文</span>'}
+            ${turn.external_context_needed ? '<span class="qa-context-badge">含外部背景</span>' : ""}
             ${turn.cache_hit
-              ? '<span class="qa-cache-badge">缓存命中 · 未重复计费</span>'
+              ? '<span class="qa-cache-badge">已缓存</span>'
               : ""}
           </header>
           <p>${escapeHTML(turn.answer || "").replace(/\n/g, "<br>")}</p>
@@ -307,12 +304,14 @@
                </div>`
             : ""}
           ${qaEvidenceMarkup(turn)}
-          <footer>
-            <span>${escapeHTML(turn.model || turn.model_id || "模型")}</span>
-            ${turn.cache_hit
-              ? "<span>本次费用 0</span>"
-              : `<span>${escapeHTML(turn.currency || "USD")} ${Number(turn.estimated_cost || 0).toFixed(6)}</span>`}
-          </footer>
+          <details class="qa-turn-details">
+            <summary>回答信息</summary>
+            <div>
+              <span>${turn.scope === "selected_passage" ? "选区提问" : "整段提问"}</span>
+              <span>${escapeHTML(turn.model || turn.model_id || "模型")}</span>
+              <span>${turn.cache_hit ? "本次费用 0" : `${escapeHTML(turn.currency || "USD")} ${Number(turn.estimated_cost || 0).toFixed(6)}`}</span>
+            </div>
+          </details>
         </div>
       </article>`;
   }
@@ -324,11 +323,11 @@
     if (!thread || !article) return;
     renderQaHistoryBar();
     $("#qaContextLabel").textContent = panel.selection
-      ? `第 ${panel.paragraphIndex + 1} 段选区提问 · 相邻段落仅作上下文`
-      : `当前第 ${panel.paragraphIndex + 1} 段 · 只发送当前段及相邻段落`;
+      ? `P${panel.paragraphIndex + 1} · 围绕选区`
+      : `P${panel.paragraphIndex + 1} · 围绕当前段落`;
     const turns = panel.turns.length
       ? panel.turns.map(qaTurnMarkup).join("")
-      : '<p class="qa-empty-line" id="qaEmptyState">向当前段落提问，回答会标注引用段落和费用。</p>';
+      : '<p class="qa-empty-line" id="qaEmptyState">围绕当前段落提问，回答会标注引用。</p>';
     const loading = panel.busy
       ? `<div class="qa-loading" role="status">
            <span></span>
@@ -350,19 +349,24 @@
     submit.innerHTML =
       panel.busy
         ? "正在生成…"
-        : "确认并提问";
+        : "提问";
     const estimate = $("#qaEstimateText");
+    $("#qaEstimate").hidden =
+      !panel.question && !panel.estimate && !panel.estimating;
     if (panel.estimating) {
-      estimate.textContent = "正在估算 token 与最坏费用…";
+      estimate.textContent = "正在估算…";
     } else if (panel.estimate?.cache_hit) {
-      estimate.textContent = "答案已缓存：本次不调用模型，费用为 0。";
+      estimate.textContent = "已命中缓存 · 本次费用 0";
     } else if (panel.estimate) {
       estimate.textContent =
-        `约 ${panel.estimate.estimated_input_tokens} 输入 + ` +
-        `${panel.estimate.estimated_output_tokens} 输出 token · ` +
-        `最坏 ${panel.estimate.currency} ${Number(panel.estimate.estimated_cost || 0).toFixed(6)}`;
+        `${panel.estimate.estimated_input_tokens} + ${panel.estimate.estimated_output_tokens} tokens · ` +
+        `${panel.estimate.currency} ${Number(panel.estimate.estimated_cost || 0).toFixed(6)}`;
     } else {
-      estimate.textContent = "输入问题后显示 token 和费用估算。";
+      estimate.textContent = "";
+    }
+    const composerLabel = $("#qaComposerLabel");
+    if (composerLabel) {
+      composerLabel.textContent = panel.turns.length ? "继续追问" : "问这一段";
     }
     $("#qaEstimateModel").textContent =
       panel.estimate?.models?.[0]
@@ -382,6 +386,7 @@
     const drawer = $("#qaDrawer");
     if (!drawer || !state.activeArticle) return;
     const panel = qaPanel();
+    const wasHidden = drawer.hidden;
     const requestedParagraph = Math.max(0, Number(paragraphIndex) || 0);
     const requestedSelection =
       selection === undefined
@@ -394,6 +399,7 @@
       requestedSelection
     );
     if (drawer.hidden) panel.returnFocus = document.activeElement;
+    if (wasHidden) panel.paragraphCollapsed = true;
     if (
       panel.articleId !== state.activeId ||
       reset ||
@@ -404,7 +410,7 @@
       panel.paragraphIndex = requestedParagraph;
       panel.selection = requestedSelection;
       panel.paragraphContext = null;
-      panel.paragraphCollapsed = false;
+      panel.paragraphCollapsed = true;
       panel.contextLoading = false;
       panel.contextError = "";
       panel.threadId = "";
@@ -426,6 +432,7 @@
     drawer.hidden = false;
     document.body.classList.add("qa-drawer-open");
     $("#openQaDrawer")?.setAttribute("aria-expanded", "true");
+    $("#immersiveOpenQa")?.setAttribute("aria-expanded", "true");
     if (!panel.contextLoading && !panel.paragraphContext) {
       void loadQaParagraphContext(state.activeId, requestedParagraph);
     } else {
@@ -457,6 +464,7 @@
     drawer.hidden = true;
     document.body.classList.remove("qa-drawer-open");
     $("#openQaDrawer")?.setAttribute("aria-expanded", "false");
+    $("#immersiveOpenQa")?.setAttribute("aria-expanded", "false");
     if (reset) {
       panel.threadId = "";
       panel.turns = [];
@@ -658,6 +666,21 @@
     }
     const activeParagraph = Number(state.progress?.[state.activeId]?.activeParagraph || 1);
     openQaDrawer({ paragraphIndex: Math.max(0, activeParagraph - 1) });
+  });
+  $("#immersiveOpenQa")?.addEventListener("click", () => {
+    const drawer = $("#qaDrawer");
+    if (drawer && !drawer.hidden) {
+      closeQaDrawer();
+      return;
+    }
+    const activeParagraph = Number(state.progress?.[state.activeId]?.activeParagraph || 1);
+    openQaDrawer({ paragraphIndex: Math.max(0, activeParagraph - 1) });
+  });
+  $("#expandQaConversation")?.addEventListener("click", () => {
+    showConversationView({
+      articleUid: qaArticleUid(),
+      threadId: qaPanel().threadId,
+    });
   });
   $("#closeQaDrawer")?.addEventListener("click", () => closeQaDrawer());
   $("#newQaConversation")?.addEventListener("click", () =>

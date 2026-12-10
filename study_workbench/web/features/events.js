@@ -12,13 +12,13 @@
     });
     $("#topbarNewStudy").addEventListener("click", openAnalysisDialog);
     $("#heroNewStudy").addEventListener("click", openAnalysisDialog);
-    $("#openBatchImport").addEventListener("click", openBatchDialog);
-    $("#heroBatch").addEventListener("click", openBatchDialog);
+    $("#openImportManager").addEventListener("click", () => showImportManager());
+    $("#heroImportManager").addEventListener("click", () => showImportManager());
     $("#openLibraryManager").addEventListener("click", () => showLibraryManager());
     $("#openLibraryManagerText").addEventListener("click", () => showLibraryManager());
     $("#openFavorites").addEventListener("click", () => showLibraryManager({ favoritesOnly: true }));
     $("#libraryNewStudyButton").addEventListener("click", openAnalysisDialog);
-    $("#libraryImportButton").addEventListener("click", () => $("#jsonFileInput").click());
+    $("#libraryImportButton").addEventListener("click", () => showImportManager());
     $("#learningStatsButton").addEventListener("click", () => showLearningView());
     $("#refreshLearningStats").addEventListener("click", () =>
       void window.refreshLearningCenter?.()
@@ -422,7 +422,6 @@
     $("#sidebarBackdrop").addEventListener("click", closeMobileSidebar);
     $$("[data-close-sidebar]").forEach((button) => button.addEventListener("click", closeMobileSidebar));
 
-    $("#heroImport").addEventListener("click", () => $("#jsonFileInput").click());
     $("#jsonFileInput").addEventListener("change", async (event) => {
       const files = event.target.files;
       await importFiles(files);
@@ -777,6 +776,11 @@
     });
 
     $("#notebookList").addEventListener("click", (event) => {
+      const expression = event.target.closest("[data-vocab-expression]");
+      if (expression) {
+        toggleVocabularyAlternative(expression);
+        return;
+      }
       const toggle = event.target.closest("[data-notebook-toggle]");
       if (toggle) {
         state.notebook.expanded =
@@ -850,16 +854,15 @@
       window.location.href = "/api/notebook/export?format=anki";
     });
     $("#patternGrid").addEventListener("click", (event) => {
-      const easy = event.target.closest("[data-pattern-easy]");
-      if (easy) void markPatternMastered(easy.dataset.patternEasy);
-      const unmaster = event.target.closest("[data-pattern-unmaster]");
-      if (unmaster) void unmarkPatternMastered(unmaster.dataset.patternUnmaster);
       const remove = event.target.closest("[data-pattern-remove]");
       if (remove) void removePattern(remove.dataset.patternRemove);
-      const speak = event.target.closest("[data-pattern-speak]");
-      if (speak) speakPattern(speak.dataset.patternSpeak);
     });
     $("#patternGrid").addEventListener("change", (event) => {
+      const mastered = event.target.closest("[data-pattern-mastered]");
+      if (mastered) {
+        void setPatternMastered(mastered.dataset.patternMastered, mastered.checked);
+        return;
+      }
       const selectBox = event.target.closest("[data-pattern-select]");
       if (!selectBox) return;
       if (selectBox.checked) state.patternSelected.add(selectBox.dataset.patternSelect);

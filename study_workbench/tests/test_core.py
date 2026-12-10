@@ -827,10 +827,30 @@ class LearningStatsTests(unittest.TestCase):
             second = sample_study()
             second["meta"]["title_en"] = "Second test article"
             first["paragraphs"][0]["vocab"] = [
-                {"term": "make a concession", "tier": "writing_upgrade", "meaning": "作出让步", "pos": "phrase"}
+                {
+                    "term": "make a concession",
+                    "tier": "writing_upgrade",
+                    "meaning": "作出让步",
+                    "pos": "phrase",
+                    "writing_alt": {
+                        "expr": "concede a point",
+                        "usage": "用于正式论证。",
+                        "example": "The minister conceded a point.",
+                    },
+                }
             ]
             second["paragraphs"][0]["vocab"] = [
-                {"term": "Make a   concession", "tier": "must_master", "meaning": "妥协", "pos": "phrase"}
+                {
+                    "term": "Make a   concession",
+                    "tier": "must_master",
+                    "meaning": "妥协",
+                    "pos": "phrase",
+                    "spoken_alt": {
+                        "expr": "give a little",
+                        "usage": "用于较轻松的口语讨论。",
+                        "example": "We can give a little on this point.",
+                    },
+                }
             ]
             first_entry = library.save(first, filename_hint="first.json")
             library.save(second, filename_hint="second.json")
@@ -857,6 +877,8 @@ class LearningStatsTests(unittest.TestCase):
             )
             target = next(item for item in stats["vocabulary"] if item["term"] == "make a concession")
             self.assertEqual(target["article_count"], 2)
+            self.assertEqual(target["writing_alternatives"][0]["expr"], "concede a point")
+            self.assertEqual(target["spoken_alternatives"][0]["expr"], "give a little")
             self.assertEqual(stats["summary"]["vocab_mastered"], 1)
             self.assertEqual(stats["summary"]["vocab_total"], 1)
             self.assertEqual(stats["practice_types"][0]["accuracy"], 100.0)

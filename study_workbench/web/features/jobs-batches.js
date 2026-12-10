@@ -254,6 +254,7 @@
       ? `${active} 个进行中 · ${finished} 个已结束${state.queuePaused ? " · 队列已暂停" : ""}`
       : "暂无后台任务";
     $("#clearFinishedJobs").disabled = finished === 0;
+    window.renderImportManager?.();
   }
 
   window.openJobsDialog = function openJobsDialog() {
@@ -504,6 +505,7 @@
 
   window.importFiles = async function importFiles(fileList) {
     const returnToLibrary = state.view === "library";
+    const returnToImports = state.view === "imports";
     const files = Array.from(fileList || []).filter((file) => file.name.toLowerCase().endsWith(".json"));
     if (!files.length) {
       showToast("没有可导入的文件", "请选择 .json 格式的精读文件。", "error");
@@ -534,6 +536,8 @@
       await loadArticles();
       if (returnToLibrary) {
         showLibraryManager({ updateHistory: false });
+      } else if (returnToImports) {
+        renderImportManager();
       } else {
         selectArticle(imported[0].id, { notice: `已导入 ${imported.length} 个精读 JSON 文件。` });
       }

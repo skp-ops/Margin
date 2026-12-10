@@ -197,6 +197,36 @@ class AnnotationManagerTests(unittest.TestCase):
                 self.article,
             )
 
+    def test_tags_accept_chinese_commas_and_overlapping_highlights_are_rejected(self):
+        created = self.manager.create(
+            {
+                "article_uid": self.article_uid,
+                "paragraph_index": 0,
+                "quote": "The policy was designed to mitigate a visible risk.",
+                "start_offset": 0,
+                "end_offset": 52,
+                "color": "argument",
+                "note": "政策目标。",
+                "tags": "论证，政策, 论证",
+            },
+            self.article,
+        )
+        self.assertEqual(created["tags"], ["论证", "政策"])
+        with self.assertRaisesRegex(AnnotationError, "已有批注") as raised:
+            self.manager.create(
+                {
+                    "article_uid": self.article_uid,
+                    "paragraph_index": 0,
+                    "quote": "policy was designed to mitigate",
+                    "start_offset": 4,
+                    "end_offset": 36,
+                    "color": "evidence",
+                    "note": "重复区间。",
+                },
+                self.article,
+            )
+        self.assertEqual(raised.exception.status, 409)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -565,6 +565,10 @@
           showLibraryManager({ updateHistory: false });
           return;
         }
+        if (window.location.hash === "#/imports") {
+          showImportManager({ updateHistory: false });
+          return;
+        }
         if (window.location.hash === "#/overview") {
           showLanding({ updateHistory: false });
           return;

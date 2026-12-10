@@ -67,6 +67,25 @@ test("customizable learning dashboard passes WCAG A/AA automated checks", async 
   expect(await runAxe(page), "learning dashboard free layout").toEqual([]);
 });
 
+test("vocabulary expression popover passes automated checks and closes with Escape", async ({
+  page,
+}) => {
+  await openWorkbench(page);
+  await page.click("#learningStatsButton");
+  const trigger = page.locator(".vocab-expression-button").first();
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const popover = page.locator(".vocab-expression-panel[data-vocab-expression-open]");
+  await expect(popover).toBeVisible();
+  await page.waitForTimeout(200);
+  expect(await runAxe(page, ".vocab-expression-panel[data-vocab-expression-open]")).toEqual(
+    []
+  );
+  await page.keyboard.press("Escape");
+  await expect(popover).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
 test("annotation drawer passes WCAG A/AA automated checks", async ({ page }) => {
   await page.route("**/api/annotations?*", async (route) => {
     await route.fulfill({
@@ -120,13 +139,21 @@ test("command palette passes WCAG A/AA automated checks", async ({ page }) => {
 
 test("article question drawer passes WCAG A/AA automated checks", async ({ page }) => {
   await openWorkbench(page);
+  await page.evaluate(() =>
+    window.applyTheme("midnight", { persist: false })
+  );
   await page.locator("#articleList .article-item").first().click();
   await expect(page.locator("#openQaDrawer")).toBeVisible();
   await page.click("#openQaDrawer");
   await expect(page.locator("#qaDrawer")).toBeVisible();
   await expect(page.locator("#qaQuestionInput")).toBeFocused();
   await page.waitForTimeout(220);
-  expect(await runAxe(page), "article question drawer").toEqual([]);
+  expect(await runAxe(page), "midnight article question drawer").toEqual([]);
+  await page.click("#closeQaDrawer");
+  await page.evaluate(() => window.setImmersiveMode(true));
+  await expect(page.locator("#immersiveOpenQa")).toBeVisible();
+  await page.waitForTimeout(220);
+  expect(await runAxe(page), "midnight immersive controls").toEqual([]);
 });
 
 test("source import and HTML export dialogs pass WCAG A/AA automated checks", async ({ page }) => {
@@ -147,7 +174,11 @@ test("source import and HTML export dialogs pass WCAG A/AA automated checks", as
     });
   });
   await openWorkbench(page);
-  await page.click("#openSourceImport");
+  await page.click("#openImportManager");
+  await expect(page.locator("#importsView")).toBeVisible();
+  await page.waitForTimeout(220);
+  expect(await runAxe(page, "#importsView"), "import manager").toEqual([]);
+  await page.click("#openSourceImportEntry");
   await expect(page.locator("#sourceImportDialog")).toBeVisible();
   await page.waitForTimeout(220);
   expect(await runAxe(page, "#sourceImportDialog"), "source import dialog").toEqual([]);

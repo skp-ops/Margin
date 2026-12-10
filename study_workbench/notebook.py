@@ -37,6 +37,24 @@ def normalize_term(value: Any) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
+def _normalize_alternative(value: Any) -> dict:
+    if isinstance(value, str):
+        expression = _text(value)
+        return {"expr": expression, "usage": "", "example": ""} if expression else {}
+    if not isinstance(value, dict):
+        return {}
+    alternative = {
+        "expr": _text(value.get("expr") or value.get("expression")),
+        "usage": _text(value.get("usage") or value.get("note")),
+        "example": _text(
+            value.get("example")
+            or value.get("example_en")
+            or value.get("example_cn")
+        ),
+    }
+    return alternative if any(alternative.values()) else {}
+
+
 class NotebookError(RuntimeError):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -169,6 +187,8 @@ class Notebook:
                     "pos": _text(payload.get("pos")),
                     "meaning": _text(payload.get("meaning")),
                     "tier": _text(payload.get("tier")) or "must_master",
+                    "writing_alt": _normalize_alternative(payload.get("writing_alt")),
+                    "spoken_alt": _normalize_alternative(payload.get("spoken_alt")),
                     "contexts": [],
                     "notes": _text(payload.get("notes")),
                     "custom_example": _text(payload.get("custom_example")),
@@ -184,6 +204,9 @@ class Notebook:
                 item["phonetic"] = _text(payload.get("phonetic"))
             if payload.get("tier"):
                 item["tier"] = _text(payload.get("tier"))
+            for field in ("writing_alt", "spoken_alt"):
+                if payload.get(field) is not None:
+                    item[field] = _normalize_alternative(payload.get(field))
             if payload.get("notes") is not None:
                 item["notes"] = _text(payload.get("notes"))
             if payload.get("custom_example") is not None:
@@ -285,15 +308,17 @@ class Notebook:
 
     def add_pattern(self, payload: dict) -> dict:
         pattern = _text(payload.get("pattern"))
-        if not pattern:
-            raise NotebookError("缺少句型模板。", 400)
         pattern_id = _text(payload.get("id"))
+        if not pattern and not pattern_id:
+            raise NotebookError("缺少句型模板。", 400)
         if not pattern_id:
             pattern_id = re.sub(
                 r"[^a-z0-9]+", "-", pattern.casefold()
             ).strip("-") or f"p_{uuid.uuid4().hex[:10]}"
         with self._lock:
             existing = self._data["patterns"].get(pattern_id)
+            if existing is None and not pattern:
+                raise NotebookError("句型收藏中没有这个条目。", 404)
             item = existing if existing else {
                 "id": pattern_id,
                 "pattern": pattern,

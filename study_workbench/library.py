@@ -128,6 +128,25 @@ def _content_hash(data: dict) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def _normalize_vocabulary_alternative(value: Any) -> dict:
+    """Keep writing and spoken alternatives compact and JSON-safe."""
+    if isinstance(value, str):
+        expression = eprint(value)
+        return {"expr": expression, "usage": "", "example": ""} if expression else {}
+    if not isinstance(value, dict):
+        return {}
+    alternative = {
+        "expr": eprint(value.get("expr") or value.get("expression")),
+        "usage": eprint(value.get("usage") or value.get("note")),
+        "example": eprint(
+            value.get("example")
+            or value.get("example_en")
+            or value.get("example_cn")
+        ),
+    }
+    return alternative if any(alternative.values()) else {}
+
+
 def legacy_study_storage_key(data: dict) -> str:
     """Reproduce the renderer's historical title-based localStorage key."""
     meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
@@ -699,6 +718,11 @@ class StudyLibrary:
             ),
         }
 
+    def vocabulary_entries(self) -> list[dict]:
+        """Return cross-article vocabulary entries with writing/spoken variants."""
+        self.refresh()
+        return self._learning_vocabulary()
+
     @staticmethod
     def _normalize_vocab_term(value: Any) -> str:
         text = eprint(value).replace("’", "'").replace("‘", "'")
@@ -756,6 +780,12 @@ class StudyLibrary:
                                         "pos": eprint(item.get("pos")),
                                         "kind": eprint(item.get("kind")),
                                         "tier": eprint(item.get("tier")) or "must_master",
+                                        "writing_alt": _normalize_vocabulary_alternative(
+                                            item.get("writing_alt")
+                                        ),
+                                        "spoken_alt": _normalize_vocabulary_alternative(
+                                            item.get("spoken_alt")
+                                        ),
                                     }
                                 )
                         summary = (
@@ -776,6 +806,12 @@ class StudyLibrary:
                                     "pos": eprint(item.get("pos")),
                                     "kind": eprint(item.get("kind")),
                                     "tier": eprint(item.get("tier")) or "must_master",
+                                    "writing_alt": _normalize_vocabulary_alternative(
+                                        item.get("writing_alt")
+                                    ),
+                                    "spoken_alt": _normalize_vocabulary_alternative(
+                                        item.get("spoken_alt")
+                                    ),
                                 }
                             )
                 file_cache[cache_key] = {
@@ -802,6 +838,10 @@ class StudyLibrary:
                         "pos": set(),
                         "kinds": set(),
                         "tiers": set(),
+                        "writing_alternatives": [],
+                        "spoken_alternatives": [],
+                        "_writing_alt_keys": set(),
+                        "_spoken_alt_keys": set(),
                     },
                 )
                 row["article_ids"].add(article_id)
@@ -814,6 +854,29 @@ class StudyLibrary:
                     row["kinds"].add(occurrence["kind"])
                 if occurrence["tier"]:
                     row["tiers"].add(occurrence["tier"])
+                for field, output_field, keys_field in (
+                    ("writing_alt", "writing_alternatives", "_writing_alt_keys"),
+                    ("spoken_alt", "spoken_alternatives", "_spoken_alt_keys"),
+                ):
+                    alternative = occurrence.get(field)
+                    if not isinstance(alternative, dict) or not alternative.get("expr"):
+                        continue
+                    identity = (
+                        alternative.get("expr", ""),
+                        alternative.get("usage", ""),
+                        alternative.get("example", ""),
+                    )
+                    if identity in row[keys_field]:
+                        continue
+                    row[keys_field].add(identity)
+                    row[output_field].append(
+                        {
+                            **alternative,
+                            "article_id": article_id,
+                            "article_title": occurrence["article_title"],
+                            "paragraph_index": occurrence["paragraph_index"],
+                        }
+                    )
                 if len(row["occurrences"]) < 30:
                     row["occurrences"].append(occurrence)
             entries = []
@@ -829,6 +892,8 @@ class StudyLibrary:
                         "pos": sorted(row["pos"]),
                         "kinds": sorted(row["kinds"]),
                         "tiers": sorted(row["tiers"]),
+                        "writing_alternatives": row["writing_alternatives"],
+                        "spoken_alternatives": row["spoken_alternatives"],
                         "occurrences": row["occurrences"],
                     }
                 )

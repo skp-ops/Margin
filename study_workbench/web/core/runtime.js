@@ -271,6 +271,14 @@
       patterns: [],
       conversations: [],
       annotations: [],
+      conversationPage: 1,
+      conversationTotal: 0,
+      annotationPage: 1,
+      annotationTotal: 0,
+      feedSeq: {
+        conversations: 0,
+        annotations: 0,
+      },
       error: "",
     },
     statsLayout: {

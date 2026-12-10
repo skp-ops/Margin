@@ -147,7 +147,7 @@ def resolve_anchor(
 
 def _clean_tags(value: Any) -> list[str]:
     if isinstance(value, str):
-        values = value.split(",")
+        values = re.split(r"[,，]", value)
     elif isinstance(value, list):
         values = value
     else:
@@ -325,6 +325,29 @@ class AnnotationManager:
             "updated_at": now,
         }
         with self._lock:
+            overlapping = next(
+                (
+                    item
+                    for item in self._data["annotations"].values()
+                    if item.get("article_uid") == article_uid
+                    and item.get("paragraph_index") == paragraph_index
+                    and item.get("text_kind") == text_kind
+                    and max(
+                        int(item.get("start_offset") or 0),
+                        start,
+                    )
+                    < min(
+                        int(item.get("end_offset") or 0),
+                        end,
+                    )
+                ),
+                None,
+            )
+            if overlapping:
+                raise AnnotationError(
+                    "这段文字已有批注，请直接编辑现有批注。",
+                    409,
+                )
             if len(
                 [
                     item
@@ -417,6 +440,30 @@ class AnnotationManager:
                         raise AnnotationError("修改后的引文在当前原文中找不到。", 409)
                     anchored["anchor_status"] = "active"
                     current = anchored
+                    overlapping = next(
+                        (
+                            item
+                            for key, item in self._data["annotations"].items()
+                            if key != str(current["annotation_id"])
+                            and item.get("article_uid") == current.get("article_uid")
+                            and item.get("paragraph_index") == current.get("paragraph_index")
+                            and item.get("text_kind") == current.get("text_kind")
+                            and max(
+                                int(item.get("start_offset") or 0),
+                                int(current.get("start_offset") or 0),
+                            )
+                            < min(
+                                int(item.get("end_offset") or 0),
+                                int(current.get("end_offset") or 0),
+                            )
+                        ),
+                        None,
+                    )
+                    if overlapping:
+                        raise AnnotationError(
+                            "这段文字已有批注，请直接编辑现有批注。",
+                            409,
+                        )
             if "color" in payload:
                 current["color"] = self._require_color(payload.get("color"))
                 current["color_label"] = ANNOTATION_COLORS[current["color"]]

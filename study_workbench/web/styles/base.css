@@ -124,6 +124,33 @@ button {
   color: inherit;
 }
 
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.text-button:hover {
+  color: var(--accent);
+}
+
+.text-button:focus-visible {
+  border-radius: 5px;
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.text-button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
 button:not(:disabled):not(.sidebar-backdrop):active,
 .theme-option:active,
 summary:active {
@@ -1972,6 +1999,52 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   height: 14px;
 }
 
+.immersive-study-actions {
+  position: fixed;
+  z-index: 80;
+  bottom: 18px;
+  left: 18px;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 72%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(14px);
+}
+
+.immersive-study-actions button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--font-control);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.immersive-study-actions button:hover,
+.immersive-study-actions button:focus-visible {
+  background: var(--surface-soft);
+}
+
+.immersive-study-actions button:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.immersive-study-actions svg {
+  width: 16px;
+  height: 16px;
+}
+
 body.immersive-mode .app-shell {
   display: block;
 }
@@ -1996,6 +2069,35 @@ body.immersive-mode #studyFrame {
 
 body.immersive-mode .exit-immersive-button {
   display: inline-flex;
+}
+
+body.immersive-mode .immersive-study-actions {
+  display: inline-flex;
+}
+
+body.qa-drawer-open .immersive-study-actions,
+body.annotation-drawer-open .immersive-study-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  .immersive-study-actions,
+  .exit-immersive-button {
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .immersive-study-actions {
+    left: 12px;
+  }
+
+  .exit-immersive-button {
+    right: 12px;
+  }
+
+  .immersive-study-actions button {
+    padding: 0 12px;
+  }
 }
 
 .study-view iframe {

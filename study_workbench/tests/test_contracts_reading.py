@@ -195,6 +195,66 @@ class AnnotationContracts(contract_support.PendingRequirementTestCase):
         self.assertIn("用于导出的批注。", exported.text)
         self.assertIn("Contract Journal / 2026-12-08", exported.text)
 
+    def test_annotation_pages_are_limited_and_overlapping_ranges_are_rejected(self):
+        first = self.workbench.request(
+            "POST",
+            "/api/annotations",
+            {
+                "article_uid": self.workbench.article_uid,
+                "paragraph_index": 0,
+                "quote": "The policy was designed",
+                "start_offset": 0,
+                "end_offset": 23,
+                "color": "argument",
+                "tags": "论证，政策",
+            },
+        )
+        self.assert_status(first, 201)
+        self.assertEqual(first.payload["annotation"]["tags"], ["论证", "政策"])
+        duplicate = self.workbench.request(
+            "POST",
+            "/api/annotations",
+            {
+                "article_uid": self.workbench.article_uid,
+                "paragraph_index": 0,
+                "quote": "policy was designed",
+                "start_offset": 4,
+                "end_offset": 23,
+                "color": "evidence",
+            },
+        )
+        self.assert_status(duplicate, 409)
+        second = self.workbench.request(
+            "POST",
+            "/api/annotations",
+            {
+                "article_uid": self.workbench.article_uid,
+                "paragraph_index": 0,
+                "quote": "A careful reader notices",
+                "start_offset": 55,
+                "end_offset": 78,
+                "color": "turn",
+            },
+        )
+        self.assert_status(second, 201)
+        page_one = self.workbench.request(
+            "GET",
+            "/api/annotations/all?limit=1&offset=0",
+        )
+        page_two = self.workbench.request(
+            "GET",
+            "/api/annotations/all?limit=1&offset=1",
+        )
+        self.assert_status(page_one, 200)
+        self.assert_status(page_two, 200)
+        self.assertEqual(page_one.payload["total"], 2)
+        self.assertEqual(page_one.payload["count"], 1)
+        self.assertEqual(page_two.payload["count"], 1)
+        self.assertNotEqual(
+            page_one.payload["annotations"][0]["annotation_id"],
+            page_two.payload["annotations"][0]["annotation_id"],
+        )
+
     def test_annotation_ui_exposes_accessible_tools_drawer_and_visibility_toggle(self):
         source = contract_support.frontend_source()
         self.assertRegex(source, r"(?i)(highlight|高亮)")

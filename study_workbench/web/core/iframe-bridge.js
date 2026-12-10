@@ -16,6 +16,16 @@ function boundedText(value, maximum) {
   return String(value ?? "").trim().slice(0, maximum);
 }
 
+function normalizeAlternative(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const alternative = {
+    expr: boundedText(value.expr || value.expression, 300),
+    usage: boundedText(value.usage || value.note, 1_200),
+    example: boundedText(value.example || value.example_en || value.example_cn, 2_000),
+  };
+  return Object.values(alternative).some(Boolean) ? alternative : {};
+}
+
 function normalizeStudyPayload(type, raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   if (type === "periodical-dismiss-drawers") return {};
@@ -31,6 +41,8 @@ function normalizeStudyPayload(type, raw) {
       tier: ["must_master", "writing_upgrade", "obscure"].includes(raw.tier)
         ? raw.tier
         : "must_master",
+      writing_alt: normalizeAlternative(raw.writing_alt),
+      spoken_alt: normalizeAlternative(raw.spoken_alt),
       context: {
         article_id: boundedText(context.article_id, 160),
         paragraph: Math.max(0, Number(context.paragraph) || 0),

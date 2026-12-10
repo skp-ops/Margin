@@ -155,6 +155,287 @@
     return String(value || "").trim().toLowerCase();
   }
 
+  function normalizedVocabularyAlternatives(value) {
+    const rows = Array.isArray(value) ? value : [value];
+    const seen = new Set();
+    const alternatives = [];
+    for (const row of rows) {
+      if (typeof row === "string") {
+        const expression = row.trim();
+        if (!expression || seen.has(expression)) continue;
+        seen.add(expression);
+        alternatives.push({ expr: expression, usage: "", example: "" });
+        continue;
+      }
+      if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+      const alternative = {
+        expr: String(row.expr || row.expression || "").trim(),
+        usage: String(row.usage || row.note || "").trim(),
+        example: String(row.example || row.example_en || "").trim(),
+      };
+      const identity = `${alternative.expr}\n${alternative.usage}\n${alternative.example}`;
+      if (!alternative.expr || seen.has(identity)) continue;
+      seen.add(identity);
+      alternatives.push(alternative);
+    }
+    return alternatives;
+  }
+
+  function combinedVocabularyAlternatives(...values) {
+    const seen = new Set();
+    return values.flatMap(normalizedVocabularyAlternatives).filter((alternative) => {
+      const identity = `${alternative.expr}\n${alternative.usage}\n${alternative.example}`;
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    });
+  }
+
+  let activeVocabularyExpressionPanel = null;
+  let activeVocabularyExpressionTrigger = null;
+  let vocabularyExpressionPositionFrame = 0;
+  const vocabularyExpressionHomes = new WeakMap();
+
+  function closeVocabularyAlternative({ restoreFocus = false } = {}) {
+    const panel = activeVocabularyExpressionPanel;
+    const trigger = activeVocabularyExpressionTrigger;
+    activeVocabularyExpressionPanel = null;
+    activeVocabularyExpressionTrigger = null;
+    if (panel) {
+      panel.hidden = true;
+      panel.removeAttribute("data-vocab-expression-open");
+      panel.style.removeProperty("left");
+      panel.style.removeProperty("top");
+      panel.style.removeProperty("max-height");
+      panel.style.removeProperty("visibility");
+      const home = vocabularyExpressionHomes.get(panel);
+      if (home?.parent?.isConnected) {
+        const next =
+          home.next?.isConnected && home.next.parentNode === home.parent
+            ? home.next
+            : null;
+        home.parent.insertBefore(panel, next);
+      } else if (panel.parentNode === document.body) {
+        panel.remove();
+      }
+    }
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+    if (restoreFocus && trigger?.isConnected) {
+      trigger.focus({ preventScroll: true });
+    }
+  }
+
+  window.closeVocabularyAlternative = closeVocabularyAlternative;
+
+  function positionVocabularyExpressionPanel(panel, trigger) {
+    const viewportMargin = 12;
+    const triggerGap = 10;
+    panel.hidden = false;
+    panel.style.visibility = "hidden";
+    panel.style.maxHeight = `${Math.max(180, window.innerHeight - viewportMargin * 2)}px`;
+    const triggerRect = trigger.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const left = Math.max(
+      viewportMargin,
+      Math.min(
+        window.innerWidth - viewportMargin - panelRect.width,
+        triggerRect.left
+      )
+    );
+    const below = triggerRect.bottom + triggerGap;
+    const above = triggerRect.top - triggerGap - panelRect.height;
+    const top =
+      below + panelRect.height <= window.innerHeight - viewportMargin
+        ? below
+        : above >= viewportMargin
+          ? above
+          : Math.max(
+              viewportMargin,
+              window.innerHeight - viewportMargin - panelRect.height
+            );
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+    panel.style.visibility = "";
+  }
+
+  function scheduleVocabularyExpressionPosition() {
+    if (!activeVocabularyExpressionPanel || vocabularyExpressionPositionFrame) return;
+    vocabularyExpressionPositionFrame = window.requestAnimationFrame(() => {
+      vocabularyExpressionPositionFrame = 0;
+      if (
+        activeVocabularyExpressionPanel &&
+        activeVocabularyExpressionTrigger?.isConnected
+      ) {
+        positionVocabularyExpressionPanel(
+          activeVocabularyExpressionPanel,
+          activeVocabularyExpressionTrigger
+        );
+      } else {
+        closeVocabularyAlternative();
+      }
+    });
+  }
+
+  window.renderVocabularyAlternatives = function renderVocabularyAlternatives(item, key) {
+    const nestedWritingAlternatives = [
+      ...(Array.isArray(item.contexts) ? item.contexts : []).map(
+        (context) => context?.writing_alt
+      ),
+      ...(Array.isArray(item.occurrences) ? item.occurrences : []).map(
+        (occurrence) => occurrence?.writing_alt
+      ),
+    ];
+    const nestedSpokenAlternatives = [
+      ...(Array.isArray(item.contexts) ? item.contexts : []).map(
+        (context) => context?.spoken_alt
+      ),
+      ...(Array.isArray(item.occurrences) ? item.occurrences : []).map(
+        (occurrence) => occurrence?.spoken_alt
+      ),
+    ];
+    const groups = [
+      {
+        kind: "writing",
+        label: "书面表达",
+        empty: "暂无书面替代表达",
+        rows: combinedVocabularyAlternatives(
+          item.writing_alternatives,
+          item.writing_alt,
+          item.saved?.writing_alt,
+          nestedWritingAlternatives
+        ),
+      },
+      {
+        kind: "spoken",
+        label: "口语表达",
+        empty: "暂无口语替代表达",
+        rows: combinedVocabularyAlternatives(
+          item.spoken_alternatives,
+          item.spoken_alt,
+          item.saved?.spoken_alt,
+          nestedSpokenAlternatives
+        ),
+      },
+    ];
+    const safeKey = String(key || item.normalized || item.term || "vocabulary")
+      .replace(/[^A-Za-z0-9_-]+/g, "-")
+      .slice(0, 72);
+    return `
+      <div class="vocab-expression-tools" data-vocab-expression-tools>
+        <div class="vocab-expression-switches" role="group" aria-label="查看替代表达">
+          ${groups
+            .map((group) => {
+              const panelId = `vocab-expression-${safeKey}-${group.kind}`;
+              return `
+                <button class="vocab-expression-button" type="button"
+                        data-vocab-expression="${group.kind}"
+                        aria-expanded="false"
+                        aria-controls="${panelId}"
+                        aria-haspopup="dialog"
+                        title="查看${group.label}">
+                  ${escapeHTML(group.label)}
+                </button>`;
+            })
+            .join("")}
+        </div>
+        ${groups
+          .map(
+            (group) => `
+              <div class="vocab-expression-panel"
+                   id="vocab-expression-${safeKey}-${group.kind}"
+                   role="dialog"
+                   aria-modal="false"
+                   aria-label="${escapeHTML(group.label)}"
+                   hidden>
+                <header>
+                  <strong>${escapeHTML(group.label)}</strong>
+                  <button class="vocab-expression-close" type="button"
+                          data-vocab-expression-close
+                          aria-label="关闭${escapeHTML(group.label)}">
+                    <svg aria-hidden="true"><use href="#i-close"/></svg>
+                  </button>
+                </header>
+                <div class="vocab-expression-content">
+                  ${
+                    group.rows.length
+                      ? group.rows
+                          .map(
+                            (alternative) => `
+                              <div class="vocab-expression-item">
+                                <strong>${escapeHTML(alternative.expr)}</strong>
+                                ${alternative.usage ? `<p>${escapeHTML(alternative.usage)}</p>` : ""}
+                                ${alternative.example ? `<small>${escapeHTML(alternative.example)}</small>` : ""}
+                              </div>`
+                          )
+                          .join("")
+                      : `<p class="vocab-expression-empty">${escapeHTML(group.empty)}</p>`
+                  }
+                </div>
+              </div>`
+          )
+          .join("")}
+      </div>`;
+  };
+
+  window.toggleVocabularyAlternative = function toggleVocabularyAlternative(button) {
+    const tools = button.closest("[data-vocab-expression-tools]");
+    if (!tools) return;
+    const targetId = button.getAttribute("aria-controls");
+    const target = targetId ? document.getElementById(targetId) : null;
+    if (!target) return;
+    const isCurrent =
+      activeVocabularyExpressionPanel === target && !target.hidden;
+    closeVocabularyAlternative();
+    if (isCurrent) return;
+    activeVocabularyExpressionPanel = target;
+    activeVocabularyExpressionTrigger = button;
+    if (!vocabularyExpressionHomes.has(target)) {
+      vocabularyExpressionHomes.set(target, {
+        parent: target.parentNode,
+        next: target.nextSibling,
+      });
+    }
+    button.setAttribute("aria-expanded", "true");
+    target.setAttribute("data-vocab-expression-open", "");
+    document.body.appendChild(target);
+    positionVocabularyExpressionPanel(target, button);
+    window.requestAnimationFrame(() => {
+      if (activeVocabularyExpressionPanel === target) {
+        $("[data-vocab-expression-close]", target)?.focus({ preventScroll: true });
+      }
+    });
+  };
+
+  document.addEventListener("click", (event) => {
+    if (!activeVocabularyExpressionPanel) return;
+    const closeButton = event.target.closest?.("[data-vocab-expression-close]");
+    if (!closeButton) return;
+    event.preventDefault();
+    closeVocabularyAlternative({ restoreFocus: true });
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    const panel = activeVocabularyExpressionPanel;
+    if (!panel) return;
+    const target = event.target;
+    if (
+      panel.contains(target) ||
+      target.closest?.("[data-vocab-expression]")
+    ) {
+      return;
+    }
+    closeVocabularyAlternative();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !activeVocabularyExpressionPanel) return;
+    event.preventDefault();
+    closeVocabularyAlternative({ restoreFocus: true });
+  });
+
+  window.addEventListener("resize", scheduleVocabularyExpressionPosition);
+  window.addEventListener("scroll", scheduleVocabularyExpressionPosition, true);
+
   window.vocabularyRows = function vocabularyRows() {
     const stats = state.learningStats || {};
     const center = state.learningCenter || {};
@@ -176,6 +457,14 @@
         ...item,
         saved,
         mastered: mastered.has(key) || Boolean(saved?.mastered),
+        writing_alternatives: combinedVocabularyAlternatives(
+          item.writing_alternatives,
+          saved?.writing_alt
+        ),
+        spoken_alternatives: combinedVocabularyAlternatives(
+          item.spoken_alternatives,
+          saved?.spoken_alt
+        ),
       };
     });
     for (const [key, saved] of savedByKey.entries()) {
@@ -193,6 +482,8 @@
         pos: saved.pos ? [saved.pos] : [],
         kinds: [],
         tiers: saved.tier ? [saved.tier] : [],
+        writing_alternatives: combinedVocabularyAlternatives(saved.writing_alt),
+        spoken_alternatives: combinedVocabularyAlternatives(saved.spoken_alt),
         occurrences: contexts.map((context) => ({
           article_id: context.article_id || "",
           article_title: context.article_title || "",
@@ -211,6 +502,12 @@
         (item.meanings || []).join(" "),
         item.saved?.notes || "",
         item.saved?.custom_example || "",
+        (item.writing_alternatives || [])
+          .map((alternative) => `${alternative.expr} ${alternative.usage} ${alternative.example}`)
+          .join(" "),
+        (item.spoken_alternatives || [])
+          .map((alternative) => `${alternative.expr} ${alternative.usage} ${alternative.example}`)
+          .join(" "),
       ]
         .join(" ")
         .toLowerCase();
@@ -230,6 +527,7 @@
   }
 
   window.renderVocabularyTable = function renderVocabularyTable() {
+    closeVocabularyAlternative();
     const rows = vocabularyRows();
     const pageSize = 12;
     const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -241,7 +539,7 @@
     $("#vocabularyEmpty").hidden = rows.length > 0;
     body.innerHTML = pageRows
       .map(
-        (item) => {
+        (item, index) => {
           const saved = item.saved || null;
           const occurrence = (item.occurrences || [])[0] || null;
           const due =
@@ -272,6 +570,7 @@
               </div>
               ${source ? `<p class="vocab-card-source">语境 · ${escapeHTML(source)}</p>` : ""}
               ${saved?.notes ? `<p class="vocab-card-note">${escapeHTML(saved.notes)}</p>` : ""}
+              ${renderVocabularyAlternatives(item, `${start + index}-${item.normalized || item.term}`)}
               <footer>
                 <label class="vocab-card-master">
                   <input type="checkbox"
@@ -283,7 +582,12 @@
                   <span>已掌握</span>
                 </label>
                 <div>
-                  ${saved ? `<button class="subtle-button" type="button" data-stats-vocab-open="${escapeHTML(item.term)}">管理</button>` : ""}
+                  <button class="subtle-button vocab-notebook-link" type="button"
+                          data-stats-vocab-notebook="${escapeHTML(item.term)}"
+                          data-vocab-saved="${saved ? "true" : "false"}">
+                    词汇本
+                    <svg aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
+                  </button>
                   ${occurrence?.article_id ? `<button class="subtle-button" type="button" data-stats-vocab-locate data-article-id="${escapeHTML(occurrence.article_id)}" data-paragraph-index="${Math.max(0, Number(occurrence.paragraph_index) - 1)}" data-term="${escapeHTML(item.term)}">定位原文</button>` : ""}
                 </div>
               </footer>
@@ -402,6 +706,7 @@
     for (const id of [
       "landingView",
       "libraryView",
+      "importsView",
       "studyView",
       "learningView",
       "assessmentView",
@@ -418,10 +723,11 @@
   window.syncSidebarNavigation = function syncSidebarNavigation(viewId) {
     const activeButtonId = {
       libraryView: "openLibraryManager",
+      importsView: "openImportManager",
       learningView: "learningStatsButton",
     }[viewId] || "";
     for (const button of $$(
-      "#openLibraryManager, #learningStatsButton"
+      "#openLibraryManager, #openImportManager, #learningStatsButton"
     )) {
       const active = button.id === activeButtonId;
       button.classList.toggle("is-active", active);

@@ -80,13 +80,41 @@ class PatternProductionContracts(contract_support.PendingRequirementTestCase):
             intervals.append(attempt.payload["attempt"]["next_review_in_days"])
         self.assertEqual(intervals, [1, 3, 7])
 
-    def test_speech_practice_stays_on_device_and_exposes_three_speeds(self):
+    def test_pattern_mastery_update_is_not_a_review_and_accepts_existing_id(self):
+        created = self.workbench.request(
+            "POST",
+            "/api/notebook/patterns",
+            {"pattern": "Such is __X__ that __Y__."},
+        )
+        self.assert_status(created, 201)
+        pattern_id = created.payload["pattern"]["id"]
+        marked = self.workbench.request(
+            "POST",
+            "/api/notebook/patterns",
+            {"id": pattern_id, "mastered": True},
+        )
+        self.assert_status(marked, 201)
+        self.assertTrue(marked.payload["pattern"]["mastered"])
+        self.assertEqual(marked.payload["pattern"]["reviews"], 0)
+        revoked = self.workbench.request(
+            "POST",
+            "/api/notebook/patterns",
+            {
+                "id": pattern_id,
+                "pattern": "Such is __X__ that __Y__.",
+                "mastered": False,
+            },
+        )
+        self.assert_status(revoked, 201)
+        self.assertFalse(revoked.payload["pattern"]["mastered"])
+        self.assertEqual(revoked.payload["pattern"]["reviews"], 0)
+
+    def test_pattern_ui_removes_speech_and_uses_the_shared_mastery_control(self):
         source = contract_support.frontend_source()
-        self.assertIn("speechSynthesis", source)
-        for rate in ("0.75", "1", "1.25"):
-            self.assertIn(rate, source)
-        self.assertNotIn("getUserMedia", source)
-        self.assertRegex(source, r"(?i)(不.*上传|device-local|本地发音)")
+        self.assertNotIn("speechSynthesis", source)
+        self.assertNotIn("data-pattern-speak", source)
+        self.assertIn("data-pattern-mastered", source)
+        self.assertRegex(source, r"<strong>已掌握</strong>")
 
 
 class ImportPipelineContracts(contract_support.PendingRequirementTestCase):
@@ -202,6 +230,13 @@ class ImportPipelineContracts(contract_support.PendingRequirementTestCase):
 
     def test_import_ui_surfaces_preview_quality_and_does_not_spend_before_confirmation(self):
         source = contract_support.frontend_source()
+        self.assertIn('id="openImportManager"', source)
+        self.assertIn('id="importsView"', source)
+        self.assertIn('id="importJsonFromManager"', source)
+        self.assertIn('id="openBatchImportEntry"', source)
+        self.assertIn('id="openSourceImportEntry"', source)
+        self.assertNotIn('id="openBatchImport"', source)
+        self.assertNotIn('id="openSourceImport"', source)
         self.assertRegex(source, r"(?i)(url|链接).*?(导入|import)")
         self.assertRegex(source, r"(?i)(epub)")
         self.assertRegex(source, r"(?i)(rss)")

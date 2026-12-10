@@ -1,4 +1,107 @@
 /** URL, EPUB, and RSS source-import preview before any batch submission. */
+  function importStatusLabel(status, { batch = false } = {}) {
+    if (batch && typeof window.batchStatusLabel === "function") {
+      return window.batchStatusLabel(status);
+    }
+    if (typeof window.jobStatusLabel === "function") {
+      return window.jobStatusLabel({ status });
+    }
+    return String(status || "等待处理");
+  }
+
+  window.renderImportManager = function renderImportManager() {
+    const list = $("#importRecentList");
+    if (!list) return;
+    const batches = (state.batches || []).map((batch) => ({
+      id: batch.id,
+      kind: "批次",
+      batch: true,
+      title: `${formatNumber(batch.children?.length || batch.summary?.total || 0)} 篇文章队列`,
+      status: batch.status,
+      createdAt: batch.created_at || "",
+      articleId: "",
+    }));
+    const jobs = (state.jobs || [])
+      .filter((job) => !job.batch_id && !String(job.id || "").startsWith("exam-"))
+      .map((job) => ({
+        id: job.id,
+        kind: "单篇解析",
+        batch: false,
+        title: job.article?.title || job.title_hint || "未命名精读任务",
+        status: job.status,
+        createdAt: job.created_at || job.updated_at || "",
+        articleId: job.article?.id || job.article_id || "",
+      }));
+    const recent = [...batches, ...jobs]
+      .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))
+      .slice(0, 6);
+    const activeStatuses = new Set(["queued", "running", "saving", "needs_review"]);
+    const completedStatuses = new Set(["completed", "partial"]);
+    $("#importDraftCount").textContent = formatNumber(state.batchArticles.length || 0);
+    $("#importRunningCount").textContent = formatNumber(
+      (state.jobs || []).filter((job) => activeStatuses.has(job.status)).length
+    );
+    $("#importCompletedCount").textContent = formatNumber(
+      (state.jobs || []).filter((job) => completedStatuses.has(job.status)).length
+    );
+    const activeCount = (state.jobs || []).filter(
+      (job) => activeStatuses.has(job.status)
+    ).length;
+    $("#importActiveCount").textContent = formatNumber(activeCount);
+    if (!recent.length && !state.batchArticles.length) {
+      list.innerHTML = `
+        <div class="import-empty">
+          <strong>还没有导入记录</strong>
+          <p>选择上方任一方式，预览或草稿会先留在这里，确认后才开始计费。</p>
+        </div>`;
+      return;
+    }
+    list.innerHTML = `
+      ${state.batchArticles.length ? `
+        <article class="import-recent-row is-draft">
+          <span class="import-status-dot" aria-hidden="true"></span>
+          <span class="import-recent-copy">
+            <strong>${formatNumber(state.batchArticles.length)} 篇待提交草稿</strong>
+            <small>批次 · 尚未开始解析或计费</small>
+          </span>
+          <span class="import-status-badge">草稿</span>
+          <button class="subtle-button" type="button" data-import-open-batch>继续管理</button>
+        </article>` : ""}
+      ${recent
+        .map(
+          (item) => `
+            <article class="import-recent-row">
+              <span class="import-status-dot ${escapeHTML(item.status || "")}" aria-hidden="true"></span>
+              <span class="import-recent-copy">
+                <strong>${escapeHTML(item.title)}</strong>
+                <small>${escapeHTML(item.kind)} · ${escapeHTML(formatDate(item.createdAt))}</small>
+              </span>
+              <span class="import-status-badge ${escapeHTML(item.status || "")}">${escapeHTML(importStatusLabel(item.status, { batch: item.batch }))}</span>
+              <span class="import-recent-actions">
+                ${item.articleId ? `<button class="subtle-button" type="button" data-import-open-article="${escapeHTML(item.articleId)}">打开精读</button>` : ""}
+                <button class="subtle-button" type="button" data-import-open-jobs>查看队列</button>
+              </span>
+            </article>`
+        )
+        .join("")}`;
+  };
+
+  window.showImportManager = function showImportManager({ updateHistory = true } = {}) {
+    setImmersiveMode(false);
+    state.view = "imports";
+    state.activeId = "";
+    state.activeArticle = null;
+    showMainView("importsView");
+    $("#studyActions").hidden = true;
+    $("#breadcrumbTitle").textContent = "导入管理";
+    document.title = "导入管理 · Margin";
+    if (updateHistory && window.location.hash !== "#/imports") {
+      history.pushState({}, "", "#/imports");
+    }
+    closeMobileSidebar();
+    renderImportManager();
+  };
+
   function sourceImportState() {
     return state.sourceImport;
   }
@@ -154,7 +257,34 @@
     }
   }
 
-  $("#openSourceImport")?.addEventListener("click", openSourceImportDialog);
+  $("#importJsonFromManager")?.addEventListener("click", () => $("#jsonFileInput").click());
+  $("#openBatchImportEntry")?.addEventListener("click", () => openBatchDialog());
+  $("#openSourceImportEntry")?.addEventListener("click", () => openSourceImportDialog());
+  $("#openImportJobs")?.addEventListener("click", () => openJobsDialog());
+  $("#refreshImportManager")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await pollJobs({ notify: false });
+      renderImportManager();
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("#importRecentList")?.addEventListener("click", (event) => {
+    const article = event.target.closest("[data-import-open-article]");
+    if (article) {
+      selectArticle(article.dataset.importOpenArticle);
+      return;
+    }
+    if (event.target.closest("[data-import-open-batch]")) {
+      openBatchDialog();
+      return;
+    }
+    if (event.target.closest("[data-import-open-jobs]")) {
+      openJobsDialog();
+    }
+  });
   $$("[data-import-kind]").forEach((button) => {
     button.addEventListener("click", () => {
       sourceImportState().kind = button.dataset.importKind;

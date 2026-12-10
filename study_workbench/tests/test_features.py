@@ -847,6 +847,11 @@ class NotebookTests(unittest.TestCase):
                 {
                     "term": "spell out",
                     "meaning": "详细说明",
+                    "writing_alt": {
+                        "expr": "set out in detail",
+                        "usage": "用于正式写作。",
+                        "example": "The report sets out the plan in detail.",
+                    },
                     "context": {"article_id": "a", "paragraph": 1},
                 }
             )
@@ -859,6 +864,7 @@ class NotebookTests(unittest.TestCase):
             )
             item = notebook.get_item("spell out")
             self.assertEqual(len(item["contexts"]), 2)
+            self.assertEqual(item["writing_alt"]["expr"], "set out in detail")
             notebook.review("spell out", 4)
             reviewed = notebook.get_item("spell out")
             self.assertEqual(reviewed["srs"]["interval_days"], 1)
@@ -879,6 +885,17 @@ class NotebookTests(unittest.TestCase):
             self.assertTrue(reviewed["mastered"])
             revoked = notebook.review_pattern(pattern["id"], 1)
             self.assertFalse(revoked["mastered"])
+
+    def test_pattern_mastery_toggle_does_not_increment_reviews(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            notebook = Notebook(Path(temporary))
+            pattern = notebook.add_pattern({"pattern": "Such is __X__ that __Y__"})
+            marked = notebook.add_pattern({"id": pattern["id"], "mastered": True})
+            self.assertTrue(marked["mastered"])
+            self.assertEqual(marked["reviews"], 0)
+            revoked = notebook.add_pattern({"id": pattern["id"], "mastered": False})
+            self.assertFalse(revoked["mastered"])
+            self.assertEqual(revoked["reviews"], 0)
 
 
 class DifficultyTests(unittest.TestCase):
