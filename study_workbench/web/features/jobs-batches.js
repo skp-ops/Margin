@@ -299,25 +299,21 @@
     const previous = state.jobStatuses;
     const jobs = Array.isArray(snapshot) ? snapshot : snapshot?.jobs;
     const nextJobs = Array.isArray(jobs) ? jobs : [];
-    const isExamJob = (job) => String(job.id || "").startsWith("exam-");
     const newlyCompleted = nextJobs.filter(
       (job) =>
         job.status === "completed" &&
-        !isExamJob(job) &&
         previous[job.id] !== "completed" &&
         !state.notifiedJobIds.includes(job.id)
     );
     const newlyFailed = nextJobs.filter(
       (job) =>
         job.status === "failed" &&
-        !isExamJob(job) &&
         previous[job.id] !== "failed" &&
         !state.notifiedJobIds.includes(job.id)
     );
     const newlyReview = nextJobs.filter(
       (job) =>
         job.status === "needs_review" &&
-        !isExamJob(job) &&
         previous[job.id] !== "needs_review" &&
         !state.notifiedJobIds.includes(job.id)
     );

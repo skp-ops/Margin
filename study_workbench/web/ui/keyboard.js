@@ -90,10 +90,6 @@ window.installKeyboardNavigation = function installKeyboardNavigation() {
     "[data-open-management-article]"
   );
   window.installRovingKeyboardNavigation(
-    $("#assessmentQuestionCard"),
-    ".assessment-option"
-  );
-  window.installRovingKeyboardNavigation(
     $("#notebookList"),
     "[data-notebook-toggle]"
   );

@@ -27,7 +27,7 @@
       if (!state.appConfig?.code_fingerprint) {
         showToast(
           "本地服务版本较旧",
-          "请重新运行“精读工作台.command start”，脚本会自动重启服务并加载新功能。",
+          "请重新运行“bash ./launch.sh restart”，脚本会自动重启服务并加载新功能。",
           "error",
           9000
         );

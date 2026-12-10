@@ -294,7 +294,7 @@
       return;
     }
     if (result.kind === "mistake") {
-      showAssessmentView();
+      showLearningView();
     } else if (result.kind === "vocabulary") {
       showNotebookView();
     } else if (result.kind === "pattern") {

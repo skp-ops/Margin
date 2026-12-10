@@ -1709,7 +1709,7 @@ def analyze_article(
 
 
 JUDGE_SYSTEM_PROMPT = r"""
-You are an experienced English assessment examiner grading one free-response
+You are an experienced English writing examiner grading one free-response
 answer from a Chinese learner of English. Grade strictly but fairly against
 the rubric of the question. Return exactly one raw JSON object with this
 shape:
@@ -1733,11 +1733,11 @@ def judge_free_answer(
     *,
     fallback_limit: int = 0,
 ) -> dict:
-    """Grade one open-ended assessment answer with a user-configured model.
+    """Grade one open-ended answer with a user-configured model.
 
     Returns ``{"score": float, "feedback": str, "correct": bool}``. Raises
     :class:`ModelError` when grading fails; callers treat a failure as "do not
-    count this question" without blocking the test.
+    score this answer" without blocking the practice.
     """
     chain = normalize_model_chain(
         api_config,

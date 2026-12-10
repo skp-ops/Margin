@@ -515,9 +515,7 @@ html[data-theme] :is(
   .vocabulary-tools select,
   .vocabulary-pagination,
   .vocabulary-pagination button,
-  .vocabulary-pagination .vocab-jump input,
-  .assessment-archive-toolbar input,
-  .assessment-archive-toolbar select
+  .vocabulary-pagination .vocab-jump input
 ) {
   background-color: var(--surface-solid);
   color: var(--ink);
@@ -530,9 +528,7 @@ html[data-theme] :is(
   .notebook-toolbar input,
   .notebook-toolbar select,
   .pattern-practice input[type="text"],
-  .pattern-practice input[type="search"],
-  .assessment-archive-toolbar input,
-  .assessment-archive-toolbar select
+  .pattern-practice input[type="search"]
 )::placeholder {
   color: var(--muted-light);
 }
@@ -622,11 +618,6 @@ html[data-theme] .job-badge {
   color: var(--on-action);
 }
 
-html[data-theme] .watch-note {
-  border-color: color-mix(in srgb, var(--gold) 36%, var(--line));
-  color: var(--gold);
-}
-
 html[data-theme] .management-rank {
   border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
   background: var(--accent-soft);
@@ -638,11 +629,6 @@ html[data-theme] .management-favorite.active {
   background: color-mix(in srgb, var(--gold-soft) 82%, var(--surface-solid));
   color: var(--gold);
   box-shadow: 0 7px 22px color-mix(in srgb, var(--gold) 18%, transparent);
-}
-
-html[data-theme] .assessment-archive-management {
-  border-color: color-mix(in srgb, var(--danger) 28%, var(--line));
-  background: color-mix(in srgb, var(--danger) 5%, var(--surface-solid));
 }
 
 html[data-theme] .tag.tier-writing_upgrade {

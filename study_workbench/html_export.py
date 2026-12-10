@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import threading
 import uuid
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -113,7 +114,11 @@ class DictionaryRegistry:
         source_hash = _sha256(path)
         if fmt == "sqlite":
             try:
-                with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5) as db:
+                # Close the handle explicitly: ``with connection`` only manages
+                # the transaction and would keep the dictionary file open.
+                with closing(
+                    sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+                ) as db:
                     table = db.execute(
                         "SELECT name FROM sqlite_master WHERE type='table' AND name='entries'"
                     ).fetchone()

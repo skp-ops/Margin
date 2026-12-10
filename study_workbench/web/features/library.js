@@ -583,10 +583,6 @@
           showLearningView({ updateHistory: false });
           return;
         }
-        if (window.location.hash === "#/assessment") {
-          showAssessmentView({ updateHistory: false });
-          return;
-        }
         if (window.location.hash === "#/notebook") {
           showNotebookView({ updateHistory: false });
           return;

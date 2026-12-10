@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import csv
-import io
 import json
-import time
 import urllib.parse
-from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
@@ -449,112 +445,9 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: Any) -> b
     return False
 
 
-def _get_assessment_and_rank(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
-    if path == "/api/assessment/profile":
+def _get_rank(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
+    if path == "/api/profile":
         handler._send_json(200, {"profile": ctx.PROFILE.view()})
-        return True
-    if path == "/api/assessment/next":
-        try:
-            handler._send_json(200, ctx.ASSESSMENT.next())
-        except ctx.AssessmentError as exc:
-            handler._send_error_json(exc.status, str(exc))
-        return True
-    if path == "/api/assessment/result":
-        handler._send_json(200, {"result": ctx.ASSESSMENT.result()})
-        return True
-    if path == "/api/assessment/bank":
-        handler._send_json(200, ctx.ASSESSMENT.bank_summary())
-        return True
-    if path in {"/api/assessment/archive", "/api/assessment/archive/export"}:
-        query_values = urllib.parse.parse_qs(parsed.query)
-        try:
-            limit = int((query_values.get("limit") or ["30"])[0])
-        except (TypeError, ValueError):
-            limit = 30
-        try:
-            offset = int((query_values.get("offset") or ["0"])[0])
-        except (TypeError, ValueError):
-            offset = 0
-        archive = ctx.ASSESSMENT.archive(
-            limit=100_000 if path.endswith("/export") else limit,
-            offset=0 if path.endswith("/export") else offset,
-            query=(query_values.get("q") or [""])[0],
-            question_type=(query_values.get("type") or [""])[0],
-            difficulty_min=(query_values.get("difficulty_min") or [None])[0],
-            difficulty_max=(query_values.get("difficulty_max") or [None])[0],
-        )
-        if path != "/api/assessment/archive/export":
-            handler._send_json(200, archive)
-            return True
-        export_format = str((query_values.get("format") or ["csv"])[0]).lower()
-        if export_format not in {"csv", "json"}:
-            raise ctx.LibraryError("导出格式必须是 csv 或 json。", 400)
-        if export_format == "json":
-            encoded = (
-                json.dumps(
-                    {
-                        "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                        "count": len(archive["items"]),
-                        "items": archive["items"],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
-                + "\n"
-            ).encode("utf-8")
-            content_type = "application/json; charset=utf-8"
-        else:
-            output = io.StringIO()
-            writer = csv.writer(output)
-            writer.writerow(
-                [
-                    "id", "题型", "难度", "区分度", "测试类型", "中文题干", "英文题干",
-                    "划线目标词", "选项", "正确答案", "解析", "最近答案",
-                    "最近是否答对", "最近作答时间", "归档时间",
-                ]
-            )
-            for row in archive["items"]:
-                question = row.get("question") or {}
-                last = row.get("last_result") or {}
-                option_values = question.get("options") if isinstance(question.get("options"), list) else []
-                options = "\n".join(
-                    f"{option.get('id')}. {option.get('text')}"
-                    for option in option_values
-                    if isinstance(option, dict)
-                )
-                writer.writerow(
-                    [
-                        question.get("id") or "",
-                        question.get("type") or "",
-                        question.get("difficulty") or "",
-                        question.get("discrimination") or "",
-                        row.get("session_kind") or "",
-                        question.get("prompt_cn") or "",
-                        question.get("prompt_en") or "",
-                        question.get("target") or "",
-                        options,
-                        question.get("answer") or "",
-                        question.get("explanation") or "",
-                        last.get("answer_given") if last else "",
-                        "是" if last.get("correct") else "否" if last else "",
-                        last.get("answered_at") if last else "",
-                        row.get("archived_at") or "",
-                    ]
-                )
-            encoded = ("\ufeff" + output.getvalue()).encode("utf-8")
-            content_type = "text/csv; charset=utf-8"
-        stamp = time.strftime("%Y-%m-%d", time.gmtime())
-        filename = f"assessment-question-archive-{stamp}.{export_format}"
-        handler._send_bytes(
-            HTTPStatus.OK,
-            encoded,
-            content_type=content_type,
-            cache_control="no-store",
-            extra_headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
-        return True
-    if path == "/api/assessment/mistakes":
-        handler._send_json(200, {"mistakes": ctx.ASSESSMENT.mistakes()})
         return True
     if path == "/api/rank/transitions":
         handler._send_json(200, {"transitions": ctx.PROFILE.view().get("transitions", [])})
@@ -754,7 +647,7 @@ def dispatch_get(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
         _get_system_and_jobs,
         _get_articles_and_library,
         _get_learning_and_stats,
-        _get_assessment_and_rank,
+        _get_rank,
         _get_search_and_export,
         _get_qa_and_annotations,
     ):
@@ -1143,125 +1036,7 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: Any) -> boo
     return False
 
 
-def _post_assessment_and_rank(handler: Any, path: str, body: dict, ctx: Any) -> bool:
-    if path == "/api/assessment/archive/delete":
-        question_ids = body.get("question_ids")
-        if not isinstance(question_ids, list) or not question_ids:
-            raise ctx.LibraryError("缺少要删除的题目 ID。", 400)
-        ctx.DATA_SAFETY.create_snapshot(label="pre-assessment-delete", include_articles=False)
-        try:
-            result = ctx.ASSESSMENT.delete_questions(question_ids)
-        except ctx.AssessmentError as exc:
-            handler._send_error_json(exc.status, str(exc))
-            return True
-        handler._send_json(200, {"result": result})
-        return True
-    if path == "/api/assessment/archive/clear":
-        ctx.DATA_SAFETY.create_snapshot(label="pre-assessment-clear", include_articles=False)
-        handler._send_json(200, {"result": ctx.ASSESSMENT.clear_archive()})
-        return True
-    if path == "/api/assessment/start":
-        kind = str(body.get("kind") or "standard")
-        if kind not in ctx.TEST_LENGTHS:
-            raise ctx.LibraryError("测试类型无效，可选 quick/standard/deep/article。", 400)
-        question_source = str(body.get("question_source") or "auto")
-        if question_source not in {"auto", "local", "model"}:
-            raise ctx.LibraryError("题目来源无效，可选 auto/local/model。", 400)
-        exam_article = None
-        if kind == "article":
-            article_id = str(body.get("article_id") or "")
-            library, _ = ctx._get_library()
-            data, entry = library.read(article_id)
-            canonical_id = str(entry.get("id") or article_id)
-            exam_article = {
-                "article_id": canonical_id,
-                "article_title": entry.get("title") or "",
-                "questions": ctx._article_exam_questions(data, canonical_id, entry.get("title") or ""),
-            }
-            if len(exam_article["questions"]) < 6:
-                raise ctx.LibraryError("这篇文章可用于考试的选择/填空练习少于 6 道，无法开始文章挑战。", 409)
-        models = None
-        if kind != "article":
-            models = body.get("models") or body.get("api")
-            if question_source == "model" and not models:
-                raise ctx.LibraryError("模型扩展模式需要配置模型；可改用本地题库继续。", 400)
-        include_ai = bool(body.get("include_ai"))
-        try:
-            max_generation_calls = int(body.get("max_generation_calls") or 18)
-        except (TypeError, ValueError):
-            raise ctx.LibraryError("本场最大调用次数必须是整数。", 400)
-        if not 1 <= max_generation_calls <= 64:
-            raise ctx.LibraryError("本场最大调用次数必须在 1 到 64 之间。", 400)
-        profile = ctx.PROFILE.view()
-        session = ctx.ASSESSMENT.start(
-            kind,
-            include_ai=include_ai,
-            exam_article=exam_article,
-            models=models,
-            question_source=question_source,
-            max_generation_calls=max_generation_calls,
-            allow_generation_repair=body.get("allow_generation_repair", True) is not False,
-            initial_theta=float(profile.get("theta") or 0.0),
-            initial_uncertainty=float(profile.get("uncertainty") or 1.0),
-        )
-        ctx._track_exam_job(session, kind)
-        handler._send_json(201, session)
-        return True
-    if path == "/api/assessment/answer":
-        ai_chain = body.get("models") or body.get("api")
-        session = ctx.ASSESSMENT.answer(body.get("answer"), ai_chain=ai_chain)
-        if session.get("status") == "finished":
-            result = ctx.ASSESSMENT.result()
-            session["rank_update"] = ctx._apply_exam_result(result)
-            session["profile"] = ctx.PROFILE.view()
-        handler._send_json(200, session)
-        return True
-    if path == "/api/assessment/next":
-        models = body.get("models") or body.get("api")
-        if models:
-            ctx.ASSESSMENT.set_exam_chain(models)
-        handler._send_json(200, ctx.ASSESSMENT.next())
-        return True
-    if path == "/api/assessment/abandon":
-        handler._send_json(200, ctx.ASSESSMENT.abandon())
-        return True
-    if path == "/api/assessment/finish":
-        result = ctx.ASSESSMENT.result()
-        rank_result = ctx._apply_exam_result(result)
-        handler._send_json(200, {"result": result, "rank_update": rank_result, "profile": ctx.PROFILE.view()})
-        return True
-    if path == "/api/rank/check":
-        kind = str(body.get("kind") or "standard")
-        if kind not in ctx.TEST_LENGTHS:
-            raise ctx.LibraryError("考试类型无效。", 400)
-        exam_article = None
-        if kind == "article":
-            article_id = str(body.get("article_id") or "")
-            library, _ = ctx._get_library()
-            data, entry = library.read(article_id)
-            canonical_id = str(entry.get("id") or article_id)
-            exam_article = {
-                "article_id": canonical_id,
-                "article_title": entry.get("title") or "",
-                "questions": ctx._article_exam_questions(data, canonical_id, entry.get("title") or ""),
-            }
-        models = None
-        if kind != "article":
-            models = body.get("models") or body.get("api")
-            if not models:
-                raise ctx.LibraryError("实时出题需要模型配置。请先在设置中配置模型。", 400)
-        profile = ctx.PROFILE.view()
-        session = ctx.ASSESSMENT.start(
-            kind,
-            include_ai=bool(body.get("include_ai")),
-            exam_article=exam_article,
-            models=models,
-            initial_theta=float(profile.get("theta") or 0.0),
-            initial_uncertainty=float(profile.get("uncertainty") or 1.0),
-        )
-        ctx._track_exam_job(session, kind)
-        handler._send_json(201, session)
-        return True
+def _post_rank(handler: Any, path: str, body: dict, ctx: Any) -> bool:
     if path == "/api/rank/evidence":
         updated = ctx.PROFILE.record_evidence(body)
         daily = ctx.PROFILE.maybe_apply_daily()
@@ -1560,7 +1335,7 @@ def dispatch_post(handler: Any, path: str, body: dict, ctx: Any) -> bool:
         _post_system_and_data,
         _post_articles_and_imports,
         _post_jobs_and_analyze,
-        _post_assessment_and_rank,
+        _post_rank,
         _post_learning_and_notebook,
         _post_qa_and_annotations,
     ):

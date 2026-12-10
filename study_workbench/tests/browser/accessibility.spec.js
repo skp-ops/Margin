@@ -43,12 +43,8 @@ test("all four reading themes pass WCAG A/AA automated checks", async ({ page })
   }
 });
 
-test("assessment and settings dialog pass WCAG A/AA automated checks", async ({ page }) => {
+test("settings dialog passes WCAG A/AA automated checks", async ({ page }) => {
   await openWorkbench(page);
-  await page.evaluate(() => window.showAssessmentView());
-  await expect(page.getByRole("heading", { name: "英语能力测试" })).toBeFocused();
-  await page.waitForTimeout(400);
-  expect(await runAxe(page), "assessment").toEqual([]);
   await page.click("#openSettings");
   await expect(page.locator("#settingsDialog")).toBeVisible();
   await page.waitForTimeout(260);

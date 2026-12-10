@@ -92,51 +92,6 @@
     $("#apiChip").addEventListener("click", () => openSettings());
     $("#openSettings").addEventListener("click", () => openSettings());
     $("#jobCenterButton").addEventListener("click", openJobsDialog);
-    $$("[data-open-assessment-archive]").forEach((button) => {
-      button.addEventListener("click", openAssessmentArchive);
-    });
-    $("#assessmentArchiveApply").addEventListener("click", () => {
-      void loadAssessmentArchive({ offset: 0 });
-    });
-    for (const filterId of [
-      "#assessmentArchiveType",
-      "#assessmentArchiveDifficultyMin",
-      "#assessmentArchiveDifficultyMax",
-    ]) {
-      $(filterId).addEventListener("change", () => {
-        void loadAssessmentArchive({ offset: 0 });
-      });
-    }
-    $("#assessmentArchiveSearch").addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        void loadAssessmentArchive({ offset: 0 });
-      }
-    });
-    $("#assessmentArchivePrevious").addEventListener("click", () => {
-      void loadAssessmentArchive({
-        offset: Math.max(0, state.assessment.archive.offset - state.assessment.archive.limit),
-      });
-    });
-    $("#assessmentArchiveNext").addEventListener("click", () => {
-      void loadAssessmentArchive({
-        offset: state.assessment.archive.offset + state.assessment.archive.limit,
-      });
-    });
-    $("#assessmentArchiveExportCsv").addEventListener("click", () => {
-      exportAssessmentArchive("csv");
-    });
-    $("#assessmentArchiveExportJson").addEventListener("click", () => {
-      exportAssessmentArchive("json");
-    });
-    $("#assessmentArchiveClear").addEventListener("click", () => {
-      void clearAssessmentArchive();
-    });
-    $("#assessmentArchiveList").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-delete-archive-question]");
-      if (!button) return;
-      void deleteAssessmentArchiveQuestion(button.dataset.deleteArchiveQuestion);
-    });
     $("#toggleImmersiveMode").addEventListener("click", () => setImmersiveMode(true));
     $("#exitImmersiveMode").addEventListener("click", () => setImmersiveMode(false));
     $("#jobsOpenBatchImport").addEventListener("click", () => {
@@ -725,95 +680,6 @@
       button.addEventListener("click", () => selectAnalysisDepth(button.dataset.depth));
     }
 
-    $("#examTypeGrid").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-exam-kind]");
-      if (button && !button.disabled) void startAssessment(button.dataset.examKind);
-    });
-    $("#articleChallengeButton").addEventListener("click", openArticleChallengeDialog);
-    $("#assessmentQuestionCard").addEventListener("click", (event) => {
-      const option = event.target.closest("[data-option-id]");
-      if (option && !state.assessment.busy) void answerAssessment(option.dataset.optionId);
-      if (event.target.closest("#submitFreeAnswer")) {
-        const value = $("#assessmentFreeAnswer")?.value?.trim();
-        if (value) void answerAssessment({ text: value });
-      }
-      if (event.target.closest("#retryAssessmentQuestion")) {
-        const button = $("#retryAssessmentQuestion");
-        if (button) {
-          button.disabled = true;
-          button.textContent = "正在重新出题…";
-        }
-        requestJSON("/api/assessment/next", {
-          method: "POST",
-          body: JSON.stringify({ models: modelChainForTask() }),
-        })
-          .then((payload) => {
-            state.assessment.session = payload;
-            state.assessment.question = payload.current || null;
-            renderAssessmentRun();
-          })
-          .catch((error) => {
-            showToast("重新出题失败", error.message, "error");
-            if (button) {
-              button.disabled = false;
-              button.textContent = "重新出题";
-            }
-          });
-      }
-    });
-    $("#assessmentRunPanel").addEventListener("click", (event) => {
-      if (event.target.closest("#showAssessmentResult")) void finishAssessment();
-      if (event.target.closest("#cancelGeneration")) {
-        window.clearTimeout(state.assessment.generationTimer);
-        void requestJSON("/api/assessment/abandon", {
-          method: "POST",
-          body: JSON.stringify({}),
-        })
-          .then(() => {
-            state.assessment.session = null;
-            state.assessment.question = null;
-            state.assessment.result = null;
-            state.assessment.rankUpdate = null;
-            renderAssessmentStart();
-          })
-          .catch((error) => showToast("取消失败", error.message, "error"));
-      }
-      if (event.target.closest("#restartGenerationExam")) {
-        const card = event.target.closest("#assessmentQuestionCard");
-        const kind = card?.dataset.examKind || state.assessment.session?.kind || "standard";
-        state.assessment.session = null;
-        state.assessment.question = null;
-        state.assessment.result = null;
-        state.assessment.rankUpdate = null;
-        void startAssessment(kind);
-      }
-      if (event.target.closest("#startLocalFallback")) {
-        const card = event.target.closest("#assessmentQuestionCard");
-        const kind = card?.dataset.examKind || state.assessment.session?.kind || "standard";
-        state.assessment.session = null;
-        state.assessment.question = null;
-        state.assessment.result = null;
-        state.assessment.rankUpdate = null;
-        void startAssessment(kind, "", "local");
-      }
-    });
-    $("#abandonAssessment").addEventListener("click", () => {
-      window.clearTimeout(state.assessment.generationTimer);
-      void requestJSON("/api/assessment/abandon", {
-        method: "POST",
-        body: JSON.stringify({}),
-      })
-        .then(() => {
-          state.assessment.session = null;
-          state.assessment.question = null;
-          state.assessment.result = null;
-          state.assessment.rankUpdate = null;
-          renderAssessmentStart();
-          showToast("已暂停", "出题进度已取消，可以随时重新开始。", "info");
-        })
-        .catch((error) => showToast("暂停失败", error.message, "error"));
-    });
-
     $("#notebookList").addEventListener("click", (event) => {
       const expression = event.target.closest("[data-vocab-expression]");
       if (expression) {
@@ -976,13 +842,6 @@
       }
     });
 
-    $("#challengeList").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-challenge-id]");
-      if (!button) return;
-      closeDialog($("#articleChallengeDialog"));
-      void startAssessment("article", button.dataset.challengeId);
-    });
-
     $("#todayPlanPanel").addEventListener("click", (event) => {
       if (event.target.closest("[data-plan-start]")) {
         void startTodayPlan();
@@ -1007,11 +866,6 @@
       $("#planPromptError").hidden = true;
     });
     $("#dashboardCards").addEventListener("click", (event) => {
-      const assessment = event.target.closest("[data-start-assessment]");
-      if (assessment) {
-        showAssessmentView();
-        return;
-      }
       const notebook = event.target.closest("[data-go-notebook]");
       if (notebook) {
         showNotebookView();
@@ -1057,14 +911,6 @@
       card.style.removeProperty("--pointer-x");
       card.style.removeProperty("--pointer-y");
     });
-    $("#learningView").addEventListener("click", (event) => {
-      if (event.target.closest("[data-start-assessment]")) {
-        showAssessmentView();
-        return;
-      }
-      if (event.target.closest("[data-go-assessment]")) showAssessmentView();
-    });
-
     document.addEventListener("keydown", (event) => {
       const modifier = event.metaKey || event.ctrlKey;
       if (modifier && (event.key === "\\" || event.code === "Backslash")) {

@@ -14,7 +14,6 @@ import "./ui/toast.js";
 import "./features/settings.js";
 import "./features/jobs-batches.js";
 import "./features/stats-plan-dashboard.js";
-import "./features/assessment.js";
 import "./features/notebook-patterns.js";
 import "./features/search.js";
 import "./features/qa.js";

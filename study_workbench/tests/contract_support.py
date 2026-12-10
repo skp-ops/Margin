@@ -8,6 +8,7 @@ the user's real articles or learning state.
 
 from __future__ import annotations
 
+import gc
 import json
 import gzip
 import sys
@@ -24,7 +25,6 @@ from typing import Any
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-import assessment  # noqa: E402
 import annotations  # noqa: E402
 import article_index  # noqa: E402
 import batches  # noqa: E402
@@ -152,7 +152,6 @@ class IsolatedWorkbench:
             "USAGE_LEDGER",
             "JOBS",
             "BATCHES",
-            "ASSESSMENT",
             "PROFILE",
             "DIFFICULTY",
             "ARTICLE_INDEX",
@@ -193,11 +192,6 @@ class IsolatedWorkbench:
         workbench_server.BATCHES = batches.BatchManager(
             job_manager,
             self.root / "batches",
-        )
-        workbench_server.ASSESSMENT = assessment.AssessmentManager(
-            self.root,
-            usage_ledger=usage,
-            on_generation_update=workbench_server._exam_generation_update,
         )
         workbench_server.PROFILE = rank.LearnerProfile(self.root)
         workbench_server.DIFFICULTY = difficulty.DifficultyIndex(self.root)
@@ -299,6 +293,10 @@ class IsolatedWorkbench:
             self.thread.join(timeout=5)
         for name, value in self._originals.items():
             setattr(workbench_server, name, value)
+        # SQLite connections are closed by CPython's cycle collector, which
+        # may not have run by the time TemporaryDirectory tries to delete the
+        # WAL sidecars on Windows.
+        gc.collect()
         self.temporary.cleanup()
 
     def request(

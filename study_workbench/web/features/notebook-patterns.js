@@ -997,27 +997,6 @@
     scheduleEstimate();
   }
 
-  window.openArticleChallengeDialog = function openArticleChallengeDialog() {
-    const list = $("#challengeList");
-    const candidates = state.articles.filter((article) => (article.exercise_count || 0) >= 6);
-    list.innerHTML = candidates.length
-      ? candidates
-          .slice(0, 30)
-          .map(
-            (article) => `
-            <button type="button" class="challenge-row" data-challenge-id="${escapeHTML(article.id)}">
-              <span>
-                <strong>${escapeHTML(articleTitle(article))}</strong>
-                <small>${escapeHTML(article.source || "")} · 练习 ${article.exercise_count || 0} 道</small>
-              </span>
-              <svg><use href="#i-arrow"/></svg>
-            </button>`
-          )
-          .join("")
-      : '<p class="jobs-empty">还没有包含至少 6 道选择/填空练习的文章。</p>';
-    openDialog($("#articleChallengeDialog"));
-  }
-
   window.openNotebookReview = async function openNotebookReview() {
     try {
       const payload = await requestJSON("/api/notebook/review?limit=60");

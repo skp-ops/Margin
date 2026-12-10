@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -364,7 +365,10 @@ class TodayPlanManager:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with sqlite3.connect(self.path, timeout=15) as db:
+            # ``with sqlite3.connect(...)`` only manages the transaction, so the
+            # handle must be closed explicitly before the file can be renamed
+            # or deleted on Windows.
+            with closing(sqlite3.connect(self.path, timeout=15)) as db:
                 db.execute("PRAGMA busy_timeout = 15000")
                 db.execute("PRAGMA journal_mode = WAL")
                 db.executescript(
@@ -416,10 +420,20 @@ class TodayPlanManager:
         db.execute("PRAGMA foreign_keys = ON")
         return db
 
+    @contextmanager
+    def _database(self):
+        """Yield a connection that commits on success and is always closed."""
+        db = self._connection()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
     def preferences(self) -> dict:
         with self._lock:
             self._ensure()
-            with self._connection() as db:
+            with self._database() as db:
                 row = db.execute(
                     "SELECT * FROM plan_preferences WHERE id = 1"
                 ).fetchone()
@@ -458,7 +472,7 @@ class TodayPlanManager:
         now = _now()
         with self._lock:
             self._ensure()
-            with self._connection() as db:
+            with self._database() as db:
                 db.execute(
                     """
                     INSERT INTO plan_preferences(id, daily_minutes, goal, updated_at)
@@ -544,7 +558,7 @@ class TodayPlanManager:
         day = _safe_date(local_date)
         with self._lock:
             self._ensure()
-            with self._connection() as db:
+            with self._database() as db:
                 return self._load_view(db, self.session_id(day))
 
     def ensure_day(
@@ -563,7 +577,7 @@ class TodayPlanManager:
         now = _now()
         with self._lock:
             self._ensure()
-            with self._connection() as db:
+            with self._database() as db:
                 if replace:
                     db.execute("DELETE FROM plan_sessions WHERE session_id = ?", (session_id,))
                 existing = db.execute(
@@ -626,7 +640,7 @@ class TodayPlanManager:
         now = _now()
         with self._lock:
             self._ensure()
-            with self._connection() as db:
+            with self._database() as db:
                 session = db.execute(
                     "SELECT status, started_at FROM plan_sessions WHERE session_id = ?",
                     (sid,),
@@ -659,7 +673,7 @@ class TodayPlanManager:
         now = _now()
         with self._lock:
             self._ensure()
-            with self._connection() as db:
+            with self._database() as db:
                 session = db.execute(
                     "SELECT status FROM plan_sessions WHERE session_id = ?",
                     (sid,),
@@ -733,7 +747,7 @@ class TodayPlanManager:
         now = _now()
         with self._lock:
             self._ensure()
-            with self._connection() as db:
+            with self._database() as db:
                 session = db.execute(
                     "SELECT status FROM plan_sessions WHERE session_id = ?",
                     (sid,),

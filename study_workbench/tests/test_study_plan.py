@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import sys
 import tempfile
 import time
@@ -185,6 +186,7 @@ class TodayPlanManagerTests(unittest.TestCase):
             )
             self.assertTrue(duplicate)
             self.assertEqual(repeated["actual_minutes"], 25)
+            gc.collect()
 
     def test_preferences_are_persisted_and_validated(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -194,6 +196,7 @@ class TodayPlanManagerTests(unittest.TestCase):
             )
             self.assertEqual(updated["daily_minutes"], 35)
             self.assertEqual(manager.preferences()["goal"], "output")
+            gc.collect()
 
 
 if __name__ == "__main__":

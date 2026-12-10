@@ -70,6 +70,7 @@ class LocalRequestGuardTests(unittest.TestCase):
 
 
 class KeychainSecretStoreTests(unittest.TestCase):
+    @patch.object(KeychainSecretStore, "available", True)
     def test_keychain_round_trip_and_hydration_without_filesystem_secret(self):
         values = {}
 

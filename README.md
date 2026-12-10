@@ -9,7 +9,7 @@ The project is designed to run only on the user's machine. Model credentials are
 Requirements:
 
 - Python 3.11 or newer
-- macOS for the provided `.command` launchers
+- macOS, or Windows with Git Bash / MSYS2 / Cygwin
 - Node.js 18 or newer only when running browser tests
 
 The study renderer and offline Collins browser indexes are bundled in the
@@ -19,7 +19,7 @@ needs to be installed.
 Start the local workstation:
 
 ```bash
-./精读工作台.command start
+bash ./launch.sh start
 ```
 
 Open `http://127.0.0.1:8765`.
@@ -27,12 +27,16 @@ Open `http://127.0.0.1:8765`.
 Other launcher commands:
 
 ```bash
-./精读工作台.command status
-./精读工作台.command restart
-./精读工作台.command stop
+bash ./launch.sh status
+bash ./launch.sh restart
+bash ./launch.sh stop
 ```
 
-On non-macOS systems, start the server directly:
+Running `bash ./launch.sh` without an action opens the interactive menu.
+On Windows, run the commands from Git Bash. The launcher detects Windows
+processes and uses the built-in Windows networking tools automatically.
+
+The server can still be started directly for diagnostics:
 
 ```bash
 python3 study_workbench/server.py --host 127.0.0.1 --port 8765
@@ -59,7 +63,6 @@ search the user's home directory or Codex installation.
 ## Data and Privacy
 
 - Runtime articles, learning records, backups, jobs, and credentials are excluded from Git.
-- The small dictionary seed at `data/questions/dictionary.json` is included so local assessment features have a starting bank.
 - API keys can be kept in session storage, macOS Keychain, or memory only.
 - The server binds to `127.0.0.1` by default and rejects non-local hosts and origins.
 
@@ -73,4 +76,4 @@ npm ci
 npm test
 ```
 
-The suite covers Python services, browser interactions, accessibility, API contracts, data safety, assessment, search, annotations, and question-answering behavior.
+The suite covers Python services, browser interactions, accessibility, API contracts, data safety, search, annotations, and question-answering behavior.

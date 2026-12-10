@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote as url_quote
@@ -102,40 +103,37 @@ class SearchIndex:
     def __init__(self, data_root: Path):
         self.data_root = Path(data_root)
         self.path = self.data_root / "index" / "search.db"
-        self.dictionary_path = self.data_root / "questions" / "dictionary.json"
-        self._dictionary_cache_signature = ""
-        self._dictionary_cache: list[dict] = []
         self._lock = threading.RLock()
         self._ensure_database()
 
-    def _dictionary_questions(self) -> list[dict]:
-        try:
-            stat = self.dictionary_path.stat()
-        except OSError:
-            self._dictionary_cache_signature = ""
-            self._dictionary_cache = []
-            return []
-        signature = f"{stat.st_mtime_ns}:{stat.st_size}"
-        if signature == self._dictionary_cache_signature:
-            return self._dictionary_cache
-        try:
-            stored = json.loads(self.dictionary_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            return []
-        rows = stored.get("questions") if isinstance(stored, dict) else []
-        self._dictionary_cache = [
-            row for row in rows if isinstance(row, dict)
-        ] if isinstance(rows, list) else []
-        self._dictionary_cache_signature = signature
-        return self._dictionary_cache
-
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=15)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
-        connection.execute("PRAGMA synchronous=NORMAL")
-        connection.execute("PRAGMA foreign_keys=ON")
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA synchronous=NORMAL")
+            connection.execute("PRAGMA foreign_keys=ON")
+        except Exception:
+            # A failed pragma must not leave an open handle behind: Windows
+            # then refuses to rename the corrupt database during a rebuild.
+            connection.close()
+            raise
         return connection
+
+    @contextmanager
+    def _database(self):
+        """Yield a connection that commits on success and is always closed.
+
+        ``with connection`` only manages the transaction; without an explicit
+        close the handle stays open until garbage collection, which blocks
+        renames and deletes of the database file on Windows.
+        """
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     @staticmethod
     def _create_schema(connection: sqlite3.Connection) -> None:
@@ -202,7 +200,9 @@ class SearchIndex:
     def _ensure_database(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with self._connect() as connection:
+            # Close the probe connection before any rename: an open SQLite
+            # handle makes ``os.replace`` fail with WinError 32 on Windows.
+            with self._database() as connection:
                 self._create_schema(connection)
             return
         except sqlite3.DatabaseError:
@@ -223,7 +223,7 @@ class SearchIndex:
             if sidecar.exists():
                 sidecar.unlink()
         try:
-            with self._connect() as connection:
+            with self._database() as connection:
                 self._create_schema(connection)
         except sqlite3.DatabaseError as exc:
             raise SearchIndexError("无法初始化全文检索索引。") from exc
@@ -621,8 +621,6 @@ class SearchIndex:
         notebook_items: list[dict],
         patterns: list[dict],
         annotations: list[dict],
-        dictionary_questions: list[dict],
-        assessment_mistakes: list[dict],
         wrong_attempts: list[dict],
     ) -> list[dict]:
         articles_by_uid = {
@@ -772,83 +770,6 @@ class SearchIndex:
                     source_hash=_digest(item),
                 )
             )
-        for item in dictionary_questions:
-            term = _text(item.get("prompt_en"))
-            if not term:
-                continue
-            options = _as_list(item.get("options"))
-            correct = next(
-                (
-                    option
-                    for option in options
-                    if isinstance(option, dict) and option.get("correct") is True
-                ),
-                {},
-            )
-            meaning = _text(correct.get("text") if isinstance(correct, dict) else "")
-            documents.append(
-                self._row(
-                    doc_id=f"vocabulary:dictionary:{_text(item.get('id')) or term.casefold()}",
-                    origin=STATE_ORIGIN,
-                    article_uid="",
-                    kind="vocabulary",
-                    title=term,
-                    target=term,
-                    body=" ".join(
-                        value
-                        for value in (
-                            meaning,
-                            _text(item.get("explanation")),
-                        )
-                        if value
-                    ),
-                    target_id=term,
-                    source="本地词典",
-                    reading_status="all",
-                    route="#/notebook",
-                    source_hash=_digest(item),
-                )
-            )
-        for item in assessment_mistakes:
-            if not isinstance(item, dict):
-                continue
-            question = item.get("question") if isinstance(item.get("question"), dict) else {}
-            question_id = _text(question.get("id"))
-            uid, _entry, status, article_title, source, year = article_context(
-                question.get("source_article_id")
-            )
-            prompt = _text(question.get("prompt_en") or question.get("prompt_cn"))
-            if not prompt:
-                continue
-            documents.append(
-                self._row(
-                    doc_id=f"mistake:assessment:{question_id}",
-                    origin=STATE_ORIGIN,
-                    article_uid=uid,
-                    kind="mistake",
-                    title=prompt,
-                    target=_text(question.get("target")) or prompt,
-                    body=_compact(
-                        " ".join(
-                            [_text(question.get("explanation"))]
-                            + [
-                                _text(option.get("text") if isinstance(option, dict) else option)
-                                for option in _as_list(question.get("options"))
-                            ]
-                        )
-                    ),
-                    target_id=question_id,
-                    source=source,
-                    year=year,
-                    reading_status=status,
-                    article_title=article_title,
-                    article_source=source,
-                    route="#/study/" + url_quote(_text(_entry.get("id") or uid), safe="")
-                    if uid
-                    else "#/assessment",
-                    source_hash=_digest(item),
-                )
-            )
         for item in wrong_attempts:
             if not isinstance(item, dict):
                 continue
@@ -876,7 +797,7 @@ class SearchIndex:
                     article_source=source,
                     route=f"#/study/{url_quote(_text(_entry.get('id') or uid), safe='')}"
                     if uid
-                    else "#/assessment",
+                    else "#/stats",
                     source_hash=_digest(item),
                 )
             )
@@ -891,7 +812,6 @@ class SearchIndex:
         notebook_items: list[dict] | None = None,
         patterns: list[dict] | None = None,
         annotations: list[dict] | None = None,
-        assessment_mistakes: list[dict] | None = None,
         wrong_attempts: list[dict] | None = None,
         force: bool = False,
     ) -> dict:
@@ -899,7 +819,6 @@ class SearchIndex:
         notebook_items = _as_list(notebook_items)
         patterns = _as_list(patterns)
         annotations = _as_list(annotations)
-        assessment_mistakes = _as_list(assessment_mistakes)
         wrong_attempts = _as_list(wrong_attempts)
         article_rows = {
             _text(item.get("article_uid") or item.get("id")): item
@@ -926,7 +845,7 @@ class SearchIndex:
 
         with self._lock:
             try:
-                with self._connect() as connection:
+                with self._database() as connection:
                     indexed_articles = {
                         row["article_uid"]: dict(row)
                         for row in connection.execute("SELECT * FROM search_articles")
@@ -1039,8 +958,6 @@ class SearchIndex:
                         notebook_items=notebook_items,
                         patterns=patterns,
                         annotations=annotations,
-                        dictionary_questions=self._dictionary_questions(),
-                        assessment_mistakes=assessment_mistakes,
                         wrong_attempts=wrong_attempts,
                     )
                     state_ids = {document["doc_id"] for document in state_documents}
@@ -1147,7 +1064,7 @@ class SearchIndex:
         rows: list[dict] = []
         with self._lock:
             try:
-                with self._connect() as connection:
+                with self._database() as connection:
                     if fts:
                         rows = [
                             dict(row)
@@ -1318,7 +1235,7 @@ class SearchIndex:
     def facets(self) -> dict:
         with self._lock:
             try:
-                with self._connect() as connection:
+                with self._database() as connection:
                     return self._facets_conn(connection)
             except sqlite3.DatabaseError as exc:
                 raise SearchIndexError("无法读取搜索筛选项。") from exc
@@ -1329,7 +1246,7 @@ class SearchIndex:
         if prefix:
             with self._lock:
                 try:
-                    with self._connect() as connection:
+                    with self._database() as connection:
                         rows = connection.execute(
                             """
                             SELECT
@@ -1379,7 +1296,7 @@ class SearchIndex:
     def clear(self) -> dict:
         with self._lock:
             try:
-                with self._connect() as connection:
+                with self._database() as connection:
                     connection.execute("DELETE FROM search_fts")
                     connection.execute("DELETE FROM search_documents")
                     connection.execute("DELETE FROM search_articles")
@@ -1391,7 +1308,7 @@ class SearchIndex:
     def health(self) -> dict:
         with self._lock:
             try:
-                with self._connect() as connection:
+                with self._database() as connection:
                     count = int(
                         connection.execute(
                             "SELECT COUNT(*) FROM search_documents"

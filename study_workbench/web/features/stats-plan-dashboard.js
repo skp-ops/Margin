@@ -703,7 +703,6 @@
       "importsView",
       "studyView",
       "learningView",
-      "assessmentView",
       "notebookView",
       "patternsView",
       "insightsView",
@@ -800,7 +799,7 @@
 
   window.loadProfile = async function loadProfile({ silent = false } = {}) {
     try {
-      const payload = await requestJSON("/api/assessment/profile");
+      const payload = await requestJSON("/api/profile");
       state.profile = payload.profile || null;
     } catch (error) {
       if (!silent) showToast("无法读取学习档案", error.message, "error");
@@ -1095,7 +1094,7 @@
 
   window.rankShowcaseMarkup = function rankShowcaseMarkup(
     rank = {},
-    { extraClass = "", showAction = true } = {}
+    { extraClass = "" } = {}
   ) {
     const rankKey = rankKeyFor(rank);
     const rankProgress = Math.round(
@@ -1110,9 +1109,6 @@
         </span>
         <div class="rank-card-topline">
           <span class="section-kicker">CURRENT RANK</span>
-          <span class="rank-freshness-pill ${rank.needs_recheck ? "stale" : ""}">
-            ${escapeHTML(rank.freshness || "从未检测")}
-          </span>
         </div>
         <div class="rank-hero">
           <span class="rank-emblem rank-emblem-large">${rankIconMarkup(rank)}</span>
@@ -1133,13 +1129,7 @@
           <i><b style="width:${rankProgress}%"></b></i>
         </div>
         <div class="rank-card-footer">
-          <span>${rank.next_rank ? `还差 ${rank.points_to_next || 0} 分` : "保持当前表现"}${rank.needs_recheck ? " · 建议重新检测" : ""}</span>
-          ${showAction
-            ? `<button class="rank-start-button" type="button" data-start-assessment>
-                 <svg aria-hidden="true"><use href="#i-spark"/></svg>
-                 开始能力检测
-               </button>`
-            : ""}
+          <span>${rank.next_rank ? `还差 ${rank.points_to_next || 0} 分` : "保持当前表现"}</span>
         </div>
       </article>`;
   }
@@ -1170,9 +1160,6 @@
           <div><strong>${learning.saved_vocab || 0}</strong><span>收藏词汇</span></div>
           <div><strong>${learning.saved_patterns || 0}</strong><span>收藏句型</span></div>
         </div>
-        ${(actions.promotion_watch && actions.promotion_watch.target)
-          ? `<p class="watch-note">晋级观察中：目标 ${escapeHTML(actions.promotion_watch.target)}，保持表现并完成一次检测即可确认。</p>`
-          : ""}
       </article>
       <article class="dashboard-card actions-card">
         <span class="section-kicker">TODAY'S ACTIONS</span>
@@ -1188,7 +1175,6 @@
             ? articles.map((article) => `<button type="button" class="action-chip" data-open-article="${escapeHTML(article.id)}">${escapeHTML(article.title)} <small>难度 ${Math.round(article.difficulty_score || 0)} · ${escapeHTML(article.recommended_rank || "")}</small></button>`).join("")
             : '<p class="action-empty">暂无匹配段位的推荐。</p>'}
         </div>
-        ${actions.needs_recheck ? '<button type="button" class="primary-button small-primary" data-start-assessment>段位待复核，重新检测</button>' : ""}
       </article>`;
   }
 

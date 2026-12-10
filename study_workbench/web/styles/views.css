@@ -431,15 +431,6 @@
 }
 .rank-card-topline,
 .rank-card-footer { justify-content: space-between; gap: 12px; }
-.rank-freshness-pill {
-  padding: 4px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.055);
-  color: #b9c3d5;
-  font-size: 11px;
-}
-.rank-freshness-pill.stale { color: #f1b7a6; border-color: rgba(241, 183, 166, 0.22); }
 .rank-hero { gap: 16px; padding: 5px 0 2px; }
 .rank-emblem {
   display: grid;
@@ -500,49 +491,6 @@
   box-shadow: 0 0 14px var(--rank-glow);
 }
 .rank-card-footer { color: #9eabc1; font-size: 11px; }
-.rank-start-button {
-  display: inline-flex;
-  min-height: 44px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 17px;
-  border: 1px solid #fff0b4;
-  border-radius: 999px;
-  background: #f8d66f;
-  color: #111827;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-  box-shadow:
-    0 8px 20px rgba(248, 214, 111, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  transition:
-    transform 160ms ease,
-    background 160ms ease,
-    box-shadow 160ms ease;
-}
-.rank-start-button svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-}
-.rank-start-button:hover {
-  transform: translateY(-1px);
-  background: #ffe38a;
-  box-shadow:
-    0 12px 26px rgba(248, 214, 111, 0.34),
-    0 0 0 3px rgba(255, 231, 151, 0.12);
-}
-.rank-start-button:active { transform: scale(0.97); }
-.rank-start-button:focus-visible {
-  outline: 3px solid #fff6d0;
-  outline-offset: 3px;
-}
 @keyframes rank-particle-float {
   0%,
   100% {
@@ -572,15 +520,6 @@
 }
 .overview-metrics strong { font-size: 20px; color: var(--ink); }
 .overview-metrics span { font-size: 12px; color: var(--muted); }
-.watch-note {
-  margin: 0;
-  background: var(--gold-soft);
-  border: 1px solid #e5d2a6;
-  color: #7a5412;
-  border-radius: 10px;
-  padding: 9px 11px;
-  font-size: 12px;
-}
 .mini-bars, .accuracy-mini { margin-top: 4px; display: grid; gap: 4px; }
 .bar-row { display: grid; grid-template-columns: 92px 1fr 68px; align-items: center; gap: 8px; font-size: 12px; }
 .bar-row .bar-label { color: var(--muted); text-align: right; white-space: nowrap; }
@@ -601,11 +540,11 @@
 .action-chip small { display: block; color: var(--muted); font-size: 11px; }
 .action-empty { margin: 0; color: var(--muted); font-size: 12px; }
 
-/* ===== 能力测试 ===== */
-.assessment-view, .notebook-view, .patterns-view, .insights-view {
+/* ===== 词汇本 / 句型 / 批注视图容器 ===== */
+.notebook-view, .patterns-view, .insights-view {
   position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--canvas);
 }
-.assessment-scroll, .notebook-scroll, .patterns-scroll, .insights-scroll {
+.notebook-scroll, .patterns-scroll, .insights-scroll {
   max-width: 920px; margin: 0 auto; padding: 34px 28px 90px;
 }
 
@@ -966,313 +905,6 @@
     justify-content: flex-start;
   }
 }
-.assessment-start-panel {
-  background: var(--paper); border: 1px solid var(--line); border-radius: 18px;
-  padding: 26px; display: grid; gap: 16px;
-}
-.assessment-start-panel h2, .assessment-result-panel h2 { margin: 2px 0 0; font-size: 26px; }
-.assessment-intro { color: var(--ink-soft); margin: 0; max-width: 680px; }
-.assessment-profile-line {
-  background: var(--navy); color: #e8ecf5; border-radius: 12px; padding: 12px 14px; font-size: 13px;
-}
-.assessment-profile-line strong { color: #f4d68b; }
-.assessment-profile-line em { color: #f1b7a6; font-style: normal; }
-.assessment-profile-rank {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  margin-right: 5px;
-  place-items: center;
-  border: 1px solid rgba(244, 214, 139, 0.28);
-  border-radius: 8px;
-  background: rgba(244, 214, 139, 0.09);
-  color: #f4d68b;
-  vertical-align: middle;
-}
-.assessment-profile-rank svg { width: 16px; height: 16px; stroke-width: 2.2; }
-.assessment-bank-status {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 11px 13px;
-  color: var(--ink-soft);
-  background: var(--paper-strong);
-  font-size: 13px;
-  line-height: 1.55;
-}
-.assessment-bank-status.is-ready {
-  border-color: color-mix(in srgb, var(--teal) 42%, var(--line));
-  background: var(--teal-soft);
-  color: var(--ink-soft);
-}
-.assessment-bank-status.is-unavailable {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
-  background: var(--accent-soft);
-  color: var(--ink);
-}
-.assessment-archive-entry {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-}
-.assessment-archive-entry small { color: var(--muted); font-size: 12px; }
-.exam-type-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.exam-type-card {
-  display: grid; gap: 5px; text-align: left; cursor: pointer;
-  border: 1px solid var(--line); background: var(--paper-strong);
-  border-radius: 14px; padding: 14px; font: inherit;
-}
-.exam-type-card:hover { border-color: var(--accent); }
-.exam-type-card strong { font-size: 15px; }
-.exam-type-card span { color: var(--ink-soft); font-size: 13px; }
-.exam-type-card small { color: var(--muted); font-size: 11px; }
-.assessment-generation-controls {
-  display: grid;
-  grid-template-columns: minmax(190px, 0.8fr) minmax(240px, 1.2fr);
-  gap: 14px;
-  align-items: stretch;
-}
-.assessment-generation-controls > .inline-check {
-  align-self: stretch;
-}
-.assessment-run-panel { display: grid; gap: 14px; }
-.assessment-progress-row {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px;
-  color: var(--ink-soft); font-size: 13px;
-}
-.assessment-progress-actions { display: flex; align-items: center; gap: 8px; }
-.assessment-progress-track { height: 8px; background: var(--line); border-radius: 5px; overflow: hidden; }
-.assessment-progress-track i { display: block; height: 100%; background: var(--accent); transition: width 0.3s ease; }
-.assessment-question-card {
-  background: var(--paper); border: 1px solid var(--line); border-radius: 18px;
-  padding: 28px; display: grid; gap: 16px;
-}
-.assessment-question-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.assessment-type-chip {
-  justify-self: start; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--teal); background: var(--teal-soft); border-radius: 999px; padding: 4px 10px;
-}
-.assessment-source-chip,
-.assessment-calibration-chip {
-  font-size: 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 4px 10px;
-  color: var(--ink-soft);
-  background: var(--paper-strong);
-}
-.assessment-source-chip {
-  color: var(--teal);
-  border-color: color-mix(in srgb, var(--teal) 30%, var(--line));
-}
-.assessment-calibration-chip {
-  color: var(--muted);
-}
-.assessment-prompt-en {
-  font-size: 18px; line-height: 1.7; color: var(--ink); margin: 0; white-space: pre-wrap;
-}
-.assessment-target {
-  font-weight: 700; text-decoration-line: underline;
-  text-decoration-color: var(--accent); text-decoration-thickness: 2px;
-  text-underline-offset: 0.18em;
-}
-.assessment-prompt-cn { font-size: 14px; color: var(--ink-soft); margin: 0; }
-.assessment-options { display: grid; gap: 10px; }
-.assessment-option {
-  display: flex; gap: 12px; align-items: center; text-align: left;
-  border: 1px solid var(--line); background: var(--paper-strong);
-  border-radius: 12px; padding: 12px 14px; cursor: pointer; font: inherit;
-}
-.assessment-option:hover { border-color: var(--line-strong); background: var(--canvas); }
-.assessment-option span {
-  width: 28px; height: 28px; flex: none; display: grid; place-items: center;
-  background: var(--navy); color: #fff; border-radius: 8px; font-weight: 700; font-size: 13px;
-}
-.assessment-option b { font-weight: 500; color: var(--ink); }
-.assessment-submit-row { display: flex; align-items: center; gap: 14px; justify-content: flex-end; }
-.assessment-feedback { margin-top: 4px; }
-.assessment-done-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 4px;
-}
-.generation-panel .assessment-progress-track { margin: 6px 0 10px; }
-.generation-panel p { color: var(--ink-soft); margin: 0; line-height: 1.6; }
-.feedback-card {
-  background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
-  display: grid; gap: 8px;
-}
-.feedback-card.correct { border-left: 4px solid var(--teal); }
-.feedback-card.wrong { border-left: 4px solid var(--accent); }
-.feedback-card.neutral { border-left: 4px solid var(--gold); }
-.feedback-card p { margin: 0; color: var(--ink-soft); font-size: 13px; }
-.assessment-result-panel {
-  background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 26px;
-}
-.result-hero {
-  display: grid; place-items: center; gap: 6px; text-align: center;
-  background: linear-gradient(160deg, var(--navy), var(--navy-raised));
-  border-radius: 14px; padding: 24px; color: #f7f4ec; margin-top: 14px;
-}
-.result-hero .rank-badge-large { font-size: 38px; }
-.rank-emblem-result {
-  width: 82px;
-  height: 82px;
-  margin-bottom: 2px;
-  border-radius: 22px;
-}
-.rank-emblem-result svg { width: 54px; height: 54px; stroke-width: 2.15; }
-.result-hero strong { font-size: 18px; color: #fff; }
-.result-hero small { color: #a9b4ca; }
-.result-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
-.result-metrics > div { display: grid; gap: 2px; background: var(--canvas); border-radius: 12px; padding: 12px; }
-.result-metrics strong { font-size: 20px; }
-.result-metrics span { color: var(--muted); font-size: 12px; }
-.result-metrics .score-gain { color: var(--teal); }
-.result-metrics .score-loss { color: var(--danger); }
-.result-note { color: var(--ink-soft); font-size: 13px; }
-.result-actions { display: flex; gap: 10px; margin-top: 8px; }
-.assessment-archive-dialog {
-  width: min(920px, calc(100vw - 40px));
-}
-.assessment-archive-body {
-  min-height: 260px;
-}
-.assessment-archive-toolbar {
-  display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 10px;
-}
-.assessment-archive-toolbar input,
-.assessment-archive-toolbar select {
-  min-height: 38px; padding: 8px 10px; border: 1px solid var(--line);
-  border-radius: 9px; background: #fff; color: var(--ink); font: inherit;
-}
-.assessment-archive-toolbar input { flex: 1 1 240px; }
-.assessment-archive-toolbar select { flex: 0 1 145px; }
-.assessment-archive-export {
-  display: flex; align-items: center; justify-content: flex-end;
-  gap: 8px; flex-wrap: wrap; margin-bottom: 12px;
-}
-.assessment-archive-export span { margin-right: auto; color: var(--muted); font-size: 11px; }
-.assessment-archive-management {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin: 0 0 12px;
-  padding: 9px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 18%, var(--line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--danger) 3%, var(--paper));
-}
-.assessment-archive-management > span {
-  margin-right: auto;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.assessment-archive-management .danger-button {
-  min-height: 36px;
-  flex: 0 0 auto;
-  padding: 0 12px;
-  font-size: 11px;
-}
-.assessment-archive-management .danger-button svg {
-  width: 15px;
-  height: 15px;
-}
-.assessment-archive-management .danger-button:disabled {
-  opacity: 0.42;
-  cursor: default;
-}
-.assessment-archive-summary {
-  margin-bottom: 13px; color: var(--muted); font-size: 12px; line-height: 1.6;
-}
-.assessment-archive-list { display: grid; gap: 12px; }
-.archive-question-card {
-  padding: 17px 18px; border: 1px solid var(--line);
-  border-radius: 14px; background: var(--paper-strong);
-}
-.archive-question-card > header {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  color: var(--muted); font-size: 11px;
-}
-.archive-question-chip {
-  padding: 3px 8px; border-radius: 999px;
-  background: var(--teal-soft); color: var(--teal);
-  font-weight: 700; letter-spacing: 0.04em;
-}
-.archive-result-state { margin-left: auto; font-weight: 700; }
-.archive-result-state.correct { color: var(--teal); }
-.archive-result-state.wrong { color: var(--danger); }
-.archive-delete-question {
-  display: inline-grid;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 auto;
-  margin: -8px -8px -8px 2px;
-  padding: 0;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
-}
-.archive-delete-question svg {
-  width: 16px;
-  height: 16px;
-}
-.archive-delete-question:hover {
-  border-color: color-mix(in srgb, var(--danger) 28%, var(--line));
-  background: color-mix(in srgb, var(--danger) 8%, var(--paper));
-  color: var(--danger);
-}
-.archive-delete-question:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--danger) 28%, transparent);
-  outline-offset: 2px;
-}
-.archive-question-card h3 {
-  margin: 12px 0 5px; color: var(--ink-soft);
-  font-size: 12px; font-weight: 500;
-}
-.archive-question-card .assessment-prompt-en { margin-top: 10px; }
-.archive-question-card .assessment-prompt-cn {
-  margin-bottom: 10px; color: var(--muted);
-}
-.archive-answer-details {
-  margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--line);
-}
-.archive-answer-details summary {
-  color: var(--accent); font-size: 12px; font-weight: 700; cursor: pointer;
-}
-.archive-answer-list {
-  display: grid; gap: 6px; margin: 11px 0; padding: 0; list-style: none;
-}
-.archive-answer-list li {
-  display: flex; gap: 9px; padding: 8px 10px;
-  border-radius: 8px; background: var(--canvas); font-size: 12px; line-height: 1.5;
-}
-.archive-answer-list li.correct {
-  background: var(--teal-soft); color: #174e48;
-}
-.archive-answer-list b { flex: 0 0 18px; }
-.archive-explanation {
-  margin: 9px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.7;
-}
-.assessment-archive-empty {
-  display: grid; place-items: center; min-height: 220px;
-  border: 1px dashed var(--line-strong); border-radius: 12px;
-  color: var(--muted); text-align: center;
-}
-.assessment-archive-pagination {
-  display: flex; align-items: center; justify-content: center;
-  gap: 12px; margin-top: 16px; color: var(--muted); font-size: 12px;
-}
-
 /* ===== 词汇本 ===== */
 .page-heading {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 18px;
@@ -1478,16 +1110,6 @@
 .pattern-history-item small { color: var(--muted); font-size: 10px; }
 .pattern-check-result { margin: 0; font-size: 13px; border-radius: 10px; padding: 9px 11px; }
 .pattern-check-result.ok { background: var(--teal-soft); color: var(--teal); }
-.challenge-list { display: grid; gap: 8px; }
-.challenge-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left;
-  border: 1px solid var(--line); background: var(--paper-strong); border-radius: 12px;
-  padding: 12px 14px; cursor: pointer; font: inherit; color: var(--ink);
-}
-.challenge-row:hover { border-color: var(--accent); }
-.challenge-row span { display: grid; gap: 2px; }
-.challenge-row small { color: var(--muted); font-size: 12px; }
-.challenge-row svg { width: 18px; height: 18px; color: var(--muted); }
 
 /* ===== 统计页扩展 ===== */
 .type-accuracy-chart { display: grid; gap: 8px; }
@@ -1513,7 +1135,6 @@
   .dashboard-cards > .rank-card,
   .dashboard-cards > .overview-card,
   .dashboard-cards > .actions-card { grid-column: span 2; }
-  .exam-type-grid { grid-template-columns: repeat(2, 1fr); }
   .pattern-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 680px) {
@@ -1522,17 +1143,12 @@
   .dashboard-cards > .overview-card,
   .dashboard-cards > .actions-card { grid-column: span 1; }
   .overview-metrics { grid-template-columns: repeat(2, 1fr); }
-  .assessment-archive-management { align-items: flex-start; flex-direction: column; }
-  .assessment-archive-management > span { margin-right: 0; }
-  .exam-type-grid { grid-template-columns: 1fr; }
-  .assessment-generation-controls { grid-template-columns: 1fr; }
   .notebook-summary { grid-template-columns: repeat(2, 1fr); }
   .notebook-card-actions { width: 100%; margin-left: 0; }
   .notebook-master-toggle, .notebook-card-actions .subtle-button { min-height: 40px; }
   .notebook-saved-details { grid-template-columns: 1fr; }
   .page-heading { flex-direction: column; align-items: flex-start; }
   .pattern-score-button { width: 100%; margin-left: 0; }
-  .result-metrics { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* ===== 每周学习报告 ===== */

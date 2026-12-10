@@ -22,7 +22,6 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from assessment import AssessmentManager  # noqa: E402
 from dictionary_lookup import find_headword  # noqa: E402
 from library import StudyLibrary  # noqa: E402
 from llm import _normalize_exercise  # noqa: E402
@@ -58,24 +57,6 @@ def _sample_study() -> dict:
         ],
         "exercises": [],
         "vocab_summary": {"notes": "", "extra_items": []},
-    }
-
-
-def _exam_question(qid: str, qtype: str, difficulty: float = 0.0) -> dict:
-    return {
-        "id": qid,
-        "type": qtype,
-        "difficulty": difficulty,
-        "discrimination": 1.0,
-        "prompt_cn": "选择最合适的选项。",
-        "prompt_en": "A short English stem for the question.",
-        "options": ["first", "second", "third", "fourth"],
-        "answer": "B",
-        "explanation": "解析。",
-        "skills": ["test"],
-        "judge": "auto",
-        "source": "article",
-        "source_article_id": None,
     }
 
 
@@ -168,53 +149,6 @@ class NormalizationBugTests(unittest.TestCase):
         }
         normalized = _normalize_exercise(exercise, 1)
         self.assertEqual(normalized["answer"], "D")
-
-
-class AssessmentBugTests(unittest.TestCase):
-    def test_article_challenge_does_not_leak_the_answer_key(self):
-        """BUG-6: session_view() returns the whole ``article_questions`` list,
-        including ``answer`` and per-option ``correct`` flags, for article
-        challenges. The learner can read every remaining answer from the API
-        payload before answering."""
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            questions = [
-                _exam_question(f"q{i}", "choice" if i % 2 == 0 else "cloze")
-                for i in range(8)
-            ]
-            view = manager.start(
-                "article",
-                exam_article={
-                    "article_id": "a",
-                    "article_title": "T",
-                    "questions": questions,
-                },
-            )
-            self.assertNotIn("article_questions", view)
-
-    def test_article_challenge_prefers_unpracticed_types(self):
-        """The fixed article-challenge selector varies question types."""
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            questions = [
-                _exam_question(f"q{i}", "choice" if i < 4 else "cloze")
-                for i in range(8)
-            ]
-            manager.start(
-                "article",
-                exam_article={
-                    "article_id": "a",
-                    "article_title": "T",
-                    "questions": questions,
-                },
-            )
-            manager._session["answered"] = [
-                {"question_id": "none", "question_type": "choice"}
-                for _ in range(8)
-            ]
-            manager._session["current_question_id"] = ""
-            view = manager.next()
-            self.assertEqual((view.get("current") or {}).get("type"), "cloze")
 
 
 class DictionaryLookupTests(unittest.TestCase):

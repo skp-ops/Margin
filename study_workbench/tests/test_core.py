@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import json
 import sys
 import tempfile
@@ -637,6 +638,10 @@ class BackgroundJobTests(unittest.TestCase):
             usage = ledger.summary()
             self.assertEqual(usage["today_calls"], 1)
             self.assertEqual(usage["today_tokens"], 150)
+            gc.collect()
+            # Let the background worker flush its final job snapshot before
+            # TemporaryDirectory deletes the folder on Windows.
+            time.sleep(0.2)
 
     def test_repair_review_requires_confirmation_before_save(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -751,6 +756,52 @@ class BackgroundJobTests(unittest.TestCase):
                     time.sleep(0.02)
             self.assertEqual(result["status"], "completed")
             self.assertNotIn("secret", jobs_path.read_text(encoding="utf-8"))
+            gc.collect()
+            # Let the background worker flush its final job snapshot before
+            # TemporaryDirectory deletes the folder on Windows.
+            time.sleep(0.2)
+
+    def test_legacy_exam_jobs_are_dropped_when_persisted_jobs_load(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            jobs_path = root / "data" / "jobs" / "jobs.json"
+            jobs_path.parent.mkdir(parents=True)
+            jobs_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "jobs": [
+                            {
+                                "id": "exam-legacy-session",
+                                "batch_id": "",
+                                "status": "completed",
+                                "stage": "本地题库已就绪",
+                                "progress": 100,
+                                "title_hint": "能力测试出题（quick）",
+                                "created_at": "2026-12-01T00:00:00+00:00",
+                                "article": None,
+                            },
+                            {
+                                "id": "analysis-legacy",
+                                "batch_id": "",
+                                "status": "completed",
+                                "stage": "已完成",
+                                "progress": 100,
+                                "title_hint": "旧的分析任务",
+                                "created_at": "2026-12-02T00:00:00+00:00",
+                                "article": None,
+                            },
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            manager = AnalysisJobManager(persist_path=jobs_path)
+            self.assertEqual(
+                [job["id"] for job in manager.list()], ["analysis-legacy"]
+            )
+            self.assertIsNone(manager.get("exam-legacy-session"))
 
 
 class BatchTests(unittest.TestCase):

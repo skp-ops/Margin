@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import json
+import gc
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -12,6 +13,17 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 from search_index import SearchIndex  # noqa: E402
+
+
+@contextmanager
+def temporary_directory():
+    """Collect SQLite connections before Windows deletes the WAL files."""
+
+    with tempfile.TemporaryDirectory() as temporary:
+        try:
+            yield temporary
+        finally:
+            gc.collect()
 
 
 def article_data(index: int = 1, *, paragraph_count: int = 5) -> dict:
@@ -100,7 +112,7 @@ def progress(reading: float = 35) -> dict:
 
 class SearchIndexTests(unittest.TestCase):
     def test_incremental_article_index_reuses_unchanged_content(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with temporary_directory() as temporary:
             index = SearchIndex(Path(temporary))
             loader = Mock(return_value=article_data())
             articles = [article_entry()]
@@ -137,7 +149,7 @@ class SearchIndexTests(unittest.TestCase):
             self.assertEqual(index.search("article1paragraph1")["total"], 0)
 
     def test_search_groups_rank_filters_and_caps_paragraph_snippets_per_article(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with temporary_directory() as temporary:
             index = SearchIndex(Path(temporary))
             articles = [
                 article_entry(1, "sha256:a"),
@@ -191,30 +203,8 @@ class SearchIndexTests(unittest.TestCase):
             )
 
     def test_state_search_covers_notebook_patterns_annotations_and_mistakes(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with temporary_directory() as temporary:
             root = Path(temporary)
-            dictionary_path = root / "questions" / "dictionary.json"
-            dictionary_path.parent.mkdir(parents=True)
-            dictionary_path.write_text(
-                json.dumps(
-                    {
-                        "version": 1,
-                        "questions": [
-                            {
-                                "id": "dictionary_mitigate",
-                                "prompt_en": "mitigate",
-                                "options": [
-                                    {"id": "A", "text": "缓解；减轻", "correct": True},
-                                    {"id": "B", "text": "扩大", "correct": False},
-                                ],
-                                "explanation": "mitigate 表示减轻风险或影响。",
-                            }
-                        ],
-                    },
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
             index = SearchIndex(root)
             index.sync(
                 [article_entry()],
@@ -263,7 +253,14 @@ class SearchIndexTests(unittest.TestCase):
                         "exercise_id": "exercise-1",
                         "exercise_type": "choice",
                         "prompt": "What does mitigate mean in this paragraph?",
-                    }
+                    },
+                    {
+                        "op_id": "attempt_unlinked",
+                        "article_uid": "",
+                        "exercise_id": "exercise-2",
+                        "exercise_type": "choice",
+                        "prompt": "Unlinked mitigate mistake without an article.",
+                    },
                 ],
             )
             result = index.search("mitigate")
@@ -271,6 +268,12 @@ class SearchIndexTests(unittest.TestCase):
             self.assertTrue(result["groups"]["patterns"])
             self.assertTrue(result["groups"]["annotations"])
             self.assertTrue(result["groups"]["mistakes"])
+            self.assertTrue(
+                any(
+                    row["kind"] == "mistake" and row["route"] == "#/stats"
+                    for row in result["results"]
+                )
+            )
             self.assertTrue(
                 any(
                     row["kind"] == "vocabulary"
@@ -288,7 +291,7 @@ class SearchIndexTests(unittest.TestCase):
             )
 
     def test_suggestions_are_prefix_ranked_and_no_results_include_recovery(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with temporary_directory() as temporary:
             index = SearchIndex(Path(temporary))
             index.sync(
                 [article_entry()],
@@ -308,7 +311,7 @@ class SearchIndexTests(unittest.TestCase):
             self.assertTrue(empty["empty_recovery"]["rebuild_index"])
 
     def test_corrupt_index_rebuilds_without_article_data_loss(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with temporary_directory() as temporary:
             root = Path(temporary)
             index = SearchIndex(root)
             index.sync(
@@ -316,6 +319,7 @@ class SearchIndexTests(unittest.TestCase):
                 lambda _entry: article_data(),
                 progress=progress(),
             )
+            gc.collect()
             for suffix in ("-wal", "-shm"):
                 sidecar = Path(str(index.path) + suffix)
                 if sidecar.exists():

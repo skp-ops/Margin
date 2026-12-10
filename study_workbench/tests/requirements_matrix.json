@@ -77,7 +77,7 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and rank-based assessment entry",
+          "id": "tests/browser/workbench.spec.js::learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and the rank card",
           "state": "passing"
         },
         {
@@ -101,7 +101,7 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning map uses the rank showcase without an assessment card and keeps compact vocabulary and weekly toolbars",
+          "id": "tests/browser/workbench.spec.js::learning map uses the rank showcase and keeps compact vocabulary and weekly toolbars",
           "state": "passing"
         },
         {
@@ -273,67 +273,47 @@
     },
     {
       "id": "R05",
-      "title": "能力测试题库与质量门槛",
+      "title": "能力测试下线与接口清理",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "question_bank.py",
-        "assessment.py",
+        "api_routes.py",
         "server.py",
-        "web/features/assessment.js"
+        "jobs.py",
+        "rank.py",
+        "search_index.py",
+        "web/index.html"
       ],
       "acceptance": [
-        "快速测试无模型也可完成",
-        "题目经过结构、唯一答案、目标词、解析和重复模板门槛",
-        "模型失败时可降级本地题库且不会无限等待",
-        "作答可回写难度校准统计并记录来源"
+        "旧 /api/assessment/* 与 /api/rank/check 端点返回 404",
+        "assessment.py、question_bank.py 与 features/assessment.js 已删除且前端不再包含能力测试视图、按钮或归档对话框",
+        "/api/profile 返回段位档案，/api/rank/evidence 与 /api/rank/transitions 继续可用",
+        "学习档案视图不再包含考试历史、freshness、needs_recheck 等能力测试字段",
+        "旧版 exam-* 出题任务在加载持久化任务时被丢弃，不会显示为单篇解析任务",
+        "旧档案的能力测试字段在首次写入前备份一次，段位按隐藏分重新对齐"
       ],
       "tests": [
         {
-          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_quick_exam_runs_without_model_and_records_calibration",
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_removed_assessment_surface_returns_404_and_rank_profile_still_works",
           "state": "passing"
         },
         {
-          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_model_failure_falls_back_to_local_bank",
+          "id": "tests/test_features.py::RankEvidenceTests::test_profile_view_drops_exam_history_and_keeps_evidence",
           "state": "passing"
         },
         {
-          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_failed_model_generation_returns_a_terminal_state",
+          "id": "tests/test_features.py::RankEvidenceTests::test_legacy_assessment_fields_are_backed_up_before_they_are_dropped",
           "state": "passing"
         },
         {
-          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_exam_generation_stops_at_the_hard_call_limit",
+          "id": "tests/test_features.py::RankEvidenceTests::test_stale_stored_rank_is_resynced_and_never_recorded_as_a_demotion",
           "state": "passing"
         },
         {
-          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_quality_gate_rejects_ambiguous_duplicate_and_repeated_items",
+          "id": "tests/test_features.py::RankEvidenceTests::test_score_history_uses_the_latest_transition_of_each_day",
           "state": "passing"
         },
         {
-          "id": "tests/test_question_bank.py::LocalAssessmentBankTests::test_seed_question_must_contain_the_seed_in_the_prompt",
-          "state": "passing"
-        },
-        {
-          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_quick_flow_over_http",
-          "state": "passing"
-        },
-        {
-          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_local_bank_runs_quick_exam_without_model",
-          "state": "passing"
-        },
-        {
-          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_start_reports_missing_local_bank_without_model",
-          "state": "passing"
-        },
-        {
-          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_assessment_final_answer_applies_rank_and_archive_exports",
-          "state": "passing"
-        },
-        {
-          "id": "tests/test_features.py::FrontendLayoutTests::test_assessment_surfaces_local_bank_source_and_fallback_recovery",
-          "state": "passing"
-        },
-        {
-          "id": "tests/browser/workbench.spec.js::learning dashboard filters cards and opens assessment from the rank card",
+          "id": "tests/test_core.py::BackgroundJobTests::test_legacy_exam_jobs_are_dropped_when_persisted_jobs_load",
           "state": "passing"
         }
       ]
@@ -373,15 +353,11 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::article list and assessment options support arrow-key navigation",
+          "id": "tests/browser/workbench.spec.js::article list supports arrow-key navigation",
           "state": "passing"
         },
         {
           "id": "tests/browser/workbench.spec.js::mobile sidebar opens with focus and Escape returns it to the trigger",
-          "state": "passing"
-        },
-        {
-          "id": "tests/browser/workbench.spec.js::mobile assessment page has no horizontal overflow",
           "state": "passing"
         },
         {
@@ -409,7 +385,7 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/accessibility.spec.js::assessment and settings dialog pass WCAG A/AA automated checks",
+          "id": "tests/browser/accessibility.spec.js::settings dialog passes WCAG A/AA automated checks",
           "state": "passing"
         },
         {
@@ -440,11 +416,16 @@
         "Host、Origin、会话 Cookie 和写请求标识均受校验",
         "会话、Keychain、不保存三种密钥策略边界正确",
         "混合币种预算不隐式相加，调用硬上限可终止付费循环",
-        "安全响应头和请求体限制有回归覆盖"
+        "安全响应头和请求体限制有回归覆盖",
+        "启动脚本默认端口与服务端和文档一致，避免并行启动两个实例"
       ],
       "tests": [
         {
           "id": "tests/test_security.py::LocalRequestGuardTests::test_host_origin_and_write_token_are_enforced",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_integrated_runtime.py::LauncherContractTests::test_launcher_default_port_matches_server_and_documentation",
           "state": "passing"
         },
         {

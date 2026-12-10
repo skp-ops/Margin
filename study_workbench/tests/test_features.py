@@ -1,22 +1,18 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 import tempfile
 import unittest
-import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from assessment import AssessmentManager, question_correct_probability  # noqa: E402
 from difficulty import compute_difficulty  # noqa: E402
 from notebook import Notebook, apply_srs  # noqa: E402
-from persistence import UsageLedger  # noqa: E402
 from prompts import (  # noqa: E402
     build_system_prompt,
     default_exercise_count,
@@ -225,22 +221,13 @@ class FrontendLayoutTests(unittest.TestCase):
         self.assertIn(".app-dialog.dialog-stack[open]", css)
         self.assertIn(".app-dialog.dialog-stack > .dialog-body", css)
         for dialog_id in (
-            "assessmentArchiveDialog",
             "jobsDialog",
             "rawDialog",
-            "articleChallengeDialog",
         ):
             self.assertRegex(
                 html,
                 rf'<dialog class="[^"]*\bdialog-stack\b[^"]*"[^>]*id="{dialog_id}"',
             )
-        for control_id in (
-            "assessmentArchiveDifficultyMin",
-            "assessmentArchiveDifficultyMax",
-            "assessmentArchiveExportCsv",
-            "assessmentArchiveExportJson",
-        ):
-            self.assertIn(f'id="{control_id}"', html)
         self.assertNotIn('id="rankCurveChart"', html)
         self.assertNotIn('$("#rankCurveChart")', script)
         self.assertNotIn("rankHistoryChartSVG", script)
@@ -302,25 +289,6 @@ class FrontendLayoutTests(unittest.TestCase):
         self.assertIn(".theme-option:has(input:checked)", css)
         self.assertIn("@media (prefers-reduced-motion: reduce)", css)
 
-    def test_assessment_surfaces_local_bank_source_and_fallback_recovery(self):
-        html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
-        script = frontend_script_text()
-        css = frontend_style_text()
-        self.assertIn('id="assessmentBankStatus"', html)
-        self.assertIn('role="status"', html)
-        self.assertIn("本地题库 · 无需模型", html)
-        self.assertIn("loadAssessmentBank", script)
-        self.assertIn("/api/assessment/bank", script)
-        self.assertIn("startLocalFallback", script)
-        self.assertIn("assessmentSourceLabel", script)
-        self.assertIn("assessment-result-provenance", script)
-        self.assertIn('id="assessmentMaxCalls"', html)
-        self.assertIn("max_generation_calls", script)
-        self.assertIn("allow_generation_repair", script)
-        self.assertIn("calls_limit", script)
-        self.assertIn(".assessment-bank-status", css)
-        self.assertIn(".assessment-question-meta", css)
-
     def test_frontend_is_split_into_bounded_es_modules_with_accessibility_guards(self):
         web_root = APP_DIR / "web"
         app_path = web_root / "app.js"
@@ -345,7 +313,6 @@ class FrontendLayoutTests(unittest.TestCase):
             "core/api-theme-sidebar.js",
             "core/iframe-bridge.js",
             "features/library.js",
-            "features/assessment.js",
             "features/notebook-patterns.js",
             "features/events.js",
             "ui/dialog.js",
@@ -408,486 +375,6 @@ class RankLadderTests(unittest.TestCase):
         progress = progress_to_next(1180)
         self.assertEqual(progress["next_rank"], "白金 I")
         self.assertAlmostEqual(progress["progress"], 0.8, places=3)
-
-    def test_harder_question_wins_more(self):
-        p_easy = question_correct_probability(0.0, -2.0, 1.0)
-        p_hard = question_correct_probability(0.0, 2.0, 1.0)
-        self.assertGreater(p_easy, p_hard)
-
-
-class AssessmentTests(unittest.TestCase):
-    @staticmethod
-    def _mock_question_batch(count: int = 12) -> str:
-        batch_token = uuid.uuid4().hex[:8]
-        prompt_cn_frames = (
-            "选择最合适的选项。",
-            "请根据上下文选出最佳答案。",
-            "判断下面哪一项最符合句意。",
-        )
-        prompt_en_frames = (
-            "Batch {token} item {index}: she decided to ___ the meeting.",
-            "In batch {token}, question {index}: they chose to ___ the plan.",
-            "Reading set {token}, item {index}: we need to ___ the deadline.",
-        )
-        questions = [
-            {
-                "type": "choice" if index % 2 == 0 else "cloze",
-                "difficulty": -0.5 + (index % 3) * 0.1,
-                "discrimination": 1.0,
-                "prompt_cn": prompt_cn_frames[index % len(prompt_cn_frames)],
-                "prompt_en": prompt_en_frames[index % len(prompt_en_frames)].format(
-                    token=batch_token,
-                    index=index,
-                ),
-                "options": ["postpone", "cancel", "hold", "attend"],
-                "answer": "A",
-                "explanation": "postpone 表示“推迟”。",
-                "skills": ["vocabulary"],
-            }
-            for index in range(count)
-        ]
-        return json.dumps(questions, ensure_ascii=False)
-
-    def test_full_session_flow_and_rank_not_visible_early(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary), usage_ledger=UsageLedger(Path(temporary) / "usage.json"))
-            config = {
-                "base_url": "https://example.invalid/v1",
-                "api_key": "fake",
-                "model": "fake-model",
-            }
-            with patch(
-                "assessment.call_model",
-                return_value={
-                    "text": self._mock_question_batch(12),
-                    "calls": 1,
-                    "usage": {
-                        "input_tokens": 100,
-                        "output_tokens": 200,
-                        "total_tokens": 300,
-                        "usage_reported": True,
-                    },
-                },
-            ):
-                view = manager.start("quick", models=[config], background=False)
-                self.assertEqual(view["length"], 12)
-                self.assertEqual(view["status"], "generating")
-                manager._run_generation(view["session_id"])
-                view = manager.next()
-                self.assertEqual(view["status"], "running")
-                self.assertIsNotNone(view["current"])
-                self.assertNotIn("questions", view)
-                current_difficulty = float(view["current"]["difficulty"])
-                self.assertGreaterEqual(current_difficulty, -1.2)
-                self.assertLessEqual(current_difficulty, 0.0)
-                for _ in range(6):
-                    view = manager.answer("A")
-                    if view["last"]["finished"]:
-                        break
-                    view = manager.next()
-                result = manager.result()
-                self.assertFalse(result["rank_visible"])
-            summary = manager.usage_ledger.summary()
-            self.assertGreaterEqual(summary["today_calls"], 1)
-            self.assertGreater(summary["today_tokens"], 0)
-
-    def test_exam_requires_model_and_can_be_retaken(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            with self.assertRaises(Exception):
-                manager.start("quick")
-            config = {
-                "base_url": "https://example.invalid/v1",
-                "api_key": "fake",
-                "model": "fake-model",
-            }
-            with patch(
-                "assessment.call_model",
-                side_effect=lambda *_args, **_kwargs: {
-                    "text": self._mock_question_batch(12),
-                    "calls": 1,
-                    "usage": {"total_tokens": 100},
-                },
-            ):
-                first = manager.start("quick", models=[config], background=False)
-                self.assertNotIn("questions", first)
-                manager._run_generation(first["session_id"])
-                first = manager.next()
-                manager.abandon()
-                second = manager.start("quick", models=[config], background=False)
-                manager._run_generation(second["session_id"])
-                second = manager.next()
-            self.assertNotEqual(first["session_id"], second["session_id"])
-            self.assertIsNotNone(second["current"])
-            self.assertNotIn("questions", second)
-
-    def test_repeated_start_during_generation_reuses_active_session(self):
-        config = {
-            "base_url": "https://example.invalid/v1",
-            "api_key": "fake",
-            "model": "fake-model",
-        }
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            first = manager.start(
-                "quick",
-                models=[config],
-                background=False,
-            )
-            second = manager.start(
-                "deep",
-                models=[config],
-                background=False,
-            )
-            self.assertEqual(first["session_id"], second["session_id"])
-            self.assertEqual(second["kind"], "quick")
-            self.assertEqual(second["status"], "generating")
-
-    def test_dictionary_seeds_change_the_model_prompt_and_question_stems(self):
-        config = {
-            "base_url": "https://example.invalid/v1",
-            "api_key": "fake",
-            "model": "fake-model",
-        }
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            dictionary_dir = root / "questions"
-            dictionary_dir.mkdir(parents=True)
-            words = [
-                "analysis",
-                "argument",
-                "context",
-                "evidence",
-                "inference",
-                "nuance",
-                "policy",
-                "rhetoric",
-                "strategy",
-                "tension",
-                "validity",
-                "welfare",
-            ]
-            (dictionary_dir / "dictionary.json").write_text(
-                json.dumps(
-                    {
-                        "questions": [
-                            {
-                                "id": f"dict-{index}",
-                                "type": "choice",
-                                "difficulty": -0.2 + index * 0.04,
-                                "prompt_en": word,
-                                "options": [
-                                    {"text": f"释义 {word}", "correct": True},
-                                    {"text": "其他释义 A", "correct": False},
-                                    {"text": "其他释义 B", "correct": False},
-                                ],
-                            }
-                            for index, word in enumerate(words)
-                        ]
-                    },
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-            manager = AssessmentManager(root)
-            prompts: list[str] = []
-
-            def fake_call(_config, messages, **_kwargs):
-                user_prompt = str(messages[1]["content"])
-                prompts.append(user_prompt)
-                seeds = []
-                for line in user_prompt.splitlines():
-                    match = re.match(r"^\d+\.\s+(.+?)(?:\s+—\s+|（难度)", line)
-                    if match:
-                        seeds.append(match.group(1).strip())
-                questions = [
-                    {
-                        "type": "choice" if index % 2 == 0 else "cloze",
-                        "difficulty": 0.0,
-                        "discrimination": 1.0,
-                        "prompt_cn": (
-                            "选择最合适的选项。"
-                            if index % 3 == 0
-                            else "请根据上下文选出最佳答案。"
-                            if index % 3 == 1
-                            else "判断下面哪一项最符合句意。"
-                        ),
-                        "prompt_en": (
-                            f"The writer used “{term}” in passage {index}."
-                            if index % 3 == 0
-                            else f"In passage {index}, the writer chose “{term}”."
-                            if index % 3 == 1
-                            else f"Passage {index} says the writer used “{term}”."
-                        ),
-                        "options": ["first", "second", "third", "fourth"],
-                        "answer": "A",
-                        "explanation": f"{term} 的语境用法。",
-                        "skills": ["vocabulary"],
-                    }
-                    for index, term in enumerate(seeds)
-                ]
-                return {
-                    "text": json.dumps({"questions": questions}, ensure_ascii=False),
-                    "calls": 1,
-                    "usage": {"total_tokens": 100},
-                }
-
-            with patch("assessment.call_model", side_effect=fake_call):
-                view = manager.start(
-                    "quick",
-                    models=[config],
-                    question_source="model",
-                    background=False,
-                )
-                manager._run_generation(view["session_id"])
-            self.assertEqual(len(manager._session["questions"]), 12)
-            self.assertGreaterEqual(len(set(prompts)), 3)
-            all_seeds = {
-                question["dictionary_seed"]
-                for question in manager._session["questions"]
-            }
-            self.assertEqual(len(all_seeds), 12)
-            self.assertIn("当前段位", prompts[0])
-            self.assertIn("随机词典种子", prompts[0])
-
-    def test_generated_questions_are_archived_and_hide_unanswered_active_items(self):
-        config = {
-            "base_url": "https://example.invalid/v1",
-            "api_key": "fake",
-            "model": "fake-model",
-        }
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            with patch(
-                "assessment.call_model",
-                return_value={
-                    "text": self._mock_question_batch(12),
-                    "calls": 1,
-                    "usage": {"total_tokens": 20},
-                },
-            ):
-                view = manager.start(
-                    "quick",
-                    models=[config],
-                    background=False,
-                )
-                manager._run_generation(view["session_id"])
-            hidden = manager.archive()
-            self.assertEqual(hidden["total"], 0)
-            self.assertEqual(hidden["hidden_active"], 12)
-            self.assertEqual(hidden["archived_total"], 12)
-
-            manager.answer("A")
-            visible = manager.archive()
-            self.assertEqual(visible["total"], 1)
-            self.assertIsNotNone(visible["items"][0]["last_result"])
-
-            reloaded = AssessmentManager(Path(temporary))
-            reloaded_archive = reloaded.archive()
-            self.assertEqual(reloaded_archive["total"], 1)
-            self.assertIsNotNone(reloaded_archive["items"][0]["last_result"])
-
-            manager.abandon()
-            complete = manager.archive()
-            self.assertEqual(complete["total"], 12)
-
-    def test_archive_questions_can_be_deleted_and_cleared(self):
-        config = {
-            "base_url": "https://example.invalid/v1",
-            "api_key": "fake",
-            "model": "fake-model",
-        }
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            with patch(
-                "assessment.call_model",
-                return_value={
-                    "text": self._mock_question_batch(12),
-                    "calls": 1,
-                    "usage": {"total_tokens": 20},
-                },
-            ):
-                view = manager.start("quick", models=[config], background=False)
-                manager._run_generation(view["session_id"])
-            manager.answer("Z")
-            visible = manager.archive()
-            self.assertEqual(visible["total"], 1)
-            question_id = visible["items"][0]["question"]["id"]
-            deleted = manager.delete_questions([question_id])
-            self.assertEqual(deleted["deleted"], 1)
-            self.assertEqual(manager.archive()["total"], 0)
-            self.assertEqual(manager.mistakes(), [])
-
-            manager.answer("Z")
-            manager.next()
-            manager.answer("Z")
-            self.assertGreaterEqual(manager.archive()["total"], 1)
-            cleared = manager.clear_archive()
-            self.assertGreaterEqual(cleared["deleted"], 1)
-            manager.abandon()
-            self.assertEqual(manager.archive()["total"], 0)
-            self.assertEqual(manager.mistakes(), [])
-
-    def test_synonym_question_gets_a_safe_visible_target(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            accepted = manager._normalize_batch(
-                [
-                    {
-                        "type": "synonym",
-                        "difficulty": 2.1,
-                        "discrimination": 1.0,
-                        "prompt_cn": "选出与句中划线词意思最接近的选项。",
-                        "prompt_en": "The new policy was designed to mitigate the adverse effects.",
-                        "options": ["alleviate", "aggravate", "approve"],
-                        "answer": "A",
-                        "explanation": "“mitigate”意为缓解、减轻。",
-                        "skills": ["vocabulary"],
-                    }
-                ],
-                1.5,
-                2.7,
-                "test",
-            )
-            self.assertEqual(len(accepted), 1)
-            question = accepted[0]
-            self.assertEqual(question["target"], "mitigate")
-            self.assertEqual(
-                question["prompt_en"],
-                "The new policy was designed to mitigate the adverse effects.",
-            )
-            self.assertEqual(
-                [option["id"] for option in question["options"]],
-                ["A", "B", "C"],
-            )
-            self.assertEqual(
-                sum(1 for option in question["options"] if option["correct"]),
-                1,
-            )
-
-    def test_question_batch_parser_accepts_common_model_shapes(self):
-        question = {
-            "type": "choice",
-            "difficulty": -0.5,
-            "discrimination": 1.0,
-            "prompt_cn": "选择最合适的选项。",
-            "prompt_en": "She decided to ___ the meeting.",
-            "options": ["postpone", "cancel", "hold", "attend"],
-            "answer": "A",
-            "explanation": "postpone 表示“推迟”。",
-            "skills": ["vocabulary"],
-        }
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            shapes = [
-                json.dumps([question], ensure_ascii=False),
-                json.dumps({"questions": [question]}, ensure_ascii=False),
-                json.dumps({"result": [question]}, ensure_ascii=False),
-                "```json\n" + json.dumps([question]) + "\n```",
-                "Here are the questions:\n"
-                + json.dumps([question])
-                + "\nHope this helps.",
-                json.dumps(question, ensure_ascii=False),
-            ]
-            for shape in shapes:
-                items = manager._parse_question_batch(shape)
-                self.assertEqual(len(items), 1)
-                self.assertEqual(items[0]["type"], "choice")
-            with self.assertRaises(Exception):
-                manager._parse_question_batch("no json anywhere in this text")
-
-    def test_question_batch_parser_skips_difficulty_range_before_real_json(self):
-        question = {
-            "type": "synonym",
-            "difficulty": 2.09,
-            "discrimination": 1.0,
-            "prompt_cn": "选择近义词。",
-            "prompt_en": "Choose the closest synonym.",
-            "options": ["first", "second", "third"],
-            "answer": "A",
-            "explanation": "解析。",
-            "skills": ["lexical"],
-        }
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            reasoning_prefix = (
-                "We need return JSON only. Difficulty must stay within "
-                "[1.49,2.69], near 2.09. Let's compose the questions.\n"
-            )
-            raw = reasoning_prefix + json.dumps(
-                {"questions": [question]},
-                ensure_ascii=False,
-            )
-            items = manager._parse_question_batch(raw)
-            self.assertEqual(len(items), 1)
-            self.assertEqual(items[0]["type"], "synonym")
-            with self.assertRaises(Exception):
-                manager._parse_question_batch(reasoning_prefix)
-
-    def test_generation_repairs_unparseable_batches(self):
-        question = {
-            "type": "choice",
-            "difficulty": -0.5,
-            "discrimination": 1.0,
-            "prompt_cn": "选择最合适的选项。",
-            "prompt_en": "She decided to ___ the meeting.",
-            "options": ["postpone", "cancel", "hold", "attend"],
-            "answer": "A",
-            "explanation": "postpone 表示“推迟”。",
-            "skills": ["vocabulary"],
-        }
-        valid_batches = [
-            json.dumps(
-                [
-                    {
-                        **question,
-                        "prompt_cn": (
-                            "选择最合适的选项。"
-                            if index % 3 == 0
-                            else "请根据上下文选出最佳答案。"
-                            if index % 3 == 1
-                            else "判断下面哪一项最符合句意。"
-                        ),
-                        "prompt_en": (
-                            f"Repair batch {batch_index} item {index}: "
-                            "she decided to ___ the meeting."
-                            if index % 3 == 0
-                            else f"In repair set {batch_index}, question {index}: "
-                            "they planned to ___ the proposal."
-                            if index % 3 == 1
-                            else f"Reading item {index} from repair {batch_index}: "
-                            "we need to ___ the deadline."
-                        ),
-                    }
-                    for index in range(5)
-                ],
-                ensure_ascii=False,
-            )
-            for batch_index in range(3)
-        ]
-        garbage = "抱歉，我无法生成题目。"
-        with tempfile.TemporaryDirectory() as temporary:
-            manager = AssessmentManager(Path(temporary))
-            config = {
-                "base_url": "https://example.invalid/v1",
-                "api_key": "fake",
-                "model": "fake-model",
-            }
-            with patch(
-                "assessment.call_model",
-                side_effect=[
-                    response
-                    for valid in valid_batches
-                    for response in (
-                        {"text": garbage, "calls": 1, "usage": {"total_tokens": 10}},
-                        {"text": valid, "calls": 1, "usage": {"total_tokens": 20}},
-                    )
-                ],
-            ):
-                view = manager.start("quick", models=[config], background=False)
-                manager._run_generation(view["session_id"])
-            self.assertEqual(len(manager._session["questions"]), 12)
-            self.assertEqual(manager._session["status"], "running")
 
 
 class NotebookTests(unittest.TestCase):
@@ -995,71 +482,130 @@ class DifficultyTests(unittest.TestCase):
         self.assertLessEqual(advanced_score, 3000)
 
 
-class RankProfileTests(unittest.TestCase):
-    def test_exam_promotes_and_protection_blocks_demotion(self):
+class RankEvidenceTests(unittest.TestCase):
+    def test_daily_evidence_can_promote_and_records_a_transition(self):
         with tempfile.TemporaryDirectory() as temporary:
             profile = LearnerProfile(Path(temporary))
-            exam = {
-                "kind": "standard",
-                "session_id": "s1",
-                "questions": 20,
-                "correct": 18,
-                "score": 1500.0,
-                "theta": 1.1,
-                "uncertainty": 0.2,
-                "confident": True,
-            }
-            outcome = profile.apply_exam(exam)
-            self.assertIn("promoted", outcome["events"])
-            self.assertEqual(profile.view()["transitions"][0]["reason"], "experience_gain")
-            self.assertGreater(outcome["delta"], 0)
-            # A bad quick exam inside the protection window cannot demote.
-            bad = {
-                "kind": "quick",
-                "session_id": "s2",
-                "questions": 12,
-                "correct": 2,
-                "score": 300.0,
-                "theta": -2.4,
-                "uncertainty": 0.4,
-                "confident": False,
-            }
-            before_bad = profile.score()
-            outcome2 = profile.apply_exam(bad)
-            self.assertLess(outcome2["delta"], 0)
-            self.assertLess(profile.score(), before_bad)
-            outcome3 = profile.apply_exam({**bad, "session_id": "s3"})
-            self.assertIn("demotion_blocked_by_protection", outcome3["events"])
+            self.assertEqual(profile.view()["rank"]["name"], "黄金 III")
+            profile.record_evidence(
+                {
+                    "practice_done": 10,
+                    "practice_correct": 10,
+                    "comprehension_done": 10,
+                    "comprehension_correct": 10,
+                }
+            )
+            outcome = profile.apply_daily_evidence()
+            self.assertTrue(outcome["updated"])
+            self.assertEqual(outcome["before_rank"], "黄金 III")
+            self.assertEqual(outcome["after_rank"], "白金 I")
+            self.assertEqual(outcome["events"], ["promoted"])
+            transition = outcome["profile"]["transitions"][0]
+            self.assertEqual(transition["reason"], "evidence_gain")
+            self.assertEqual(transition["from_rank"], "黄金 III")
+            self.assertEqual(transition["to_rank"], "白金 I")
 
-    def test_standard_exam_can_be_retaken_without_hard_cooldown(self):
+    def test_profile_view_drops_exam_history_and_keeps_evidence(self):
         with tempfile.TemporaryDirectory() as temporary:
-            profile = LearnerProfile(Path(temporary))
-            profile.apply_exam(
-                {
-                    "kind": "standard",
-                    "session_id": "s1",
-                    "questions": 20,
-                    "correct": 10,
-                    "score": 1200.0,
-                    "theta": 0.0,
-                    "uncertainty": 0.3,
-                    "confident": True,
-                }
+            view = LearnerProfile(Path(temporary)).view()
+            self.assertNotIn("last_exam_at", view)
+            self.assertNotIn("history", view)
+            for stale_key in ("freshness", "needs_recheck", "exam_stale"):
+                self.assertNotIn(stale_key, view["rank"])
+            self.assertIn("evidence_7d", view)
+            self.assertIn("transitions", view)
+
+    @staticmethod
+    def _stored_profile(root: Path, **overrides) -> None:
+        learning = root / "learning"
+        learning.mkdir(parents=True, exist_ok=True)
+        stored = {"profile_id": "local", "transitions": [], **overrides}
+        (learning / "profile.json").write_text(
+            json.dumps(stored, ensure_ascii=False), encoding="utf-8"
+        )
+
+    def test_score_history_uses_the_latest_transition_of_each_day(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            day = (datetime.now(timezone.utc).date() - timedelta(days=2)).isoformat()
+            self._stored_profile(
+                root,
+                hidden_score=1350.0,
+                rank="白金 II",
+                # Newest first, exactly as ``_record_transition`` stores them.
+                transitions=[
+                    {
+                        "id": "tr_new",
+                        "changed_at": f"{day}T10:00:00+00:00",
+                        "from_rank": "白金 I",
+                        "to_rank": "白金 II",
+                        "from_score": 1300.0,
+                        "to_score": 1350.0,
+                        "reason": "evidence_gain",
+                        "evidence": {},
+                    },
+                    {
+                        "id": "tr_old",
+                        "changed_at": f"{day}T08:00:00+00:00",
+                        "from_rank": "黄金 III",
+                        "to_rank": "白金 I",
+                        "from_score": 1250.0,
+                        "to_score": 1300.0,
+                        "reason": "evidence_gain",
+                        "evidence": {},
+                    },
+                ],
             )
-            outcome = profile.apply_exam(
-                {
-                    "kind": "standard",
-                    "session_id": "s2",
-                    "questions": 20,
-                    "correct": 17,
-                    "score": 1800.0,
-                    "theta": 1.8,
-                    "uncertainty": 0.25,
-                    "confident": True,
-                }
+            history = {
+                row["date"]: row["score"]
+                for row in LearnerProfile(root).score_history(5)
+            }
+            self.assertEqual(history[day], 1350.0)
+
+    def test_stale_stored_rank_is_resynced_and_never_recorded_as_a_demotion(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            # The retired exam flow could lower the score during a demotion
+            # watch while keeping the stored rank above it.
+            self._stored_profile(root, hidden_score=1300.0, rank="黄金 I")
+            profile = LearnerProfile(root)
+            self.assertEqual(profile.view()["rank"]["name"], "白金 II")
+            profile.record_evidence({"practice_done": 3, "practice_correct": 3})
+            outcome = profile.apply_daily_evidence()
+            self.assertGreater(outcome["delta"], 0)
+            self.assertEqual(outcome["before_rank"], "白金 II")
+            self.assertEqual(outcome["after_rank"], "白金 II")
+            self.assertEqual(outcome["events"], [])
+            self.assertEqual(outcome["profile"]["transitions"], [])
+
+    def test_legacy_assessment_fields_are_backed_up_before_they_are_dropped(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            legacy = {
+                "history": [{"session_id": "exam-1", "delta": 20}],
+                "last_exam_at": "2026-12-01T00:00:00+00:00",
+                "last_exam_kind": "standard",
+                "protection_until": "2026-12-08T00:00:00+00:00",
+                "promotion_watch": {},
+                "demotion_watch": {"since": "2026-12-02T00:00:00+00:00"},
+            }
+            self._stored_profile(root, hidden_score=1300.0, rank="白金 II", **legacy)
+            profile = LearnerProfile(root)
+            backup_path = root / "learning" / "profile.pre-assessment-removal.json"
+            self.assertTrue(backup_path.is_file())
+            backup = json.loads(backup_path.read_text(encoding="utf-8"))
+            for key, value in legacy.items():
+                self.assertEqual(backup[key], value)
+            profile.record_evidence({"practice_done": 1})
+            stored = json.loads(
+                (root / "learning" / "profile.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(outcome["profile"]["last_exam_kind"], "standard")
-            self.assertEqual(outcome["profile"]["history"][0]["session_id"], "s2")
+            for key in legacy:
+                self.assertNotIn(key, stored)
+            # The one-time backup keeps the original legacy data.
+            self.assertEqual(
+                json.loads(backup_path.read_text(encoding="utf-8")), backup
+            )
 
 
 class StatsTests(unittest.TestCase):

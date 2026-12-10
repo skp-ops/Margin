@@ -30,7 +30,6 @@ import api_routes
 import study_bridge
 from batches import BatchManager
 from article_index import ArticleIndex
-from assessment import AssessmentError, AssessmentManager, TEST_LENGTHS
 from annotations import AnnotationError, AnnotationManager
 from common import utc_date
 from data_safety import DataSafetyError, DataSafetyManager
@@ -98,7 +97,6 @@ SERVER_CODE_FINGERPRINT = _code_fingerprint()
 MAX_REQUEST_BYTES = 30 * 1024 * 1024
 _LIBRARY_LOCK = threading.RLock()
 _BUDGET_LOCK = threading.RLock()
-_EXAM_APPLY_LOCK = threading.RLock()
 REQUEST_GUARD = LocalRequestGuard()
 SECRET_STORE = KeychainSecretStore()
 
@@ -284,74 +282,6 @@ JOBS = AnalysisJobManager(
 BATCHES = BatchManager(JOBS, DATA_ROOT / "batches")
 
 
-def _exam_generation_update(session: dict) -> None:
-    """Mirror exam question generation into the shared job center."""
-    job_id = f"exam-{session.get('session_id')}"
-    generation = (
-        session.get("generation")
-        if isinstance(session.get("generation"), dict)
-        else {}
-    )
-    status_map = {
-        "generating": "running",
-        "running": "completed",
-        "finished": "completed",
-        "failed": "failed",
-        "abandoned": "canceled",
-    }
-    job_status = status_map.get(session.get("status"), "running")
-    JOBS.update_external(
-        job_id,
-        status=job_status,
-        stage=generation.get("stage") or str(session.get("status") or ""),
-        progress=int(generation.get("progress") or 0),
-        usage=generation.get("usage") or {},
-        calls=int(generation.get("calls") or 0),
-        estimated_cost=float(generation.get("estimated_cost") or 0),
-        currency=generation.get("currency") or "USD",
-        error=generation.get("error") or "",
-        completed_at=session.get("completed_at") or "",
-    )
-
-
-def _track_exam_job(session: dict, kind: str) -> None:
-    """Register an exam question-generation session in the job center."""
-    if session.get("status") != "generating":
-        return
-    generation = session.get("generation") or {}
-    JOBS.track(
-        {
-            "id": f"exam-{session['session_id']}",
-            "batch_id": "",
-            "status": "running",
-            "stage": "正在生成题目",
-            "progress": 1,
-            "title_hint": f"能力测试出题（{kind}）",
-            "analysis_depth": "standard",
-            "model": generation.get("model") or "",
-            "model_chain": [],
-            "model_attempts": [],
-            "attempt_count": 0,
-            "usage": generation.get("usage") or {},
-            "calls": 0,
-            "estimated_cost": 0.0,
-            "currency": generation.get("currency") or "USD",
-            "created_at": session.get("started_at") or "",
-            "started_at": session.get("started_at") or "",
-            "completed_at": "",
-            "error": "",
-            "details": "",
-            "warnings": [],
-            "article": None,
-        }
-    )
-
-
-ASSESSMENT = AssessmentManager(
-    DATA_ROOT,
-    usage_ledger=USAGE_LEDGER,
-    on_generation_update=_exam_generation_update,
-)
 PROFILE = LearnerProfile(DATA_ROOT)
 DIFFICULTY = DifficultyIndex(DATA_ROOT)
 ARTICLE_INDEX = ArticleIndex(DATA_ROOT)
@@ -414,7 +344,6 @@ def _sync_search_index(library: StudyLibrary, *, force: bool = False) -> dict:
         notebook_items=NOTEBOOK.items(),
         patterns=NOTEBOOK.patterns(),
         annotations=ANNOTATIONS.all(),
-        assessment_mistakes=ASSESSMENT.mistakes(),
         wrong_attempts=LEARNING_STATE.wrong_attempts(),
         force=force,
     )
@@ -422,18 +351,13 @@ def _sync_search_index(library: StudyLibrary, *, force: bool = False) -> dict:
 
 def _reload_persistent_state_services() -> None:
     """Rebind state services after restoring files from a snapshot."""
-    global USAGE_LEDGER, ASSESSMENT, PROFILE, DIFFICULTY, ARTICLE_INDEX, SEARCH_INDEX
+    global USAGE_LEDGER, PROFILE, DIFFICULTY, ARTICLE_INDEX, SEARCH_INDEX
     global NOTEBOOK, ANNOTATIONS, STATS
     global LEARNING_STATE, PLAN, QA, IMPORT_SERVICE, WEEKLY
     global DICTIONARY_REGISTRY, HTML_EXPORT
     data_root = DATA_SAFETY.data_root
     USAGE_LEDGER = UsageLedger(data_root / "usage" / "ledger.json")
     JOBS._usage_ledger = USAGE_LEDGER
-    ASSESSMENT = AssessmentManager(
-        data_root,
-        usage_ledger=USAGE_LEDGER,
-        on_generation_update=_exam_generation_update,
-    )
     PROFILE = LearnerProfile(data_root)
     DIFFICULTY = DifficultyIndex(data_root)
     ARTICLE_INDEX = ArticleIndex(data_root)
@@ -768,51 +692,6 @@ def _live_dictionary_search_result(term: str) -> dict | None:
         "route": "#/notebook",
         "match_rank": 3,
     }
-
-
-def _article_exam_questions(data: dict, article_id: str, title: str) -> list[dict]:
-    """Convert an article's auto-scorable exercises into exam questions."""
-    questions: list[dict] = []
-
-    def convert(exercise: dict) -> dict | None:
-        if not isinstance(exercise, dict):
-            return None
-        qtype = str(exercise.get("type") or "")
-        options = exercise.get("options") if isinstance(exercise.get("options"), list) else []
-        answer = str(exercise.get("answer") or "").upper()
-        if qtype not in {"choice", "cloze"} or len(options) not in {3, 4}:
-            return None
-        if answer not in {"A", "B", "C", "D"}:
-            return None
-        return {
-            "id": f"q_art_{article_id}_{len(questions) + 1}",
-            "type": qtype,
-            "prompt_cn": str(exercise.get("prompt_cn") or ""),
-            "prompt_en": str(exercise.get("prompt_en") or ""),
-            "options": [
-                {"id": "ABCD"[index], "text": str(option), "correct": "ABCD"[index] == answer}
-                for index, option in enumerate(options)
-            ],
-            "answer": answer,
-            "explanation": str(exercise.get("explanation") or ""),
-            "skills": ["article", qtype],
-            "judge": "auto",
-            "source": "article",
-            "source_article_id": article_id,
-        }
-
-    for paragraph in data.get("paragraphs") if isinstance(data.get("paragraphs"), list) else []:
-        if not isinstance(paragraph, dict):
-            continue
-        for exercise in paragraph.get("exercises") or []:
-            item = convert(exercise)
-            if item:
-                questions.append(item)
-    for exercise in data.get("exercises") or []:
-        item = convert(exercise)
-        if item:
-            questions.append(item)
-    return questions
 
 
 def _inject_notebook_collector(study_html: str, data: dict, article_id: str) -> str:
@@ -1207,73 +1086,6 @@ def _article_with_rank(entry: dict, library: StudyLibrary) -> dict:
     return result
 
 
-def _apply_exam_result(result: dict) -> dict | None:
-    """Apply one completed exam exactly once and return rank-change details."""
-    with _EXAM_APPLY_LOCK:
-        session = result.get("session") or {}
-        session_id = str(session.get("session_id") or "")
-        history = PROFILE.view().get("history") or []
-        existing = next(
-            (
-                record
-                for record in history
-                if str(record.get("session_id") or "") == session_id
-            ),
-            None,
-        )
-        if existing:
-            return {
-                "already_applied": True,
-                "events": [],
-                "before_score": existing.get("before_score"),
-                "after_score": existing.get("after_score"),
-                "delta": existing.get("delta"),
-                "experience": {
-                    "accuracy": existing.get("accuracy"),
-                    "difficulty_avg": existing.get("difficulty_avg"),
-                },
-                "profile": PROFILE.view(),
-            }
-        if result.get("counted", 0) < 8:
-            return None
-        rank_result = PROFILE.apply_exam(
-            {
-                "session_id": session_id,
-                "kind": str(session.get("kind") or "standard"),
-                "started_at": str(session.get("started_at") or ""),
-                "questions": int(result.get("counted") or 0),
-                "correct": int(result.get("correct") or 0),
-                "score": float(result.get("score") or 0),
-                "theta": float(result.get("theta") or 0),
-                "uncertainty": float(result.get("uncertainty") or 1),
-                "confident": bool(result.get("confident")),
-                "answers": [
-                    record
-                    for record in (session.get("answered") or [])
-                    if isinstance(record, dict)
-                ],
-            }
-        )
-        STATS.record_activity(
-            {
-                "exercises_done": int(result.get("counted") or 0),
-                "exercises_correct": int(result.get("correct") or 0),
-            }
-        )
-        return rank_result
-
-
-def _backfill_finished_exam() -> None:
-    """Recover a completed exam whose rank write was missed before restart."""
-    try:
-        result = ASSESSMENT.result()
-    except AssessmentError:
-        return
-    session = result.get("session") or {}
-    if session.get("status") == "finished":
-        _apply_exam_result(result)
-
-
 def _today_plan(
     *,
     local_date: Any = "",
@@ -1375,15 +1187,10 @@ def _dashboard_overview() -> dict:
                 4,
                 entries=entries,
             ),
-            "needs_recheck": profile["rank"].get("needs_recheck"),
-            "promotion_watch": profile.get("promotion_watch") or {},
         },
         "profile": {
             "last_transition": (
                 profile["transitions"][0] if profile.get("transitions") else None
-            ),
-            "last_exam": (
-                profile["history"][0] if profile.get("history") else None
             ),
             "uncertainty": profile.get("uncertainty"),
             "recommended_depth": profile["rank"].get("recommended_depth"),
@@ -1655,14 +1462,6 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 {"key": key, "name": name, "min_score": low, "max_score": high}
                 for key, name, low, high in RANK_LADDER
             ],
-            "assessment": {
-                "question_source": "auto",
-                "question_sources": ["auto", "local", "model"],
-                "quick_uses_local_by_default": True,
-                "test_lengths": TEST_LENGTHS,
-                "max_generation_calls_default": 18,
-                "repair_after_generation_failure": True,
-            },
             "batch_dir": str(DATA_ROOT / "batches"),
             "job_persistence": str(DATA_ROOT / "jobs" / "jobs.json"),
         }
@@ -1738,7 +1537,6 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             RankError,
             NotebookError,
             AnnotationError,
-            AssessmentError,
         ) as exc:
             self._send_error_json(getattr(exc, "status", 400), str(exc))
         except SecretStoreError as exc:
@@ -1781,7 +1579,6 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             RankError,
             NotebookError,
             AnnotationError,
-            AssessmentError,
             SearchIndexError,
             QAServiceError,
         ) as exc:
@@ -1939,7 +1736,6 @@ def main() -> None:
         DATA_SAFETY.prune_snapshots()
     except Exception as exc:
         print(f"Daily state snapshot skipped: {exc}", file=sys.stderr)
-    _backfill_finished_exam()
     url = f"http://{args.host}:{args.port}"
     try:
         server = WorkbenchServer((args.host, args.port), WorkbenchHandler)

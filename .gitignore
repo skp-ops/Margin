@@ -4,9 +4,6 @@
 # Local runtime and private learning data
 data/*
 !data/schema.json
-!data/questions/
-data/questions/*
-!data/questions/dictionary.json
 learning/
 awesome-english-ebooks/
 *.epub

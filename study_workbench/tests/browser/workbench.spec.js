@@ -129,7 +129,7 @@ test("session-only API keys do not cross top-level browsing contexts", async ({ 
   expect(loaded.localKey).toBeNull();
 });
 
-test("article list and assessment options support arrow-key navigation", async ({ page }) => {
+test("article list supports arrow-key navigation", async ({ page }) => {
   await waitForStartup(page);
   const articles = page.locator("#articleList .article-item");
   await articles.nth(0).focus();
@@ -137,51 +137,6 @@ test("article list and assessment options support arrow-key navigation", async (
   await expect(articles.nth(1)).toBeFocused();
   await page.keyboard.press("End");
   await expect(articles.last()).toBeFocused();
-
-  await page.route("**/api/assessment/next", async (route) => {
-    await route.fulfill({
-      status: 404,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "no active assessment" }),
-    });
-  });
-  await page.route("**/api/assessment/start", async (route) => {
-    await route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({
-        session_id: "browser-test",
-        kind: "quick",
-        length: 2,
-        status: "running",
-        answered: [],
-        source_counts: { local: 2, model: 0, article: 0 },
-        generation: { progress: 100, generated: 2, total: 2, stage: "本地题库已就绪" },
-        current: {
-          id: "q-browser-1",
-          type: "choice",
-          difficulty: 0,
-          source: "local",
-          calibration_status: "initial",
-          prompt_cn: "选择正确答案。",
-          prompt_en: "The policy will ___ the risk.",
-          options: [
-            { id: "A", text: "reduce" },
-            { id: "B", text: "expand" },
-            { id: "C", text: "ignore" },
-          ],
-        },
-      }),
-    });
-  });
-  await page.evaluate(() => window.showAssessmentView());
-  await page.locator('[data-exam-kind="quick"]').focus();
-  await page.keyboard.press("Enter");
-  const options = page.locator(".assessment-option");
-  await expect(options).toHaveCount(3);
-  await options.nth(0).focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(options.nth(1)).toBeFocused();
 });
 
 test("mobile sidebar opens with focus and Escape returns it to the trigger", async ({ page }) => {
@@ -193,18 +148,6 @@ test("mobile sidebar opens with focus and Escape returns it to the trigger", asy
   await page.keyboard.press("Escape");
   await expect(page.locator("body")).not.toHaveClass(/sidebar-open/);
   await expect(page.locator("#openSidebar")).toBeFocused();
-});
-
-test("mobile assessment page has no horizontal overflow", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await waitForStartup(page);
-  await page.evaluate(() => window.showAssessmentView());
-  await expect(page.getByRole("heading", { name: "英语能力测试" })).toBeFocused();
-  const dimensions = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1);
 });
 
 test("mobile import manager has no horizontal overflow", async ({ page }) => {
@@ -1982,7 +1925,7 @@ test("annotation list writes a local browser mirror for offline reading", async 
   expect(Array.isArray(mirror)).toBe(true);
 });
 
-test("learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and rank-based assessment entry", async ({ page }) => {
+test("learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and the rank card", async ({ page }) => {
   await waitForStartup(page);
   const uid = await page.evaluate(
     () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
@@ -2064,7 +2007,6 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
             name: "黄金 I",
             hidden_score: 1480,
             progress_to_next: 0.42,
-            freshness: "今天",
             description: "能稳定理解常见论证。",
           },
           accuracy_by_type_7d: {},
@@ -2187,10 +2129,9 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
   expect(toolbarPositions.resetRight).toBeLessThanOrEqual(toolbarPositions.layoutLeft);
   expect(toolbarPositions.refreshRight).toBeLessThanOrEqual(toolbarPositions.layoutLeft);
   await expect(
-    page.locator("#openAssessment, #openNotebook, #openPatterns, #openInsightsBoard")
+    page.locator("#openNotebook, #openPatterns, #openInsightsBoard")
   ).toHaveCount(0);
   await expect(page.locator("#statsGrid .stats-card")).toHaveCount(15);
-  await expect(page.locator('[data-stats-card="assessment"]')).toHaveCount(0);
   await expect(page.locator("#vocabularyCardGrid .vocab-card")).toHaveCount(2);
   await expect(page.locator("#statsPatternGrid .stats-pattern-card")).toHaveCount(1);
   await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(1);
@@ -2492,15 +2433,8 @@ test("learning dashboard cards can be freely resized by dragging the corner hand
   ).toHaveAttribute("data-span", persistedSpan);
 });
 
-test("learning dashboard filters cards and opens assessment from the rank card", async ({ page }) => {
+test("learning dashboard filters cards and keeps the rank card", async ({ page }) => {
   await waitForStartup(page);
-  await page.route("**/api/assessment/next", async (route) => {
-    await route.fulfill({
-      status: 404,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "没有正在作答的测试。" }),
-    });
-  });
   await page.click("#learningStatsButton");
   await page.waitForSelector("#statsGrid");
   await page.click('[data-stats-filter="assets"]');
@@ -2511,9 +2445,7 @@ test("learning dashboard filters cards and opens assessment from the rank card",
   );
   expect(visibleAssets).toEqual(["vocabulary", "patterns"]);
   await page.click('[data-stats-filter="all"]');
-  await page.click("#learningRankRow [data-start-assessment]");
-  await expect(page.locator("#assessmentView")).toBeVisible();
-  await expect(page.locator("#assessmentStartPanel")).toBeVisible();
+  await expect(page.locator("#learningRankRow .rank-card")).toHaveCount(1);
 });
 
 test("data center migration preview calls the preview endpoint without the old missing-route error", async ({ page }) => {
@@ -2576,12 +2508,11 @@ test("data center migration preview calls the preview endpoint without the old m
   await expect(page.locator(".toast.is-error, .toast.error")).toHaveCount(0);
 });
 
-test("learning map uses the rank showcase without an assessment card and keeps compact vocabulary and weekly toolbars", async ({ page }) => {
+test("learning map uses the rank showcase and keeps compact vocabulary and weekly toolbars", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 1000 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
   await page.waitForSelector("#statsGrid.is-ready");
-  await expect(page.locator('[data-stats-card="assessment"]')).toHaveCount(0);
   await expect(page.locator("#learningRankRow .rank-card")).toHaveCount(1);
   await expect(page.locator(".vocabulary-tools .vocabulary-search")).toBeVisible();
   await expect(page.locator(".vocabulary-filter-group .vocabulary-select")).toHaveCount(2);
@@ -2908,11 +2839,9 @@ test("learning map uses the homepage-style rank showcase and makes the vocabular
       searchHeight: Math.round(search.height),
       searchWidth: Math.round(search.width),
       particles: document.querySelectorAll("#learningRankRow .rank-particles i").length,
-      assessmentCards: document.querySelectorAll('[data-stats-card="assessment"]').length,
     };
   });
   expect(dimensions.particles).toBe(8);
-  expect(dimensions.assessmentCards).toBe(0);
   await expect(page.locator("#learningView > .learning-scroll > h1")).toHaveClass(/sr-only/);
   await expect(page.locator(".learning-header p")).toHaveCount(0);
   await expect(page.locator(".stats-layout-hint, #statsLayoutHint")).toHaveCount(0);

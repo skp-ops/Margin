@@ -22,7 +22,7 @@
       articleId: "",
     }));
     const jobs = (state.jobs || [])
-      .filter((job) => !job.batch_id && !String(job.id || "").startsWith("exam-"))
+      .filter((job) => !job.batch_id)
       .map((job) => ({
         id: job.id,
         kind: "单篇解析",

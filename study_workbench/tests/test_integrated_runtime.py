@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -55,6 +56,38 @@ class IntegratedStudyRuntimeTests(unittest.TestCase):
         self.assertNotIn("Path.home()", source)
         self.assertNotIn(".codex", source)
         self.assertNotIn(".Codex", source)
+
+
+class LauncherContractTests(unittest.TestCase):
+    def test_launcher_default_port_matches_server_and_documentation(self):
+        workspace = APP_DIR.parent
+        launcher = (workspace / "launch.sh").read_text(encoding="utf-8")
+        launcher_port = re.search(
+            r'WORKBENCH_PORT="\$\{WORKBENCH_PORT:-(\d+)\}"', launcher
+        )
+        self.assertIsNotNone(launcher_port, "launch.sh must set a default port")
+        port = launcher_port.group(1)
+
+        server_source = (APP_DIR / "server.py").read_text(encoding="utf-8")
+        server_port = re.search(
+            r'"--port",\s*type=int,\s*default=(\d+)', server_source
+        )
+        self.assertIsNotNone(server_port, "server.py must declare a default port")
+        self.assertEqual(port, server_port.group(1))
+
+        # A launcher on another port would start a second instance next to a
+        # running one and send readers to an address nothing serves.
+        for readme in (workspace / "README.md", APP_DIR / "README.md"):
+            with self.subTest(readme=readme.name):
+                self.assertIn(
+                    f"http://127.0.0.1:{port}", readme.read_text(encoding="utf-8")
+                )
+
+    def test_launcher_keeps_lf_line_endings(self):
+        raw = (APP_DIR.parent / "launch.sh").read_bytes()
+        self.assertNotIn(b"\r\n", raw)
+        attributes = (APP_DIR.parent / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("*.sh text eol=lf", attributes)
 
 
 if __name__ == "__main__":

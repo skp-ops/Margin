@@ -6,6 +6,7 @@ explicit expected-failure markers have been removed as the features landed.
 
 from __future__ import annotations
 
+import gc
 import json
 import shutil
 import sqlite3
@@ -497,6 +498,7 @@ class PortableSnapshotRegression(unittest.TestCase):
             with sqlite3.connect(source_root / "data" / "learning" / "workbench.db") as db:
                 db.execute("CREATE TABLE progress (article_uid TEXT PRIMARY KEY, value INTEGER)")
                 db.execute("INSERT INTO progress VALUES ('art_one', 42)")
+            db.close()
 
             source = DataSafetyManager(source_root, data_root=source_root)
             snapshot = source.create_snapshot(label="portable", include_articles=True)
@@ -538,6 +540,8 @@ class PortableSnapshotRegression(unittest.TestCase):
                     ).fetchone()[0],
                     42,
                 )
+            db.close()
+            gc.collect()
 
 
 if __name__ == "__main__":

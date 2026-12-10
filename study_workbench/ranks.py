@@ -1,6 +1,6 @@
 """Valorant-style rank ladder for the 0-3000 hidden score.
 
-Pure functions with no I/O: shared by ``assessment.py`` and ``rank.py``.
+Pure functions with no I/O: shared by ``rank.py`` and the difficulty index.
 """
 
 from __future__ import annotations

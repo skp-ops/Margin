@@ -16,6 +16,10 @@ from persistence import UsageLedger, atomic_write_json, recover_json_file
 from prompts import PROMPT_VERSION
 
 
+# Job id prefix used by the retired capability-assessment question generation.
+LEGACY_EXAM_JOB_PREFIX = "exam-"
+
+
 class AnalysisJobManager:
     """Run analyses sequentially while exposing safe, serializable status."""
 
@@ -57,6 +61,11 @@ class AnalysisJobManager:
             return
         for raw in rows:
             if not isinstance(raw, dict) or not raw.get("id"):
+                continue
+            if str(raw.get("id")).startswith(LEGACY_EXAM_JOB_PREFIX):
+                # Retired capability-assessment generation jobs. The frontend no
+                # longer filters them, so drop them here instead of surfacing
+                # them as single-article analysis jobs after the upgrade.
                 continue
             job = dict(raw)
             if job.get("saved_input"):
@@ -213,19 +222,6 @@ class AnalysisJobManager:
         with self._lock:
             job = self._jobs.get(job_id)
             return self._public(job, include_details=True) if job else None
-
-    def track(self, job: dict) -> dict:
-        """Register an externally driven job (e.g. exam question generation)
-        so it appears in the job center with live progress."""
-        with self._lock:
-            self._jobs[str(job["id"])] = dict(job)
-            self._prune_locked()
-            self._persist_locked()
-        return self._public(job)
-
-    def update_external(self, job_id: str, **changes: Any) -> None:
-        """Update an externally driven job from another subsystem."""
-        self._update(job_id, **changes)
 
     def list(self) -> list[dict]:
         with self._lock:

@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -297,15 +298,40 @@ class DataSafetyManager:
         return sorted(set(files))
 
     @staticmethod
-    def _copy_sqlite(source: Path, destination: Path) -> None:
+    def _replace_with_retry(source: Path, destination: Path, attempts: int = 6) -> None:
+        """Move a file into place even if the OS briefly keeps a handle open."""
+        for attempt in range(attempts):
+            try:
+                os.replace(source, destination)
+                return
+            except PermissionError:
+                if attempt == attempts - 1:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+
+    @classmethod
+    def _copy_sqlite(cls, source: Path, destination: Path) -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_name(destination.name + ".snapshot-tmp")
         if temporary.exists():
             temporary.unlink()
-        with sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=15) as src:
-            with sqlite3.connect(temporary, timeout=15) as dst:
-                src.backup(dst)
-        os.replace(temporary, destination)
+        try:
+            # ``with sqlite3.connect(...)`` only manages the transaction; the
+            # connection itself stays open until garbage collection. On Windows
+            # an open handle blocks ``os.replace`` with WinError 32, so both
+            # connections must be closed explicitly before swapping the file in.
+            with closing(
+                sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=15)
+            ) as src:
+                with closing(sqlite3.connect(temporary, timeout=15)) as dst:
+                    src.backup(dst)
+            cls._replace_with_retry(temporary, destination)
+        finally:
+            if temporary.exists():
+                try:
+                    temporary.unlink()
+                except OSError:
+                    pass
 
     @staticmethod
     def _is_sqlite(path: Path) -> bool:
@@ -359,9 +385,13 @@ class DataSafetyManager:
                 }
                 atomic_write_json(temporary / "manifest.json", manifest)
                 os.replace(temporary, destination)
-            except Exception:
+            except Exception as exc:
                 if temporary.exists():
                     shutil.rmtree(temporary, ignore_errors=True)
+                if isinstance(exc, OSError):
+                    raise DataSafetyError(
+                        f"创建数据快照失败，请稍后重试：{exc}", 409
+                    ) from exc
                 raise
             atomic_write_json(
                 self.latest_root / "manifest.json",
@@ -633,7 +663,9 @@ class DataSafetyManager:
             if not path.is_file() or not self._is_sqlite(path):
                 continue
             try:
-                with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5) as db:
+                with closing(
+                    sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+                ) as db:
                     check = db.execute("PRAGMA quick_check").fetchone()
                 db_checks.append(
                     {
