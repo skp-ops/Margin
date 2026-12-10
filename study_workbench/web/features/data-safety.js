@@ -29,45 +29,32 @@
     return article.title_cn || article.title_en || article.title || "未命名精读";
   }
 
-  window.articleRankLabel = function articleRankLabel(article) {
-    return article.recommended_rank || "段位待计算";
+  window.LEVEL_TIER_COUNT = 9;
+  window.LEVELS_PER_TIER = 111;
+
+  window.levelTierFor = function levelTierFor(level) {
+    const numeric = Math.max(1, Math.floor(Number(level) || 1));
+    return Math.min(window.LEVEL_TIER_COUNT - 1, Math.floor((numeric - 1) / window.LEVELS_PER_TIER));
   }
 
-  window.rankKeyFor = function rankKeyFor(value) {
-    const raw = String(value?.key || value || "").trim().toLowerCase();
-    const direct = [
-      "iron",
-      "bronze",
-      "silver",
-      "gold",
-      "platinum",
-      "diamond",
-      "ascendant",
-      "immortal",
-      "radiant",
-    ].find((key) => raw.includes(key));
-    if (direct) return direct;
-    const labels = {
-      "黑铁": "iron",
-      "青铜": "bronze",
-      "白银": "silver",
-      "黄金": "gold",
-      "白金": "platinum",
-      "钻石": "diamond",
-      "超凡": "ascendant",
-      "神话": "immortal",
-      "辐能": "radiant",
-    };
-    return Object.entries(labels).find(([label]) => raw.includes(label))?.[1] || "iron";
+  window.levelIconMarkup = function levelIconMarkup(level, className = "") {
+    const tier = levelTierFor(level);
+    return `<svg class="${escapeHTML(className)}" viewBox="0 0 64 64" aria-hidden="true"><use href="#level-tier-${tier}"/></svg>`;
   }
 
-  window.rankIconMarkup = function rankIconMarkup(value, className = "") {
-    const key = rankKeyFor(value);
-    return `<svg class="${escapeHTML(className)}" viewBox="0 0 64 64" aria-hidden="true"><use href="#rank-${key}"/></svg>`;
+  window.difficultyFitLabel = function difficultyFitLabel(article) {
+    return (
+      {
+        below: "低于你",
+        match: "适合你",
+        above: "高于你",
+      }[article?.difficulty_fit] || "难度待计算"
+    );
   }
 
-  window.rankMiniBadgeMarkup = function rankMiniBadgeMarkup(value, label) {
-    return `${rankIconMarkup(value)}<span>${escapeHTML(label || "段位待计算")}</span>`;
+  window.difficultyBadgeMarkup = function difficultyBadgeMarkup(article) {
+    const fit = article?.difficulty_fit || "";
+    return `<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#i-level"/></svg><span>${escapeHTML(difficultyFitLabel(article))}</span>`;
   }
 
   window.articleSubtitle = function articleSubtitle(article) {

@@ -9,7 +9,9 @@
   const STATS_FEED_PAGE_SIZE = 12;
   const STATS_DEFAULT_ORDER = [
     "overview",
-    "rank",
+    "level",
+    "achievements",
+    "retest",
     "weekly",
     "trend",
     "accuracy",
@@ -26,7 +28,9 @@
   ];
   const STATS_DEFAULT_SPANS = {
     overview: 12,
-    rank: 4,
+    level: 4,
+    achievements: 4,
+    retest: 4,
     weekly: 8,
     trend: 8,
     accuracy: 4,
@@ -43,7 +47,9 @@
   };
   const STATS_PREVIOUS_DEFAULT_SPANS = {
     overview: 12,
-    rank: 6,
+    level: 6,
+    achievements: 6,
+    retest: 6,
     weekly: 12,
     trend: 12,
     accuracy: 6,
@@ -118,9 +124,32 @@
     } catch (_) {}
   }
 
+  function migrateStoredStatsLayout(stored) {
+    if (!stored || typeof stored !== "object") return stored;
+    const rename = (map) => {
+      if (!map || typeof map !== "object" || !("rank" in map)) return map;
+      const next = { ...map };
+      if (!("level" in next)) next.level = next.rank;
+      delete next.rank;
+      return next;
+    };
+    return {
+      ...stored,
+      order: Array.isArray(stored.order)
+        ? stored.order.map((id) => (id === "rank" ? "level" : id))
+        : stored.order,
+      spans: rename(stored.spans),
+      sizes: rename(stored.sizes),
+      collapsed: rename(stored.collapsed),
+      positions: rename(stored.positions),
+      z: rename(stored.z),
+    };
+  }
+
   function mergeStatsLayout(stored) {
     const merged = defaultStatsLayout();
     if (!stored) return merged;
+    stored = migrateStoredStatsLayout(stored);
     const known = new Set(STATS_DEFAULT_ORDER);
     const order = Array.isArray(stored.order)
       ? stored.order.filter((id) => known.has(id))

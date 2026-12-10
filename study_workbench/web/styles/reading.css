@@ -307,7 +307,7 @@
   font-size: var(--font-caption);
 }
 
-.article-rank-badge {
+.article-difficulty-badge {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -324,7 +324,7 @@
   white-space: nowrap;
 }
 
-.article-rank-badge svg {
+.article-difficulty-badge svg {
   width: 13px;
   height: 13px;
   stroke-width: 2.2;
@@ -642,7 +642,7 @@
   outline-offset: 2px;
 }
 
-.management-rank {
+.management-difficulty {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -656,7 +656,7 @@
   white-space: nowrap;
 }
 
-.management-rank svg {
+.management-difficulty svg {
   width: 14px;
   height: 14px;
   stroke-width: 2.1;

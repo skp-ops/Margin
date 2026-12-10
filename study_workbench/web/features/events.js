@@ -880,20 +880,20 @@
       if (article) selectArticle(article.dataset.openArticle);
     });
     $("#dashboardCards").addEventListener("pointermove", (event) => {
-      const card = event.target.closest("[data-rank-card]");
+      const card = event.target.closest("[data-level-card]");
       if (!card) return;
       const rect = card.getBoundingClientRect();
       card.style.setProperty("--pointer-x", `${((event.clientX - rect.left) / rect.width) * 100}%`);
       card.style.setProperty("--pointer-y", `${((event.clientY - rect.top) / rect.height) * 100}%`);
     });
     $("#dashboardCards").addEventListener("pointerout", (event) => {
-      const card = event.target.closest("[data-rank-card]");
+      const card = event.target.closest("[data-level-card]");
       if (!card || card.contains(event.relatedTarget)) return;
       card.style.removeProperty("--pointer-x");
       card.style.removeProperty("--pointer-y");
     });
-    $("#learningRankRow").addEventListener("pointermove", (event) => {
-      const card = event.target.closest("[data-rank-card]");
+    $("#learningLevelRow").addEventListener("pointermove", (event) => {
+      const card = event.target.closest("[data-level-card]");
       if (!card) return;
       const rect = card.getBoundingClientRect();
       card.style.setProperty(
@@ -905,11 +905,17 @@
         `${((event.clientY - rect.top) / rect.height) * 100}%`
       );
     });
-    $("#learningRankRow").addEventListener("pointerout", (event) => {
-      const card = event.target.closest("[data-rank-card]");
+    $("#learningLevelRow").addEventListener("pointerout", (event) => {
+      const card = event.target.closest("[data-level-card]");
       if (!card || card.contains(event.relatedTarget)) return;
       card.style.removeProperty("--pointer-x");
       card.style.removeProperty("--pointer-y");
+    });
+    $("#retestPanel").addEventListener("click", (event) => {
+      if (event.target.closest("[data-retest-start]")) openRetestDialog();
+    });
+    $("#retestForm").addEventListener("submit", (event) => {
+      void submitRetest(event);
     });
     document.addEventListener("keydown", (event) => {
       const modifier = event.metaKey || event.ctrlKey;

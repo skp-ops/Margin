@@ -73,11 +73,6 @@ def index_entry(index: int, *, uid: str = "", modified: str = "") -> dict:
         "duplicate_of_uid": "",
         "_difficulty": {
             "score": score,
-            "recommended_rank": {
-                "key": "silver",
-                "index": 3,
-                "full_name": "白银 III",
-            },
             "lexical": 1000.0,
             "syntax": 1000.0,
             "abstraction": 1000.0,

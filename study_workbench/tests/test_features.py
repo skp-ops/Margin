@@ -4,7 +4,6 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -18,8 +17,17 @@ from prompts import (  # noqa: E402
     default_exercise_count,
     normalize_analysis_depth,
 )
-from rank import LearnerProfile  # noqa: E402
-from ranks import next_rank, progress_to_next, score_to_rank  # noqa: E402
+from levels import (  # noqa: E402
+    MAX_LEVEL,
+    difficulty_factor,
+    difficulty_fit,
+    legacy_score_to_xp,
+    level_for_xp,
+    level_progress,
+    update_ability,
+    xp_for_level,
+)
+from profile import DAILY_XP_CAP, LearnerProfile  # noqa: E402
 from stats import StatsAggregator  # noqa: E402
 
 
@@ -233,8 +241,8 @@ class FrontendLayoutTests(unittest.TestCase):
         self.assertNotIn("rankHistoryChartSVG", script)
         self.assertNotIn("HIDDEN SCORE TIMELINE", script)
         self.assertNotIn(".rank-chart-", css)
-        self.assertIn("article-rank-badge", script)
-        self.assertIn("management-rank", script)
+        self.assertIn("article-difficulty-badge", script)
+        self.assertIn("management-difficulty", script)
         self.assertIn("--sidebar-width: 380px", css)
         self.assertIn('id="sidebarWidthResize"', html)
         self.assertIn('id="sidebarRecentResize"', html)
@@ -255,20 +263,47 @@ class FrontendLayoutTests(unittest.TestCase):
         self.assertIn("recentHeight", script)
         self.assertIn(".sidebar-recent-panel {", css)
         self.assertIn("flex: 0 0 var(--sidebar-recent-height);", css)
-        self.assertIn(".dashboard-cards > .rank-card { grid-column: span 2; }", css)
-        for key in (
-            "iron",
-            "bronze",
-            "silver",
-            "gold",
-            "platinum",
-            "diamond",
-            "ascendant",
-            "immortal",
-            "radiant",
+        self.assertIn(".dashboard-cards > .level-card { grid-column: span 2; }", css)
+        for tier in range(9):
+            self.assertIn(f'id="level-tier-{tier}"', html)
+            self.assertIn(f".level-theme-{tier}", css)
+
+    def test_level_xp_and_retest_surfaces_are_wired(self):
+        html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
+        script = frontend_script_text()
+        css = frontend_style_text()
+        for control_id in (
+            "learningLevelRow",
+            "achievementsPanel",
+            "retestPanel",
+            "retestDialog",
+            "retestForm",
+            "retestQuestions",
+            "retestResults",
         ):
-            self.assertIn(f'id="rank-{key}"', html)
-            self.assertIn(f".rank-theme-{key}", css)
+            self.assertIn(f'id="{control_id}"', html)
+        for endpoint in ("/api/profile", "/api/retest/next", "/api/retest/submit"):
+            self.assertIn(endpoint, script)
+        for marker in (
+            "levelShowcaseMarkup",
+            "applyXpPayload",
+            "data-level-card",
+            "data-retest-start",
+            "PARAGRAPH_DWELL_MS",
+        ):
+            self.assertIn(marker, script)
+        for selector in (
+            ".level-card",
+            ".achievement-item",
+            ".retest-question",
+            ".retest-result",
+        ):
+            self.assertIn(selector, css)
+        self.assertNotIn("postRankEvidence", script)
+        self.assertNotIn("rankShowcaseMarkup", script)
+        self.assertNotIn("/api/rank/", script)
+        self.assertNotIn('id="rank-', html)
+        self.assertNotIn("段位", html)
 
     def test_settings_theme_picker_persists_and_reaches_study_frame(self):
         html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
@@ -366,15 +401,49 @@ class FrontendLayoutTests(unittest.TestCase):
         self.assertIn("add-generic-password", security_source)
 
 
-class RankLadderTests(unittest.TestCase):
-    def test_ladder_boundaries_and_progress(self):
-        self.assertEqual(score_to_rank(0)["full_name"], "黑铁 I")
-        self.assertEqual(score_to_rank(2400)["full_name"], "辐能 Tier 500")
-        self.assertEqual(score_to_rank(3000)["full_name"], "辐能 Tier 1")
-        self.assertEqual(next_rank(1199)["full_name"], "白金 I")
-        progress = progress_to_next(1180)
-        self.assertEqual(progress["next_rank"], "白金 I")
-        self.assertAlmostEqual(progress["progress"], 0.8, places=3)
+class LevelCurveTests(unittest.TestCase):
+    def test_level_thresholds_are_strictly_increasing_and_capped(self):
+        self.assertEqual(xp_for_level(1), 0)
+        self.assertEqual(level_for_xp(0), 1)
+        previous = 0
+        for level in (1, 2, 3, 5, 10, 50, 100, 500, MAX_LEVEL):
+            threshold = xp_for_level(level)
+            self.assertGreaterEqual(threshold, previous)
+            previous = threshold
+            self.assertEqual(level_for_xp(threshold), level)
+            if level < MAX_LEVEL:
+                self.assertEqual(level_for_xp(xp_for_level(level + 1) - 1), level)
+        self.assertEqual(level_for_xp(10**9), MAX_LEVEL)
+        self.assertEqual(xp_for_level(MAX_LEVEL + 50), xp_for_level(MAX_LEVEL))
+        progress = level_progress(xp_for_level(MAX_LEVEL))
+        self.assertIsNone(progress["next_level_xp"])
+        self.assertEqual(progress["progress"], 1.0)
+        self.assertEqual(progress["xp_to_next"], 0)
+
+    def test_level_progress_reports_xp_to_next_level(self):
+        progress = level_progress(xp_for_level(5) + 1)
+        self.assertEqual(progress["level"], 5)
+        self.assertEqual(progress["level_floor_xp"], xp_for_level(5))
+        self.assertEqual(progress["xp_into_level"], 1)
+        self.assertEqual(
+            progress["xp_to_next"], xp_for_level(6) - xp_for_level(5) - 1
+        )
+        self.assertGreater(progress["progress"], 0)
+
+    def test_difficulty_fit_and_factor_follow_the_ability_estimate(self):
+        self.assertEqual(difficulty_fit(1180, 1180), "match")
+        self.assertEqual(difficulty_fit(500, 1180), "below")
+        self.assertEqual(difficulty_fit(2000, 1180), "above")
+        self.assertEqual(difficulty_factor(500, 1180), 0.6)
+        self.assertEqual(difficulty_factor(1180, 1180), 1.0)
+        self.assertEqual(difficulty_factor(2000, 1180), 1.4)
+
+    def test_ability_moves_toward_observed_performance(self):
+        self.assertGreater(update_ability(1180, 1500, 1.0), 1180)
+        self.assertLess(update_ability(1180, 1500, 0.0), 1180)
+        self.assertEqual(update_ability(1500, 1500, 0.75), 1500)
+        self.assertLessEqual(update_ability(1180, 3000, 1.0), 3000)
+        self.assertGreaterEqual(update_ability(1180, 0, 0.0), 0)
 
 
 class NotebookTests(unittest.TestCase):
@@ -482,130 +551,150 @@ class DifficultyTests(unittest.TestCase):
         self.assertLessEqual(advanced_score, 3000)
 
 
-class RankEvidenceTests(unittest.TestCase):
-    def test_daily_evidence_can_promote_and_records_a_transition(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            profile = LearnerProfile(Path(temporary))
-            self.assertEqual(profile.view()["rank"]["name"], "黄金 III")
-            profile.record_evidence(
-                {
-                    "practice_done": 10,
-                    "practice_correct": 10,
-                    "comprehension_done": 10,
-                    "comprehension_correct": 10,
-                }
-            )
-            outcome = profile.apply_daily_evidence()
-            self.assertTrue(outcome["updated"])
-            self.assertEqual(outcome["before_rank"], "黄金 III")
-            self.assertEqual(outcome["after_rank"], "白金 I")
-            self.assertEqual(outcome["events"], ["promoted"])
-            transition = outcome["profile"]["transitions"][0]
-            self.assertEqual(transition["reason"], "evidence_gain")
-            self.assertEqual(transition["from_rank"], "黄金 III")
-            self.assertEqual(transition["to_rank"], "白金 I")
-
-    def test_profile_view_drops_exam_history_and_keeps_evidence(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            view = LearnerProfile(Path(temporary)).view()
-            self.assertNotIn("last_exam_at", view)
-            self.assertNotIn("history", view)
-            for stale_key in ("freshness", "needs_recheck", "exam_stale"):
-                self.assertNotIn(stale_key, view["rank"])
-            self.assertIn("evidence_7d", view)
-            self.assertIn("transitions", view)
-
+class XpLedgerTests(unittest.TestCase):
     @staticmethod
     def _stored_profile(root: Path, **overrides) -> None:
         learning = root / "learning"
         learning.mkdir(parents=True, exist_ok=True)
-        stored = {"profile_id": "local", "transitions": [], **overrides}
         (learning / "profile.json").write_text(
-            json.dumps(stored, ensure_ascii=False), encoding="utf-8"
+            json.dumps({"profile_id": "local", **overrides}, ensure_ascii=False),
+            encoding="utf-8",
         )
 
-    def test_score_history_uses_the_latest_transition_of_each_day(self):
+    def test_awards_are_idempotent_and_capped_per_day(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            day = (datetime.now(timezone.utc).date() - timedelta(days=2)).isoformat()
-            self._stored_profile(
-                root,
-                hidden_score=1350.0,
-                rank="白金 II",
-                # Newest first, exactly as ``_record_transition`` stores them.
-                transitions=[
-                    {
-                        "id": "tr_new",
-                        "changed_at": f"{day}T10:00:00+00:00",
-                        "from_rank": "白金 I",
-                        "to_rank": "白金 II",
-                        "from_score": 1300.0,
-                        "to_score": 1350.0,
-                        "reason": "evidence_gain",
-                        "evidence": {},
-                    },
-                    {
-                        "id": "tr_old",
-                        "changed_at": f"{day}T08:00:00+00:00",
-                        "from_rank": "黄金 III",
-                        "to_rank": "白金 I",
-                        "from_score": 1250.0,
-                        "to_score": 1300.0,
-                        "reason": "evidence_gain",
-                        "evidence": {},
-                    },
-                ],
+            profile = LearnerProfile(Path(temporary))
+            first = profile.apply_events(
+                [{"key": "exercise:a:1", "source": "exercise_first_correct"}]
             )
-            history = {
-                row["date"]: row["score"]
-                for row in LearnerProfile(root).score_history(5)
-            }
-            self.assertEqual(history[day], 1350.0)
+            self.assertEqual(first["awards"][0]["granted"], 2)
+            self.assertEqual(profile.xp(), 2)
+            duplicate = profile.apply_events(
+                [{"key": "exercise:a:1", "source": "exercise_first_correct"}]
+            )
+            self.assertEqual(duplicate["awards"], [])
+            self.assertEqual(profile.xp(), 2)
 
-    def test_stale_stored_rank_is_resynced_and_never_recorded_as_a_demotion(self):
+            capped = profile.apply_events(
+                [
+                    {"key": f"exercise:a:{index}", "source": "exercise_first_correct"}
+                    for index in range(2, 40)
+                ]
+            )
+            self.assertEqual(sum(award["granted"] for award in capped["awards"]), 28)
+            self.assertEqual(profile.day_totals()["sources"]["exercise_first_correct"], 30)
+
+            overflow = profile.apply_events(
+                [
+                    {"key": f"article:{index}", "source": "article_complete", "amount": 30}
+                    for index in range(10)
+                ]
+            )
+            article_awards = [
+                award
+                for award in overflow["awards"]
+                if award["source"] == "article_complete"
+            ]
+            self.assertEqual(sum(award["granted"] for award in article_awards), 120)
+            self.assertFalse(any(award["capped"] for award in article_awards[:4]))
+            self.assertTrue(all(award["capped"] for award in article_awards[4:]))
+            self.assertEqual(profile.day_totals()["total"], DAILY_XP_CAP)
+            self.assertEqual(profile.view()["today"]["remaining"], 0)
+
+    def test_level_ups_and_achievements_are_recorded_with_their_xp(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            # The retired exam flow could lower the score during a demotion
-            # watch while keeping the stored rank above it.
-            self._stored_profile(root, hidden_score=1300.0, rank="黄金 I")
-            profile = LearnerProfile(root)
-            self.assertEqual(profile.view()["rank"]["name"], "白金 II")
-            profile.record_evidence({"practice_done": 3, "practice_correct": 3})
-            outcome = profile.apply_daily_evidence()
-            self.assertGreater(outcome["delta"], 0)
-            self.assertEqual(outcome["before_rank"], "白金 II")
-            self.assertEqual(outcome["after_rank"], "白金 II")
-            self.assertEqual(outcome["events"], [])
-            self.assertEqual(outcome["profile"]["transitions"], [])
+            profile = LearnerProfile(Path(temporary))
+            result = profile.apply_events(
+                [{"key": "article:first", "source": "article_complete", "amount": 30}],
+                context={"streak_days": 7},
+            )
+            unlocked = {item["id"] for item in result["achievements"]}
+            self.assertIn("first_article", unlocked)
+            self.assertIn("streak_7", unlocked)
+            sources = [award["source"] for award in result["awards"]]
+            self.assertEqual(sources.count("achievement"), 2)
+            self.assertEqual(profile.xp(), 30 + 100 + 150)
+            self.assertEqual(len(result["level_ups"]), 1)
+            self.assertEqual(result["level_ups"][0]["from_level"], 1)
+            self.assertEqual(
+                result["level_ups"][0]["to_level"], level_for_xp(profile.xp())
+            )
+            view = profile.view()
+            self.assertEqual(view["level"]["level"], level_for_xp(profile.xp()))
+            self.assertEqual(view["counters"]["article_complete"], 1)
+            self.assertEqual(view["level_ups"][0]["to_level"], view["level"]["level"])
+            by_id = {item["id"]: item for item in view["achievements"]}
+            self.assertTrue(by_id["first_article"]["unlocked"])
+            self.assertFalse(by_id["articles_10"]["unlocked"])
+            # Achievements are one-off: a second identical batch pays nothing.
+            again = profile.apply_events(
+                [{"key": "article:first", "source": "article_complete", "amount": 30}],
+                context={"streak_days": 7},
+            )
+            self.assertEqual(again["awards"], [])
+            self.assertEqual(again["achievements"], [])
 
-    def test_legacy_assessment_fields_are_backed_up_before_they_are_dropped(self):
+    def test_profile_view_exposes_rules_today_and_history(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = LearnerProfile(Path(temporary))
+            profile.apply_events([{"key": "review:1", "source": "review"}])
+            view = profile.view()
+            self.assertEqual(view["level"]["max_level"], MAX_LEVEL)
+            self.assertEqual(view["today"]["earned"], 2)
+            self.assertEqual(view["today"]["cap"], DAILY_XP_CAP)
+            self.assertEqual(view["rules"]["daily_cap"], DAILY_XP_CAP)
+            self.assertIn("exercise_first_correct", view["rules"]["sources"])
+            self.assertEqual(view["recommended_depth"], "standard")
+            self.assertNotIn("rank", view)
+            self.assertNotIn("transitions", view)
+            history = profile.xp_history(3)
+            self.assertEqual(len(history), 3)
+            self.assertEqual(history[-1]["xp"], 2)
+            self.assertEqual(history[0]["xp"], 0)
+
+    def test_legacy_hidden_score_profile_migrates_to_levels_with_a_backup(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             legacy = {
                 "history": [{"session_id": "exam-1", "delta": 20}],
                 "last_exam_at": "2026-12-01T00:00:00+00:00",
-                "last_exam_kind": "standard",
                 "protection_until": "2026-12-08T00:00:00+00:00",
-                "promotion_watch": {},
                 "demotion_watch": {"since": "2026-12-02T00:00:00+00:00"},
             }
-            self._stored_profile(root, hidden_score=1300.0, rank="白金 II", **legacy)
+            self._stored_profile(
+                root, hidden_score=1500.0, rank="钻石 I", transitions=[], **legacy
+            )
             profile = LearnerProfile(root)
-            backup_path = root / "learning" / "profile.pre-assessment-removal.json"
+            self.assertEqual(profile.xp(), legacy_score_to_xp(1500.0))
+            self.assertGreater(profile.xp(), 0)
+            self.assertEqual(profile.ability(), 1500.0)
+            self.assertTrue(profile.needs_progress_backfill())
+            backup_path = root / "learning" / "profile.pre-levels.json"
             self.assertTrue(backup_path.is_file())
             backup = json.loads(backup_path.read_text(encoding="utf-8"))
             for key, value in legacy.items():
                 self.assertEqual(backup[key], value)
-            profile.record_evidence({"practice_done": 1})
+            self.assertEqual(backup["rank"], "钻石 I")
+
+            profile.apply_events([{"key": "review:1", "source": "review"}])
             stored = json.loads(
                 (root / "learning" / "profile.json").read_text(encoding="utf-8")
             )
-            for key in legacy:
+            for key in ("history", "last_exam_at", "protection_until", "demotion_watch", "rank"):
                 self.assertNotIn(key, stored)
-            # The one-time backup keeps the original legacy data.
+            self.assertEqual(stored["version"], 2)
             self.assertEqual(
                 json.loads(backup_path.read_text(encoding="utf-8")), backup
             )
+
+    def test_legacy_default_score_starts_at_level_one(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._stored_profile(root, hidden_score=1180.0, rank="黄金 III")
+            profile = LearnerProfile(root)
+            self.assertEqual(profile.xp(), 0)
+            self.assertEqual(profile.view()["level"]["level"], 1)
+            self.assertEqual(profile.ability(), 1180.0)
 
 
 class StatsTests(unittest.TestCase):

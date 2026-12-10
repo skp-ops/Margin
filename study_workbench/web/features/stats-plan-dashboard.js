@@ -693,6 +693,8 @@
     window.restoreStatsCardLayout?.();
     void loadLearningStats();
     void loadExtendedStats();
+    void loadProfile({ silent: true });
+    void loadRetest();
     void window.loadLearningCenter?.();
   }
 
@@ -801,6 +803,7 @@
     try {
       const payload = await requestJSON("/api/profile");
       state.profile = payload.profile || null;
+      window.refreshLevelSurfaces?.();
     } catch (error) {
       if (!silent) showToast("无法读取学习档案", error.message, "error");
     }
@@ -1012,11 +1015,16 @@
       );
       state.todayPlan = payload.plan;
       renderTodayPlan();
+      const completed = payload.plan.status === "completed";
+      const pendingBonus = Boolean(payload.xp?.plan_bonus_pending);
       showToast(
-        payload.plan.status === "completed" ? "今日计划已完成" : "已完成一项",
-        payload.plan.adjustment_suggestion || `${plan.completed_tasks + 1} / ${plan.task_count} 项完成。`,
+        completed ? "今日计划已完成" : "已完成一项",
+        pendingBonus
+          ? "今天还没有足够的实际学习经验，完成练习或复习后会发放计划奖励。"
+          : payload.plan.adjustment_suggestion || `${plan.completed_tasks + 1} / ${plan.task_count} 项完成。`,
         "success"
       );
+      window.applyXpPayload?.(payload.xp);
       void loadDashboard();
     } catch (error) {
       showToast("任务完成失败", error.message, "error");
@@ -1077,11 +1085,7 @@
       const payload = await requestJSON("/api/dashboard/overview");
       state.dashboard = payload;
       state.profile = payload.profile
-        ? {
-            rank: payload.rank,
-            transitions: [],
-            ...payload.profile,
-          }
+        ? { level: payload.level, ...payload.profile }
         : state.profile;
       renderDashboard();
     } catch (_) {
@@ -1090,48 +1094,6 @@
     } finally {
       state.dashboardLoading = false;
     }
-  }
-
-  window.rankShowcaseMarkup = function rankShowcaseMarkup(
-    rank = {},
-    { extraClass = "" } = {}
-  ) {
-    const rankKey = rankKeyFor(rank);
-    const rankProgress = Math.round(
-      (Number(rank.progress_to_next) || 0) * 100
-    );
-    return `
-      <article class="dashboard-card rank-card rank-card-showcase ${extraClass} rank-theme-${rankKey}"
-               style="--rank-progress-angle:${rankProgress * 3.6}deg"
-               data-rank-card>
-        <span class="rank-particles" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </span>
-        <div class="rank-card-topline">
-          <span class="section-kicker">CURRENT RANK</span>
-        </div>
-        <div class="rank-hero">
-          <span class="rank-emblem rank-emblem-large">${rankIconMarkup(rank)}</span>
-          <div class="rank-identity">
-            <small>当前段位</small>
-            <div class="rank-badge-large">${escapeHTML(rank.name || "未检测")}</div>
-            <p class="rank-description">${escapeHTML(rank.description || "")}</p>
-          </div>
-          <div class="rank-score-orbit">
-            <div>
-              <strong>${Math.round(rank.hidden_score || 0)}</strong>
-              <span>隐藏分 / 3000</span>
-            </div>
-          </div>
-        </div>
-        <div class="rank-progress">
-          <span>${rank.next_rank ? `下一目标 · ${escapeHTML(rank.next_rank)}` : "已达最高段位"}</span>
-          <i><b style="width:${rankProgress}%"></b></i>
-        </div>
-        <div class="rank-card-footer">
-          <span>${rank.next_rank ? `还差 ${rank.points_to_next || 0} 分` : "保持当前表现"}</span>
-        </div>
-      </article>`;
   }
 
   window.renderDashboard = function renderDashboard() {
@@ -1143,13 +1105,13 @@
         '<div class="dashboard-placeholder">正在读取个人学习档案…</div>';
       return;
     }
-    const rank = data.rank || {};
+    const level = state.profile?.level || data.level || {};
     const learning = data.learning || {};
     const actions = data.actions || {};
     const reviews = (actions.review_vocab || []).slice(0, 5);
     const articles = (actions.recommended_articles || []).slice(0, 3);
     container.innerHTML = `
-      ${window.rankShowcaseMarkup(rank)}
+      ${window.levelShowcaseMarkup(level, state.profile || data.profile || {})}
       <article class="dashboard-card overview-card">
         <span class="section-kicker">LEARNING OVERVIEW</span>
         <div class="overview-metrics">
@@ -1172,8 +1134,8 @@
         <div class="action-group">
           <strong>推荐文章</strong>
           ${articles.length
-            ? articles.map((article) => `<button type="button" class="action-chip" data-open-article="${escapeHTML(article.id)}">${escapeHTML(article.title)} <small>难度 ${Math.round(article.difficulty_score || 0)} · ${escapeHTML(article.recommended_rank || "")}</small></button>`).join("")
-            : '<p class="action-empty">暂无匹配段位的推荐。</p>'}
+            ? articles.map((article) => `<button type="button" class="action-chip" data-open-article="${escapeHTML(article.id)}">${escapeHTML(article.title)} <small>难度 ${Math.round(article.difficulty_score || 0)} · ${escapeHTML(difficultyFitLabel(article))}</small></button>`).join("")
+            : '<p class="action-empty">暂无匹配当前水平的推荐。</p>'}
         </div>
       </article>`;
   }
@@ -1255,14 +1217,7 @@
   window.renderExtendedStats = function renderExtendedStats() {
     const overview = state.extendedStats;
     if (!overview) return;
-    const rank = overview.rank || {};
-    const rankRow = $("#learningRankRow");
-    if (rankRow) {
-      rankRow.className = "rank-showcase-slot";
-      rankRow.innerHTML = window.rankShowcaseMarkup(rank, {
-        extraClass: "rank-card-stats",
-      });
-    }
+    renderLearningLevel();
     const typeChart = $("#typeAccuracyChart");
     if (typeChart) {
       const entries = Object.entries(overview.accuracy_by_type_7d || {});

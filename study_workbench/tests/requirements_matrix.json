@@ -77,7 +77,7 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and the rank card",
+          "id": "tests/browser/workbench.spec.js::learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and the level card",
           "state": "passing"
         },
         {
@@ -101,7 +101,7 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning map uses the rank showcase and keeps compact vocabulary and weekly toolbars",
+          "id": "tests/browser/workbench.spec.js::learning map uses the level showcase and keeps compact vocabulary and weekly toolbars",
           "state": "passing"
         },
         {
@@ -273,43 +273,67 @@
     },
     {
       "id": "R05",
-      "title": "能力测试下线与接口清理",
+      "title": "能力测试下线与等级经验",
       "implementation_status": "implemented",
       "implementation_paths": [
         "api_routes.py",
         "server.py",
         "jobs.py",
-        "rank.py",
+        "profile.py",
+        "levels.py",
+        "retest.py",
         "search_index.py",
-        "web/index.html"
+        "web/index.html",
+        "web/features/levels.js"
       ],
       "acceptance": [
-        "旧 /api/assessment/* 与 /api/rank/check 端点返回 404",
-        "assessment.py、question_bank.py 与 features/assessment.js 已删除且前端不再包含能力测试视图、按钮或归档对话框",
-        "/api/profile 返回段位档案，/api/rank/evidence 与 /api/rank/transitions 继续可用",
-        "学习档案视图不再包含考试历史、freshness、needs_recheck 等能力测试字段",
-        "旧版 exam-* 出题任务在加载持久化任务时被丢弃，不会显示为单篇解析任务",
-        "旧档案的能力测试字段在首次写入前备份一次，段位按隐藏分重新对齐"
+        "旧 /api/assessment/*、/api/rank/check 与 /api/rank/* 端点返回 404",
+        "assessment.py、question_bank.py、rank.py、ranks.py 与 features/assessment.js 已删除且前端不再包含能力测试视图、按钮或归档对话框",
+        "/api/profile 返回等级、经验、能力估计、成就与经验规则，最高 999 级",
+        "经验只增不减：每笔奖励有幂等键、来源每日上限和每日总上限，段位与隐藏分不再存在",
+        "首次答对、完成精读、错题重做、复习、句型仿写、今日计划、间隔重读和记忆复测都会发放经验",
+        "旧版 exam-* 出题任务在加载持久化任务时被丢弃，旧隐藏分档案迁移为等级并备份一次",
+        "记忆复测只使用文章自带的选择题，不调用模型，答卷会写入作答历史"
       ],
       "tests": [
         {
-          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_removed_assessment_surface_returns_404_and_rank_profile_still_works",
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_removed_assessment_surface_returns_404_and_level_profile_still_works",
           "state": "passing"
         },
         {
-          "id": "tests/test_features.py::RankEvidenceTests::test_profile_view_drops_exam_history_and_keeps_evidence",
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_xp_awards_for_attempts_and_article_completion_over_http",
           "state": "passing"
         },
         {
-          "id": "tests/test_features.py::RankEvidenceTests::test_legacy_assessment_fields_are_backed_up_before_they_are_dropped",
+          "id": "tests/test_bug_system.py::WorkbenchSystemTests::test_retest_quiz_and_submission_over_http",
           "state": "passing"
         },
         {
-          "id": "tests/test_features.py::RankEvidenceTests::test_stale_stored_rank_is_resynced_and_never_recorded_as_a_demotion",
+          "id": "tests/test_features.py::LevelCurveTests::test_level_thresholds_are_strictly_increasing_and_capped",
           "state": "passing"
         },
         {
-          "id": "tests/test_features.py::RankEvidenceTests::test_score_history_uses_the_latest_transition_of_each_day",
+          "id": "tests/test_features.py::XpLedgerTests::test_awards_are_idempotent_and_capped_per_day",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::XpLedgerTests::test_level_ups_and_achievements_are_recorded_with_their_xp",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::XpLedgerTests::test_legacy_hidden_score_profile_migrates_to_levels_with_a_backup",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_features.py::FrontendLayoutTests::test_level_xp_and_retest_surfaces_are_wired",
+          "state": "passing"
+        },
+        {
+          "id": "tests/test_integrated_runtime.py::RetestParityTests::test_retest_ids_and_answers_match_the_study_renderer",
+          "state": "passing"
+        },
+        {
+          "id": "tests/browser/workbench.spec.js::learning map shows XP toasts and grades a delayed re-test quiz",
           "state": "passing"
         },
         {
@@ -393,7 +417,7 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning map uses the homepage-style rank showcase and makes the vocabulary search prominent",
+          "id": "tests/browser/workbench.spec.js::learning map uses the homepage-style level showcase and makes the vocabulary search prominent",
           "state": "passing"
         },
         {

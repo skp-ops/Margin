@@ -618,7 +618,7 @@ html[data-theme] .job-badge {
   color: var(--on-action);
 }
 
-html[data-theme] .management-rank {
+html[data-theme] .management-difficulty {
   border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
   background: var(--accent-soft);
   color: var(--accent-dark);

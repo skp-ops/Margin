@@ -105,15 +105,8 @@ class ArticleIndex:
         value = entry.get("_difficulty")
         if not isinstance(value, dict):
             value = {}
-        recommended = value.get("recommended_rank")
-        if not isinstance(recommended, dict):
-            recommended = {}
         return {
             "score": round(float(value.get("score") or 0), 1),
-            "recommended_rank": copy.deepcopy(recommended),
-            "recommended_rank_key": _text(recommended.get("key")),
-            "recommended_rank_index": int(recommended.get("index") or 0),
-            "recommended_depth": _text(value.get("recommended_depth")),
             "lexical": round(float(value.get("lexical") or 0), 1),
             "syntax": round(float(value.get("syntax") or 0), 1),
             "abstraction": round(float(value.get("abstraction") or 0), 1),

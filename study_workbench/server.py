@@ -19,8 +19,10 @@ import time
 import traceback
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
 from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,10 +33,11 @@ import study_bridge
 from batches import BatchManager
 from article_index import ArticleIndex
 from annotations import AnnotationError, AnnotationManager
-from common import utc_date
+from common import utc_date, utc_now
 from data_safety import DataSafetyError, DataSafetyManager
 from dictionary_lookup import find_headword
 from difficulty import DifficultyIndex
+from levels import MAX_LEVEL, difficulty_factor, difficulty_fit, xp_for_level
 from notebook import Notebook, NotebookError
 from library import (
     LibraryError,
@@ -54,10 +57,22 @@ from llm import (
 from import_service import ImportService, ImportServiceError
 from html_export import DictionaryRegistry, HtmlExportError, HtmlExportService
 from persistence import StateStorageError, UsageLedger
+from profile import (
+    PLAN_BONUS_MIN_LEARNING_XP,
+    XP_RULES,
+    LearnerProfile,
+    ProfileError,
+)
 from prompts import PROMPT_VERSION
 from qa_service import QAService, QAServiceError
-from rank import LearnerProfile, RankError
-from ranks import RANK_LADDER
+from retest import (
+    RETEST_MIN_DAYS_AFTER_COMPLETION,
+    RETEST_MIN_DAYS_BETWEEN,
+    RetestError,
+    build_questions as build_retest_questions,
+    grade as grade_retest,
+    public_questions as public_retest_questions,
+)
 from search_index import SearchIndex, SearchIndexError
 from security import (
     KeychainSecretStore,
@@ -994,41 +1009,49 @@ def _inject_stable_study_storage(study_html: str, data: dict, entry: dict) -> st
     return study_bridge.inject_stable_study_storage(study_html, data, entry)
 
 
+def _article_difficulty(article_uid: str) -> dict:
+    """Cached difficulty score and title for one article id or uid."""
+    entry = ARTICLE_INDEX.get(article_uid) or {}
+    difficulty = entry.get("difficulty_data")
+    if not isinstance(difficulty, dict):
+        difficulty = DIFFICULTY.get(article_uid) or {}
+    return {
+        "score": float(difficulty.get("score") or 0.0),
+        "title": str(entry.get("title") or ""),
+    }
+
+
 def _recommended_articles(
     library: StudyLibrary,
     limit: int = 4,
     *,
     entries: list[dict] | None = None,
 ) -> list[dict]:
-    """Articles slightly above the learner's current rank block."""
+    """Articles at or slightly above the learner's estimated ability."""
     entries = entries if entries is not None else _synced_article_records(library)
-    profile_rank = PROFILE.view()["rank"]
-    profile_position = 0
-    for index, (_key, _name, _low, _high) in enumerate(RANK_LADDER):
-        if _key == profile_rank.get("key"):
-            profile_position = index
-            break
+    ability = PROFILE.ability()
+    target_score = ability * 1.05
     scored = []
     for entry in entries:
         if entry.get("word_count", 0) < 120:
             continue
         difficulty = entry.get("difficulty_data") or {}
-        recommended = difficulty.get("recommended_rank") or {}
-        target_index = int(recommended.get("index") or 0)
-        if target_index in {profile_position, profile_position + 1}:
-            scored.append(
-                {
-                    "id": entry.get("id"),
-                    "title": entry.get("title") or "",
-                    "source": entry.get("source") or "",
-                    "difficulty_score": difficulty.get("score"),
-                    "recommended_rank": recommended.get("full_name"),
-                    "word_count": entry.get("word_count") or 0,
-                    "paragraph_count": entry.get("paragraph_count") or 0,
-                    "analysis_depth": entry.get("analysis_depth") or "standard",
-                }
-            )
-    target_score = float(PROFILE.score()) * 1.02
+        score = float(difficulty.get("score") or 0.0)
+        fit = difficulty_fit(score, ability)
+        if fit == "below" or score > ability * 1.4:
+            continue
+        scored.append(
+            {
+                "id": entry.get("id"),
+                "title": entry.get("title") or "",
+                "source": entry.get("source") or "",
+                "difficulty_score": round(score, 1),
+                "difficulty_fit": fit,
+                "word_count": entry.get("word_count") or 0,
+                "paragraph_count": entry.get("paragraph_count") or 0,
+                "analysis_depth": entry.get("analysis_depth") or "standard",
+            }
+        )
     scored.sort(
         key=lambda item: (
             abs(float(item.get("difficulty_score") or 0) - target_score),
@@ -1038,8 +1061,8 @@ def _recommended_articles(
     return scored[: max(0, int(limit))]
 
 
-def _article_with_rank(entry: dict, library: StudyLibrary) -> dict:
-    """Attach the cached article difficulty and recommended learner rank."""
+def _article_with_difficulty(entry: dict, library: StudyLibrary) -> dict:
+    """Attach the cached article difficulty and how it fits the learner."""
     article_id = str(entry.get("id") or "")
     indexed = ARTICLE_INDEX.get(article_id) if article_id else None
     difficulty_candidates = [
@@ -1071,16 +1094,11 @@ def _article_with_rank(entry: dict, library: StudyLibrary) -> dict:
     result = dict(entry)
     result.pop("_progress_percent", None)
     result.pop("difficulty_data", None)
-    recommended = (difficulty or {}).get("recommended_rank") or {}
+    score = round(float((difficulty or {}).get("score") or 0), 1)
     result.update(
         {
-            "difficulty_score": round(float((difficulty or {}).get("score") or 0), 1),
-            "recommended_rank": str(recommended.get("full_name") or ""),
-            "recommended_rank_key": str(recommended.get("key") or ""),
-            "recommended_rank_index": int(recommended.get("index") or 0),
-            "recommended_depth_hint": str(
-                (difficulty or {}).get("recommended_depth") or ""
-            ),
+            "difficulty_score": score,
+            "difficulty_fit": difficulty_fit(score, PROFILE.ability()),
         }
     )
     return result
@@ -1147,6 +1165,384 @@ def _record_plan_task_completion(plan: dict, task_id: str) -> None:
     )
 
 
+# ---------------------------------------------------------------- XP engine
+
+ARTICLE_COMPLETION_READING = 95.0
+# Share of an article's exercises that must be attempted for it to count as
+# finished. Not 100%: long articles include open-ended items learners skip.
+ARTICLE_COMPLETION_PRACTICE_PERCENT = 80
+REREAD_MIN_DAYS = 7
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    try:
+        text = str(value or "")
+        if not text:
+            return None
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _xp_context() -> dict:
+    summary = NOTEBOOK.summary()
+    return {
+        "streak_days": int(STATS.streak() or 0),
+        "notebook_items": int(summary.get("items") or 0),
+        "notebook_patterns": int(summary.get("patterns") or 0),
+    }
+
+
+def _completion_requirements_met(article_uid: str) -> tuple[bool, dict]:
+    """Whether an article counts as finished, plus its attempt summary."""
+    progress = LEARNING_STATE.article_progress(article_uid) or {}
+    summary = LEARNING_STATE.attempt_summary(article_uid)
+    entry = ARTICLE_INDEX.get(article_uid) or {}
+    total = max(
+        int(progress.get("practice_total") or 0),
+        int(entry.get("exercise_count") or 0),
+    )
+    required = (
+        (total * ARTICLE_COMPLETION_PRACTICE_PERCENT + 99) // 100 if total else 0
+    )
+    reading = float(progress.get("reading_percent") or 0)
+    return reading >= ARTICLE_COMPLETION_READING and summary["attempted"] >= required, summary
+
+
+def _backfill_completed_articles() -> None:
+    """Record articles finished before XP existed, without paying for them."""
+    if not PROFILE.needs_progress_backfill():
+        return
+    progress_map = LEARNING_STATE.bootstrap(recent_limit=1)["progress"]
+    updates = []
+    for uid, progress in progress_map.items():
+        try:
+            done, _summary = _completion_requirements_met(str(uid))
+        except LearningStateError:
+            continue
+        if not done:
+            continue
+        completed_at = str(
+            (progress or {}).get("last_studied_at")
+            or (progress or {}).get("updated_at")
+            or utc_now()
+        )
+        updates.append({"uid": str(uid), "completed_at": completed_at, "backfilled": True})
+    PROFILE.apply_events([], article_updates=updates)
+    PROFILE.mark_progress_backfilled()
+
+
+def _collect_completion_xp(
+    article_uid: str,
+    events: list[dict],
+    article_updates: list[dict],
+    checked: set[str] | None = None,
+) -> None:
+    if checked is not None:
+        if article_uid in checked:
+            return
+        checked.add(article_uid)
+    if PROFILE.article_completed(article_uid):
+        return
+    try:
+        done, summary = _completion_requirements_met(article_uid)
+    except LearningStateError:
+        return
+    if not done:
+        return
+    info = _article_difficulty(article_uid)
+    ability = PROFILE.ability()
+    fit = difficulty_fit(info["score"], ability)
+    amount = int(round(XP_RULES["article_complete"]["xp"] * difficulty_factor(info["score"], ability)))
+    title = info["title"] or "精读文章"
+    events.append(
+        {
+            "key": f"article:{article_uid}:complete",
+            "source": "article_complete",
+            "amount": amount,
+            "label": f"完成精读《{title}》",
+        }
+    )
+    update: dict[str, Any] = {"uid": article_uid, "completed_at": utc_now()}
+    if summary["choice_attempted"]:
+        update["ability"] = {
+            "score": info["score"],
+            "accuracy": summary["choice_first_correct"] / summary["choice_attempted"],
+        }
+    article_updates.append(update)
+    if fit == "above":
+        events.append(
+            {"key": f"hard:{article_uid}", "source": "hard_article", "label": title}
+        )
+
+
+def _collect_attempt_xp(
+    event: dict,
+    result: dict,
+    events: list[dict],
+    article_updates: list[dict],
+    checked: set[str] | None = None,
+) -> None:
+    article_uid = str(event.get("article_uid") or "")
+    exercise_id = str(event.get("exercise_id") or "")
+    if not article_uid or not exercise_id:
+        return
+    if str(event.get("source") or "") == "retest":
+        return
+    if event.get("exercise_type") == "choice" and event.get("correct") is True:
+        if result.get("first_attempt"):
+            events.append(
+                {
+                    "key": f"exercise:{article_uid}:{exercise_id}",
+                    "source": "exercise_first_correct",
+                }
+            )
+        elif result.get("previously_wrong"):
+            events.append(
+                {
+                    "key": f"redo:{article_uid}:{exercise_id}",
+                    "source": "redo_correct",
+                }
+            )
+    state = PROFILE.article_state(article_uid)
+    if state and state.get("completed_at"):
+        last = _parse_iso(state.get("last_reread_at") or state.get("completed_at"))
+        if last is None or datetime.now(timezone.utc) - last >= timedelta(days=REREAD_MIN_DAYS):
+            events.append(
+                {
+                    "key": f"reread:{article_uid}:{utc_date()}",
+                    "source": "reread",
+                    "label": f"间隔重读《{_article_difficulty(article_uid)['title'] or '精读文章'}》",
+                }
+            )
+            article_updates.append({"uid": article_uid, "last_reread_at": utc_now()})
+    _collect_completion_xp(article_uid, events, article_updates, checked)
+
+
+def _plan_bonus_pending(local_dates: list[str] | None = None) -> bool:
+    """True when today's plan is done but real learning XP is still missing."""
+    for day in {utc_date(), *(local_dates or [])}:
+        if not day:
+            continue
+        try:
+            plan = PLAN.today(day)
+        except StudyPlanError:
+            continue
+        if not plan or plan.get("status") != "completed":
+            continue
+        if (
+            max(PROFILE.learning_xp(utc_date()), PROFILE.learning_xp(day))
+            < PLAN_BONUS_MIN_LEARNING_XP
+        ):
+            return True
+    return False
+
+
+def _apply_xp_events(
+    events: list[dict],
+    *,
+    article_updates: list[dict] | None = None,
+    local_dates: list[str] | None = None,
+) -> dict:
+    """Apply XP events, then the daily-plan bonus, and report the outcome."""
+    events = [event for event in events if isinstance(event, dict)]
+    if PROFILE.needs_progress_backfill():
+        _backfill_completed_articles()
+    if not any(event.get("source") == "plan_complete" for event in events):
+        for day in {utc_date(), *(local_dates or [])}:
+            if not day:
+                continue
+            try:
+                plan = PLAN.today(day)
+            except StudyPlanError:
+                continue
+            if not plan or plan.get("status") != "completed":
+                continue
+            if (
+                max(PROFILE.learning_xp(utc_date()), PROFILE.learning_xp(day))
+                < PLAN_BONUS_MIN_LEARNING_XP
+            ):
+                continue
+            events.append(
+                {
+                    "key": f"plan:{plan.get('session_id')}",
+                    "source": "plan_complete",
+                }
+            )
+            break
+    if not events and not article_updates:
+        return {
+            "changed": False,
+            "awards": [],
+            "achievements": [],
+            "level_ups": [],
+            "plan_bonus_pending": _plan_bonus_pending(local_dates),
+        }
+    result = PROFILE.apply_events(
+        events,
+        context=_xp_context(),
+        article_updates=article_updates,
+    )
+    result["changed"] = bool(
+        result["awards"] or result["achievements"] or result["level_ups"]
+    )
+    result["plan_bonus_pending"] = _plan_bonus_pending(local_dates)
+    return result
+
+
+def _xp_for_sync_results(results: list[dict]) -> dict:
+    """Turn learning-state sync results into XP events."""
+    events: list[dict] = []
+    article_updates: list[dict] = []
+    local_dates: list[str] = []
+    checked: set[str] = set()
+    for result in results:
+        if not isinstance(result, dict) or not result.get("ok"):
+            continue
+        payload = result.get("result") or {}
+        if result.get("type") == "attempt":
+            event = payload.get("event") or {}
+            _collect_attempt_xp(event, payload, events, article_updates, checked)
+            if event.get("local_date"):
+                local_dates.append(str(event["local_date"]))
+        elif result.get("type") == "article_progress":
+            progress = payload.get("progress") or {}
+            article_uid = str(progress.get("article_uid") or "")
+            if article_uid:
+                _collect_completion_xp(article_uid, events, article_updates, checked)
+    return _apply_xp_events(
+        events, article_updates=article_updates, local_dates=local_dates
+    )
+
+
+def _xp_for_attempt_result(result: dict) -> dict:
+    events: list[dict] = []
+    article_updates: list[dict] = []
+    event = (result or {}).get("event") or {}
+    _collect_attempt_xp(event, result or {}, events, article_updates)
+    local_dates = [str(event["local_date"])] if event.get("local_date") else []
+    return _apply_xp_events(
+        events, article_updates=article_updates, local_dates=local_dates
+    )
+
+
+def _xp_for_article_progress(progress: dict) -> dict:
+    events: list[dict] = []
+    article_updates: list[dict] = []
+    article_uid = str((progress or {}).get("article_uid") or "")
+    if article_uid:
+        _collect_completion_xp(article_uid, events, article_updates)
+    return _apply_xp_events(events, article_updates=article_updates)
+
+
+def _retest_candidates() -> list[tuple[str, datetime]]:
+    """Articles due for a re-test: 7 days after completion, then every 30 days."""
+    now = datetime.now(timezone.utc)
+    rows: list[tuple[str, datetime]] = []
+    for uid, state in PROFILE.completed_articles().items():
+        completed_at = _parse_iso(state.get("completed_at"))
+        if completed_at is None:
+            continue
+        last_retest = _parse_iso(state.get("last_retest_at"))
+        if last_retest is None:
+            if now - completed_at < timedelta(days=RETEST_MIN_DAYS_AFTER_COMPLETION):
+                continue
+            last = completed_at
+        else:
+            if now - last_retest < timedelta(days=RETEST_MIN_DAYS_BETWEEN):
+                continue
+            last = last_retest
+        rows.append((uid, last))
+    rows.sort(key=lambda item: item[1])
+    return rows
+
+
+def _retest_next() -> dict:
+    """Next delayed re-test quiz, without the answer key."""
+    candidates = _retest_candidates()
+    library, _ = _get_library()
+    for uid, _last in candidates:
+        try:
+            data, entry = library.read(uid)
+        except (LibraryError, OSError):
+            continue
+        questions = build_retest_questions(data)
+        if not questions:
+            continue
+        meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+        return {
+            "eligible": len(candidates),
+            "quiz": {
+                "article_uid": uid,
+                "title": str(
+                    entry.get("title")
+                    or meta.get("title_cn")
+                    or meta.get("title_en")
+                    or "精读文章"
+                ),
+                "questions": public_retest_questions(questions),
+            },
+        }
+    return {
+        "eligible": len(candidates),
+        "quiz": None,
+        "message": (
+            "还没有可复测的文章。完成一篇精读 7 天后，它的练习会出现在这里。"
+            if not candidates
+            else "可复测的文章暂时无法读取，请稍后再试。"
+        ),
+    }
+
+
+def _retest_submit(body: dict) -> dict:
+    """Grade a re-test, record the attempts, and pay XP for correct answers."""
+    article_uid = str(body.get("article_uid") or "").strip()
+    if not article_uid:
+        raise RetestError("缺少要复测的文章。", 400)
+    library, _ = _get_library()
+    data, _entry = library.read(article_uid)
+    results = grade_retest(data, body.get("answers"))
+    timezone_name = str(body.get("timezone") or "UTC")
+    occurred_at = utc_now()
+    today = utc_date()
+    events: list[dict] = []
+    for row in results:
+        LEARNING_STATE.record_attempt(
+            {
+                "op_id": uuid.uuid4().hex,
+                "article_uid": article_uid,
+                "exercise_id": row["exercise_id"],
+                "exercise_type": "choice",
+                "correct": bool(row["correct"]),
+                "prompt": row["prompt"],
+                "occurred_at": occurred_at,
+                "timezone": timezone_name,
+                "source": "retest",
+            }
+        )
+        if row["correct"]:
+            events.append(
+                {
+                    "key": f"retest:{article_uid}:{row['exercise_id']}:{today}",
+                    "source": "retest_correct",
+                }
+            )
+    events.append(
+        {"key": f"retest:{article_uid}:{today}", "source": "retest", "label": "完成记忆复测"}
+    )
+    xp = _apply_xp_events(
+        events, article_updates=[{"uid": article_uid, "last_retest_at": occurred_at}]
+    )
+    return {
+        "article_uid": article_uid,
+        "results": results,
+        "correct": sum(1 for row in results if row["correct"]),
+        "total": len(results),
+        "xp": xp,
+    }
+
+
 def _dashboard_overview() -> dict:
     profile = PROFILE.view()
     notebook_summary = NOTEBOOK.summary()
@@ -1156,7 +1552,7 @@ def _dashboard_overview() -> dict:
     library, _ = _get_library()
     entries = _synced_article_records(library)
     return {
-        "rank": profile["rank"],
+        "level": profile["level"],
         "learning": {
             "streak_days": STATS.streak(),
             "articles_7d": sum(day.get("articles_read") or 0 for day in last_7),
@@ -1189,11 +1585,12 @@ def _dashboard_overview() -> dict:
             ),
         },
         "profile": {
-            "last_transition": (
-                profile["transitions"][0] if profile.get("transitions") else None
-            ),
-            "uncertainty": profile.get("uncertainty"),
-            "recommended_depth": profile["rank"].get("recommended_depth"),
+            "xp": profile["xp"],
+            "ability": profile["ability"],
+            "recommended_depth": profile["recommended_depth"],
+            "today": profile["today"],
+            "achievements": profile["achievements"],
+            "rules": profile["rules"],
         },
         "library": {
             "articles": len(entries),
@@ -1458,10 +1855,13 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                     "description": "中高级以上：只讲抽象表达与复杂句式、英文优先、16-18 道产出型练习。",
                 },
             ],
-            "rank_ladder": [
-                {"key": key, "name": name, "min_score": low, "max_score": high}
-                for key, name, low, high in RANK_LADDER
-            ],
+            "levels": {
+                "max_level": MAX_LEVEL,
+                "xp_for_level": {
+                    str(level): xp_for_level(level)
+                    for level in (1, 2, 3, 5, 10, 20, 50, 100, 200, 500, MAX_LEVEL)
+                },
+            },
             "batch_dir": str(DATA_ROOT / "batches"),
             "job_persistence": str(DATA_ROOT / "jobs" / "jobs.json"),
         }
@@ -1534,7 +1934,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         except LearningStateError as exc:
             self._send_error_json(exc.status, str(exc), details=exc.details)
         except (
-            RankError,
+            ProfileError,
+            RetestError,
             NotebookError,
             AnnotationError,
         ) as exc:
@@ -1576,7 +1977,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         except LearningStateError as exc:
             self._send_error_json(exc.status, str(exc), details=exc.details)
         except (
-            RankError,
+            ProfileError,
+            RetestError,
             NotebookError,
             AnnotationError,
             SearchIndexError,

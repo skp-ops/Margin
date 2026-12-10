@@ -778,7 +778,7 @@
     $("#analysisSaveRawInput").checked = state.route.saveRawInput;
     $("#exerciseCount").value = String(state.defaultExerciseCount || 14);
     if (!safeStorageGet(localStorage, STORAGE.analysisDepth)) {
-      const recommended = state.profile?.rank?.recommended_depth;
+      const recommended = state.profile?.recommended_depth;
       if (recommended) state.analysisDepth = recommended;
     }
     selectAnalysisDepth(state.analysisDepth || "standard");

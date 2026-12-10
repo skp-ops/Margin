@@ -26,6 +26,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -42,11 +43,12 @@ from data_safety import DataSafetyManager  # noqa: E402
 from difficulty import DifficultyIndex  # noqa: E402
 from jobs import AnalysisJobManager  # noqa: E402
 from learning_state import LearningStateStore  # noqa: E402
+from levels import level_for_xp  # noqa: E402
 from library import StudyLibrary, stable_study_storage_key  # noqa: E402
 from notebook import Notebook  # noqa: E402
 from persistence import UsageLedger  # noqa: E402
 from qa_service import QAService  # noqa: E402
-from rank import LearnerProfile  # noqa: E402
+from profile import LearnerProfile  # noqa: E402
 from search_index import SearchIndex  # noqa: E402
 from stats import StatsAggregator  # noqa: E402
 from study_plan import TodayPlanManager  # noqa: E402
@@ -80,6 +82,63 @@ def _study_payload() -> dict:
         ],
         "exercises": [],
         "vocab_summary": {"notes": "", "extra_items": []},
+    }
+
+
+def _xp_study_payload(exercise_count: int = 5) -> dict:
+    data = _study_payload()
+    data["paragraphs"][0]["exercises"] = [
+        {
+            "type": "choice",
+            "prompt_cn": f"选择第 {index + 1} 题的正确答案。",
+            "prompt_en": f"Item {index + 1}: the policy will ___ the risk.",
+            "options": ["reduce", "expand", "ignore", "delay"],
+            "answer": "ABCD"[index % 4],
+            "explanation": "reduce 表示降低风险。",
+        }
+        for index in range(exercise_count)
+    ]
+    return data
+
+
+def _attempt_operation(
+    op_id: str,
+    article_uid: str,
+    exercise_id: str,
+    correct: bool,
+    *,
+    source: str = "system-test",
+) -> dict:
+    return {
+        "op_id": op_id,
+        "type": "attempt",
+        "payload": {
+            "article_uid": article_uid,
+            "exercise_id": exercise_id,
+            "exercise_type": "choice",
+            "correct": correct,
+            "prompt": f"Prompt for {exercise_id}",
+            "occurred_at": "2026-12-10T08:00:00Z",
+            "timezone": "UTC",
+            "source": source,
+        },
+    }
+
+
+def _progress_operation(op_id: str, article_uid: str, practice_total: int) -> dict:
+    return {
+        "op_id": op_id,
+        "type": "article_progress",
+        "payload": {
+            "article_uid": article_uid,
+            "reading_percent": 100,
+            "active_paragraph": 1,
+            "practice_done": 0,
+            "practice_total": practice_total,
+            "vocab_mastered": 0,
+            "occurred_at": "2026-12-10T08:00:00Z",
+            "last_studied_at": "2026-12-10T08:00:00Z",
+        },
     }
 
 
@@ -341,7 +400,7 @@ class WorkbenchSystemTests(unittest.TestCase):
             item for item in payload["articles"] if item["id"] == article_id
         )
         self.assertGreater(article.get("difficulty_score", 0), 0)
-        self.assertTrue(article.get("recommended_rank"))
+        self.assertIn(article.get("difficulty_fit"), {"below", "match", "above"})
         status, payload = self.request("GET", f"/api/articles/{article_id}")
         self.assertEqual(status, 200)
         self.assertEqual(payload["data"]["meta"]["title_en"], "A system test article")
@@ -675,8 +734,24 @@ class WorkbenchSystemTests(unittest.TestCase):
         profile_path.write_text("{ definitely broken", encoding="utf-8")
         status, payload = self.request(
             "POST",
-            "/api/rank/evidence",
-            {"practice_done": 1, "practice_correct": 1},
+            "/api/state/sync",
+            {
+                "operations": [
+                    {
+                        "op_id": "corrupt-profile-attempt",
+                        "type": "attempt",
+                        "payload": {
+                            "article_uid": "art_corrupt_profile",
+                            "exercise_id": "exercise-1",
+                            "exercise_type": "choice",
+                            "correct": True,
+                            "prompt": "A choice",
+                            "occurred_at": "2026-12-10T00:00:00Z",
+                            "timezone": "UTC",
+                        },
+                    }
+                ]
+            },
         )
         self.assertEqual(status, 409)
         self.assertIn("禁止覆盖", payload["error"])
@@ -1016,7 +1091,7 @@ class WorkbenchSystemTests(unittest.TestCase):
             "temper the impact",
         )
 
-    def test_removed_assessment_surface_returns_404_and_rank_profile_still_works(self):
+    def test_removed_assessment_surface_returns_404_and_level_profile_still_works(self):
         """R05: the capability-assessment feature is gone from every surface."""
 
         html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
@@ -1034,6 +1109,8 @@ class WorkbenchSystemTests(unittest.TestCase):
             "assessment.py",
             "question_bank.py",
             "web/features/assessment.js",
+            "rank.py",
+            "ranks.py",
         ):
             self.assertFalse((APP_DIR / relative).exists(), relative)
 
@@ -1052,6 +1129,9 @@ class WorkbenchSystemTests(unittest.TestCase):
             ("POST", "/api/assessment/abandon"),
             ("POST", "/api/assessment/finish"),
             ("POST", "/api/rank/check"),
+            ("GET", "/api/rank/evidence"),
+            ("POST", "/api/rank/evidence"),
+            ("GET", "/api/rank/transitions"),
         ]
         for method, path in removed_routes:
             status, payload = self.request(
@@ -1064,17 +1144,165 @@ class WorkbenchSystemTests(unittest.TestCase):
 
         status, profile = self.request("GET", "/api/profile")
         self.assertEqual(status, 200)
-        self.assertIn("rank", profile["profile"])
-        self.assertNotIn("last_exam", profile["profile"])
-        for stale_key in ("freshness", "needs_recheck", "exam_stale"):
-            self.assertNotIn(stale_key, profile["profile"]["rank"])
+        body = profile["profile"]
+        self.assertIn("level", body)
+        self.assertNotIn("rank", body)
+        self.assertEqual(body["level"]["max_level"], 999)
+        for stale_key in ("last_exam", "history", "transitions", "hidden_score"):
+            self.assertNotIn(stale_key, body)
+        self.assertIn("achievements", body)
+        self.assertIn("rules", body)
 
-        status, evidence = self.request("GET", "/api/rank/evidence")
+        status, retest = self.request("GET", "/api/retest/next")
         self.assertEqual(status, 200)
-        self.assertIn("evidence", evidence)
-        status, transitions = self.request("GET", "/api/rank/transitions")
+        self.assertIn("quiz", retest)
+
+    def test_xp_awards_for_attempts_and_article_completion_over_http(self):
+        status, created = self.request(
+            "POST",
+            "/api/articles",
+            {"data": _xp_study_payload(5), "filename": "xp-flow.json"},
+        )
+        self.assertEqual(status, 201)
+        article_id = created["article"]["id"]
+        self.request("GET", "/api/articles")
+
+        operations = [_progress_operation("xp-progress-1", article_id, 5)]
+        operations.extend(
+            _attempt_operation(f"xp-attempt-{index}", article_id, f"exercise-{index}", True)
+            for index in (1, 2)
+        )
+        status, synced = self.request("POST", "/api/state/sync", {"operations": operations})
         self.assertEqual(status, 200)
-        self.assertIn("transitions", transitions)
+        awards = synced["xp"]["awards"]
+        self.assertEqual(
+            [award["source"] for award in awards],
+            ["exercise_first_correct", "exercise_first_correct"],
+        )
+        self.assertEqual(sum(award["granted"] for award in awards), 4)
+
+        remaining = [_attempt_operation(f"xp-attempt-{index}", article_id, f"exercise-{index}", True) for index in (3, 4, 5)]
+        status, synced = self.request("POST", "/api/state/sync", {"operations": remaining})
+        self.assertEqual(status, 200)
+        sources = [award["source"] for award in synced["xp"]["awards"]]
+        self.assertIn("article_complete", sources)
+        self.assertIn("achievement", sources)
+        self.assertTrue(
+            any(item["id"] == "first_article" for item in synced["xp"]["achievements"])
+        )
+        completion = next(
+            award for award in synced["xp"]["awards"] if award["source"] == "article_complete"
+        )
+        self.assertGreater(completion["granted"], 0)
+        profile = synced["xp"]["profile"]
+        first_xp = 4 + sum(award["granted"] for award in synced["xp"]["awards"])
+        self.assertEqual(profile["xp"], first_xp)
+        self.assertEqual(profile["level"]["level"], level_for_xp(first_xp))
+        self.assertEqual(profile["level_ups"][0]["to_level"], profile["level"]["level"])
+        self.assertTrue(profile["achievements"][0]["unlocked"])
+
+        status, duplicate = self.request(
+            "POST", "/api/state/sync", {"operations": operations + remaining}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(duplicate["xp"]["awards"], [])
+        status, profile = self.request("GET", "/api/profile")
+        self.assertEqual(profile["profile"]["xp"], first_xp)
+
+        status, wrong = self.request(
+            "POST",
+            "/api/state/sync",
+            {"operations": [_attempt_operation("xp-redo-wrong", article_id, "exercise-1", False)]},
+        )
+        self.assertEqual(wrong["xp"]["awards"], [])
+        status, redone = self.request(
+            "POST",
+            "/api/state/sync",
+            {"operations": [_attempt_operation("xp-redo-right", article_id, "exercise-1", True)]},
+        )
+        self.assertEqual(
+            [award["source"] for award in redone["xp"]["awards"]], ["redo_correct"]
+        )
+        self.assertEqual(redone["xp"]["awards"][0]["granted"], 5)
+
+    def test_retest_quiz_and_submission_over_http(self):
+        status, created = self.request(
+            "POST",
+            "/api/articles",
+            {"data": _xp_study_payload(5), "filename": "retest-flow.json"},
+        )
+        self.assertEqual(status, 201)
+        article_id = created["article"]["id"]
+        self.request("GET", "/api/articles")
+        operations = [_progress_operation("retest-progress", article_id, 5)]
+        operations.extend(
+            _attempt_operation(f"retest-attempt-{index}", article_id, f"exercise-{index}", True)
+            for index in range(1, 6)
+        )
+        status, synced = self.request("POST", "/api/state/sync", {"operations": operations})
+        self.assertEqual(status, 200)
+        self.assertTrue(
+            any(award["source"] == "article_complete" for award in synced["xp"]["awards"])
+        )
+
+        status, early = self.request("GET", "/api/retest/next")
+        self.assertEqual(status, 200)
+        self.assertIsNone(early["quiz"])
+
+        completed_at = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+        workbench_server.PROFILE.apply_events(
+            [], article_updates=[{"uid": article_id, "completed_at": completed_at}]
+        )
+        status, ready = self.request("GET", "/api/retest/next")
+        self.assertEqual(status, 200)
+        quiz = ready["quiz"]
+        self.assertEqual(quiz["article_uid"], article_id)
+        self.assertEqual(len(quiz["questions"]), 5)
+        for question in quiz["questions"]:
+            self.assertNotIn("answer", question)
+            self.assertNotIn("explanation", question)
+            self.assertGreaterEqual(len(question["options"]), 2)
+
+        answers = []
+        for index, question in enumerate(quiz["questions"]):
+            correct_id = "ABCD"[index % 4]
+            option = correct_id if index < 3 else "ABCD"[(index + 1) % 4]
+            answers.append({"exercise_id": question["exercise_id"], "option_id": option})
+        status, submitted = self.request(
+            "POST",
+            "/api/retest/submit",
+            {"article_uid": article_id, "answers": answers, "timezone": "UTC"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(submitted["total"], 5)
+        self.assertEqual(submitted["correct"], 3)
+        self.assertEqual(
+            sum(
+                award["granted"]
+                for award in submitted["xp"]["awards"]
+                if award["source"] == "retest_correct"
+            ),
+            9,
+        )
+        wrong = workbench_server.LEARNING_STATE.wrong_attempts()
+        self.assertEqual(len(wrong), 2)
+        self.assertTrue(all(row["source"] == "retest" for row in wrong))
+
+        status, after = self.request("GET", "/api/retest/next")
+        self.assertEqual(status, 200)
+        self.assertIsNone(after["quiz"])
+
+        status, invalid = self.request(
+            "POST",
+            "/api/retest/submit",
+            {
+                "article_uid": article_id,
+                "answers": [{"exercise_id": "exercise-1", "option_id": "Z"}],
+                "timezone": "UTC",
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("选项", invalid["error"])
 
     def test_health_config_and_dashboard_over_http(self):
         status, payload = self.request("GET", "/api/health")

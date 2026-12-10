@@ -318,6 +318,7 @@
     vocabularySortDirection: "desc",
     vocabularyPage: 1,
     profile: null,
+    retest: null,
     dashboard: null,
     dashboardLoading: false,
     todayPlan: null,

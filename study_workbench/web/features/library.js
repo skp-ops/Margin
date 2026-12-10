@@ -288,7 +288,7 @@
             </span>
             <span class="article-item-meta">
               <span class="article-item-source">${escapeHTML(publisherOf(article))}</span>
-              <span class="article-rank-badge" title="建议段位">${rankMiniBadgeMarkup(article.recommended_rank_key, articleRankLabel(article))}</span>
+              <span class="article-difficulty-badge" title="文章难度与你的水平相比">${difficultyBadgeMarkup(article)}</span>
               <span><i></i>${formatNumber(article.exercise_count)} 练习</span>
             </span>
             <span class="article-item-progress">
@@ -318,7 +318,7 @@
           </label>
           <span class="management-status ${progress.overall >= 100 ? "completed" : progress.overall > 0 ? "reading" : "unread"}">${status}</span>
           <span class="management-depth depth-${escapeHTML(article.analysis_depth || "standard")}">${escapeHTML(depthLabel(article.analysis_depth))}</span>
-          <span class="management-rank" title="文章难度对应建议段位">${rankMiniBadgeMarkup(article.recommended_rank_key, articleRankLabel(article))}</span>
+          <span class="management-difficulty" title="文章难度与你的水平相比">${difficultyBadgeMarkup(article)}</span>
           <button type="button" class="management-favorite ${favorite ? "active" : ""}"
                   data-favorite-article="${escapeHTML(article.id)}"
                   aria-label="${favorite ? "取消收藏" : "收藏文章"}"
@@ -658,10 +658,6 @@
           exercises_done: done,
           exercises_correct: correct,
         });
-        postRankEvidence({
-          practice_done: done,
-          practice_correct: correct,
-        });
       }
       state.progress[articleId] = {
         ...previous,
@@ -675,6 +671,28 @@
     }
   }
 
+  // A paragraph only counts as read after it has been on screen for this
+  // long, so scrolling to the bottom cannot finish an article.
+  const PARAGRAPH_DWELL_MS = 6000;
+  const DWELL_PERSIST_TICKS = 5;
+  const readingDwell = new Map();
+  let readingDwellTimer = null;
+
+  function dwellTracker(articleId, cardCount) {
+    const existing = readingDwell.get(articleId);
+    if (existing) return existing;
+    const stored = state.progress[articleId]?.dwell;
+    const previousReading = Number(state.progress[articleId]?.reading || 0);
+    const dwell = Array.isArray(stored)
+      ? stored.slice(0, cardCount)
+      : previousReading >= 95
+        ? new Array(cardCount).fill(PARAGRAPH_DWELL_MS)
+        : new Array(cardCount).fill(0);
+    const tracker = { dwell, tick: 0, sincePersist: 0 };
+    readingDwell.set(articleId, tracker);
+    return tracker;
+  }
+
   window.syncFrameReadingProgress = function syncFrameReadingProgress(articleId) {
     const article = state.articles.find((item) => item.id === articleId);
     const frame = $("#studyFrame");
@@ -684,19 +702,46 @@
     if (!readingView?.classList.contains("active")) return;
     const cards = Array.from(doc.querySelectorAll(".reading-card"));
     if (!cards.length) return;
+    const now = Date.now();
+    const tracker = dwellTracker(articleId, cards.length);
+    const elapsed = tracker.tick ? Math.min(2000, now - tracker.tick) : 0;
+    const visible =
+      document.visibilityState === "visible" && doc.visibilityState !== "hidden";
     const threshold = frame.contentWindow.innerHeight * 0.72;
     let reached = 0;
     cards.forEach((card, index) => {
       const rect = card.getBoundingClientRect();
-      if (rect.top <= threshold && rect.bottom > 0) reached = index + 1;
+      if (rect.top > threshold || rect.bottom <= 0) return;
+      reached = index + 1;
+      if (elapsed && visible) {
+        tracker.dwell[index] = Math.min(
+          PARAGRAPH_DWELL_MS,
+          (Number(tracker.dwell[index]) || 0) + elapsed
+        );
+      }
     });
     if (!reached && frame.contentWindow.scrollY > 0) reached = 1;
-    const reading = Math.round((reached / cards.length) * 100);
+    tracker.tick = now;
+    tracker.sincePersist += 1;
+    const readCount = cards.filter(
+      (_card, index) => (Number(tracker.dwell[index]) || 0) >= PARAGRAPH_DWELL_MS
+    ).length;
+    const reading = Math.round((readCount / cards.length) * 100);
+    const previous = state.progress[articleId] || {};
     if (
-      reading !== Number(state.progress[articleId]?.reading || 0) ||
-      reached !== Number(state.progress[articleId]?.activeParagraph || 0)
+      reading !== Number(previous.reading || 0) ||
+      reached !== Number(previous.activeParagraph || 0)
     ) {
-      updateArticleProgress(articleId, { reading, activeParagraph: reached });
+      updateArticleProgress(articleId, {
+        reading,
+        activeParagraph: reached,
+        dwell: tracker.dwell.slice(),
+      });
+      tracker.sincePersist = 0;
+    } else if (tracker.sincePersist >= DWELL_PERSIST_TICKS) {
+      state.progress[articleId] = { ...previous, dwell: tracker.dwell.slice() };
+      persistProgress();
+      tracker.sincePersist = 0;
     }
   }
 
@@ -706,6 +751,10 @@
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
     let scrollTimer = null;
+    window.clearInterval(readingDwellTimer);
+    readingDwellTimer = window.setInterval(() => {
+      if (state.activeId === articleId) syncFrameReadingProgress(articleId);
+    }, 1000);
     const scheduleReadingSync = () => {
       window.clearTimeout(scrollTimer);
       scrollTimer = window.setTimeout(() => syncFrameReadingProgress(articleId), 80);
@@ -812,19 +861,6 @@
     updateStudyShell();
     renderLibrary();
     postActivity({ article_id: id, paragraphs_read: 1, reading_seconds: 30 });
-    const articleProgress = state.progress[id] || {};
-    postRankEvidence({
-      articles: [
-        {
-          article_id: id,
-          title: articleTitle(article),
-          reading_progress: Number(articleProgress.reading || 0),
-          exercise_accuracy: Number(articleProgress.practice || 0)
-            ? Math.min(1, Number(articleProgress.practice || 0) / Math.max(1, article.exercise_count || 1))
-            : null,
-        },
-      ],
-    });
 
     if (notice) showStudyNotice(notice);
     else if (!same) hideStudyNotice();

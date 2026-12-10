@@ -1,8 +1,10 @@
-"""Article difficulty scoring (0-3000) with a rank recommendation.
+"""Article difficulty scoring on a 0-3000 scale.
 
 Features are extracted from the study JSON only; the original article files
 are never modified. Scores live in ``data/index/difficulty.json`` keyed by
-article id and are rebuilt lazily whenever an article changes.
+article id and are rebuilt lazily whenever an article changes. The score is
+compared with the learner's ability estimate to decide how an article fits
+and how much XP finishing it is worth.
 """
 
 from __future__ import annotations
@@ -16,7 +18,6 @@ from pathlib import Path
 from common import list_value as _as_list
 from common import text_value as _text, utc_now as _now
 from persistence import atomic_write_json, recover_json_file
-from ranks import rank_block, score_to_rank
 
 
 WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
@@ -72,7 +73,6 @@ def compute_difficulty(data: dict) -> dict:
     if not words:
         return {
             "score": 1500.0,
-            "recommended_rank": score_to_rank(1500.0),
             "lexical": 1500.0,
             "syntax": 1500.0,
             "abstraction": 1500.0,
@@ -159,8 +159,6 @@ def compute_difficulty(data: dict) -> dict:
     )
     return {
         "score": round(score, 1),
-        "recommended_rank": score_to_rank(score),
-        "rank_block": rank_block(score)["name"],
         "lexical": round(lexical, 1),
         "syntax": round(syntax, 1),
         "abstraction": round(abstraction, 1),

@@ -668,10 +668,11 @@
 
   window.reviewNotebookItem = async function reviewNotebookItem(term, quality) {
     try {
-      await requestJSON("/api/notebook/review", {
+      const payload = await requestJSON("/api/notebook/review", {
         method: "POST",
         body: JSON.stringify({ term, quality }),
       });
+      window.applyXpPayload?.(payload.xp);
       await loadNotebook();
       void loadDashboard();
     } catch (error) {
@@ -880,6 +881,7 @@
         }
       );
       const attempt = payload.attempt || {};
+      window.applyXpPayload?.(payload.xp);
       const review = attempt.ai_review;
       if (!review) throw new Error("评分结果没有返回，请重试。");
       if (pattern) pattern.last_attempt = attempt;

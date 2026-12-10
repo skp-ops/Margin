@@ -60,14 +60,6 @@
     }).catch(() => {});
   }
 
-  window.postRankEvidence = function postRankEvidence(payload) {
-    if (!payload || typeof payload !== "object") return;
-    requestJSON("/api/rank/evidence", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }).catch(() => {});
-  }
-
   window.depthLabel = function depthLabel(depth) {
     const labels = { basic: "基础", standard: "标准", advanced: "高阶" };
     return labels[depth] || depth || "标准";

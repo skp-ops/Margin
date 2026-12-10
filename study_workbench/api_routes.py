@@ -10,6 +10,27 @@ from typing import Any
 from notebook import normalize_term
 
 
+def _public_xp(result: Any) -> dict:
+    """XP summary for the browser; the full profile is sent only on change."""
+    if not isinstance(result, dict):
+        result = {}
+    awards = [
+        award
+        for award in (result.get("awards") or [])
+        if isinstance(award, dict) and int(award.get("granted") or 0) > 0
+    ]
+    payload: dict[str, Any] = {
+        "changed": bool(result.get("changed")),
+        "awards": awards,
+        "achievements": result.get("achievements") or [],
+        "level_ups": result.get("level_ups") or [],
+        "plan_bonus_pending": bool(result.get("plan_bonus_pending")),
+    }
+    if payload["changed"] and result.get("profile"):
+        payload["profile"] = result["profile"]
+    return payload
+
+
 def _get_system_and_jobs(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
     if path == "/api/health":
         handler._send_json(200, {"ok": True, "renderer": ctx.RENDERER.skill_dir is not None})
@@ -202,7 +223,7 @@ def _get_articles_and_library(handler: Any, parsed: Any, path: str, ctx: Any) ->
             cursor=cursor,
             rows_override=rows,
         )
-        articles = [ctx._article_with_rank(entry, library) for entry in page]
+        articles = [ctx._article_with_difficulty(entry, library) for entry in page]
         handler._send_json(
             200,
             {
@@ -245,7 +266,7 @@ def _get_articles_and_library(handler: Any, parsed: Any, path: str, ctx: Any) ->
         if len(parts) == 1:
             library, _ = ctx._get_library()
             data, entry = library.read(article_id)
-            handler._send_json(200, {"article": ctx._article_with_rank(entry, library), "data": data})
+            handler._send_json(200, {"article": ctx._article_with_difficulty(entry, library), "data": data})
             return True
         if len(parts) == 2 and parts[1] == "study":
             handler._send_study_html(article_id)
@@ -415,7 +436,7 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: Any) -> b
                     "notebook": ctx.NOTEBOOK.summary(),
                     "series_30d": series,
                     "accuracy_by_type_7d": ctx.STATS.accuracy_by_type(7),
-                    "rank": ctx.PROFILE.view()["rank"],
+                    "level": ctx.PROFILE.view()["level"],
                     "weekly_report": {
                         "week_start": last_7[0]["date"] if last_7 else ctx.utc_date(),
                         "articles": sum(day.get("articles_read") or 0 for day in last_7),
@@ -438,22 +459,19 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: Any) -> b
             200,
             {
                 "series": ctx.STATS.series(days),
-                "score_history": ctx.PROFILE.score_history(days),
+                "xp_history": ctx.PROFILE.xp_history(days),
             },
         )
         return True
     return False
 
 
-def _get_rank(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
+def _get_profile(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
     if path == "/api/profile":
         handler._send_json(200, {"profile": ctx.PROFILE.view()})
         return True
-    if path == "/api/rank/transitions":
-        handler._send_json(200, {"transitions": ctx.PROFILE.view().get("transitions", [])})
-        return True
-    if path == "/api/rank/evidence":
-        handler._send_json(200, {"evidence": ctx.PROFILE.evidence_summary(7)})
+    if path == "/api/retest/next":
+        handler._send_json(200, ctx._retest_next())
         return True
     return False
 
@@ -647,7 +665,7 @@ def dispatch_get(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
         _get_system_and_jobs,
         _get_articles_and_library,
         _get_learning_and_stats,
-        _get_rank,
+        _get_profile,
         _get_search_and_export,
         _get_qa_and_annotations,
     ):
@@ -1036,11 +1054,9 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: Any) -> boo
     return False
 
 
-def _post_rank(handler: Any, path: str, body: dict, ctx: Any) -> bool:
-    if path == "/api/rank/evidence":
-        updated = ctx.PROFILE.record_evidence(body)
-        daily = ctx.PROFILE.maybe_apply_daily()
-        handler._send_json(200, {"evidence": updated, "daily": daily, "profile": ctx.PROFILE.view()})
+def _post_profile(handler: Any, path: str, body: dict, ctx: Any) -> bool:
+    if path == "/api/retest/submit":
+        handler._send_json(200, ctx._retest_submit(body))
         return True
     return False
 
@@ -1061,7 +1077,10 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: Any) -
             return True
         if len(parts) == 2 and parts[1] == "complete":
             plan, already = ctx.PLAN.complete_session(parts[0], actual_minutes=body.get("actual_minutes"))
-            handler._send_json(200, {"plan": plan, "already_completed": already})
+            xp = ctx._apply_xp_events([], local_dates=[str(plan.get("local_date") or "")])
+            handler._send_json(
+                200, {"plan": plan, "already_completed": already, "xp": _public_xp(xp)}
+            )
             return True
         if len(parts) == 4 and parts[1] == "tasks" and parts[3] == "complete":
             plan, already = ctx.PLAN.complete_task(
@@ -1071,7 +1090,16 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: Any) -
             )
             if not already:
                 ctx._record_plan_task_completion(plan, parts[2])
-            handler._send_json(200, {"plan": plan, "task_id": parts[2], "already_completed": already})
+            xp = ctx._apply_xp_events([], local_dates=[str(plan.get("local_date") or "")])
+            handler._send_json(
+                200,
+                {
+                    "plan": plan,
+                    "task_id": parts[2],
+                    "already_completed": already,
+                    "xp": _public_xp(xp),
+                },
+            )
             return True
         raise ctx.LibraryError("未知的今日计划操作。", 404)
     if path == "/api/learning-stats":
@@ -1081,13 +1109,17 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: Any) -
         handler._send_json(200, {"stats": library.learning_stats(state_payload)})
         return True
     if path == "/api/state/attempts":
-        handler._send_json(201, ctx.LEARNING_STATE.record_attempt(body))
+        result = ctx.LEARNING_STATE.record_attempt(body)
+        xp = ctx._xp_for_attempt_result(result)
+        handler._send_json(201, {**result, "xp": _public_xp(xp)})
         return True
     if path == "/api/state/activity":
         handler._send_json(201, ctx.LEARNING_STATE.record_activity(body))
         return True
     if path == "/api/state/sync":
-        handler._send_json(200, ctx.LEARNING_STATE.sync(body.get("operations")))
+        synced = ctx.LEARNING_STATE.sync(body.get("operations"))
+        xp = ctx._xp_for_sync_results(synced.get("results") or [])
+        handler._send_json(200, {**synced, "xp": _public_xp(xp)})
         return True
     if path == "/api/state/migrate-local":
         handler._send_json(200, ctx.LEARNING_STATE.migrate_local(body))
@@ -1209,16 +1241,16 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: Any) -
             }
         attempt = ctx.NOTEBOOK.create_pattern_attempt(pattern_id, attempt_body)
         ctx.STATS.record_activity({"pattern_reviewed": 1})
-        if attempt.get("ai_review"):
-            ctx.PROFILE.record_evidence(
-                {
-                    "pattern_reviewed": 1,
-                    "pattern_review_success": (
-                        1 if attempt["ai_review"].get("correct") else 0
-                    ),
-                }
-            )
-        handler._send_json(201, {"attempt": attempt})
+        events: list[dict] = []
+        review = attempt.get("ai_review") or {}
+        try:
+            score = float(review.get("score") or 0)
+        except (TypeError, ValueError):
+            score = 0.0
+        if review and score >= 0.8:
+            events.append({"source": "pattern_output"})
+        xp = ctx._apply_xp_events(events)
+        handler._send_json(201, {"attempt": attempt, "xp": _public_xp(xp)})
         return True
     if path == "/api/notebook/patterns/remove-batch":
         ids = body.get("ids")
@@ -1234,36 +1266,19 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: Any) -
             raise ctx.LibraryError("缺少要复习的词汇。", 400)
         item = ctx.NOTEBOOK.review(term, quality)
         ctx.STATS.record_activity({"vocab_reviewed": 1})
-        ctx.PROFILE.record_evidence({"vocab_reviewed": 1, "vocab_review_success": 1 if quality >= 3 else 0})
-        handler._send_json(200, {"item": item})
+        xp = ctx._apply_xp_events([{"source": "review"}])
+        handler._send_json(200, {"item": item, "xp": _public_xp(xp)})
         return True
     if path == "/api/notebook/patterns/review":
         pattern_id = str(body.get("id") or "")
         quality = int(body.get("quality") or 0)
         pattern = ctx.NOTEBOOK.review_pattern(pattern_id, quality)
         ctx.STATS.record_activity({"pattern_reviewed": 1})
-        ctx.PROFILE.record_evidence({"pattern_reviewed": 1, "pattern_review_success": 1 if quality >= 3 else 0})
-        handler._send_json(200, {"pattern": pattern})
+        xp = ctx._apply_xp_events([{"source": "review"}])
+        handler._send_json(200, {"pattern": pattern, "xp": _public_xp(xp)})
         return True
     if path == "/api/stats/activity":
         recorded = ctx.STATS.record_activity(body)
-        ctx.PROFILE.record_evidence(
-            {
-                key: body.get(key)
-                for key in (
-                    "articles_read",
-                    "comprehension_done",
-                    "comprehension_correct",
-                    "practice_done",
-                    "practice_correct",
-                    "vocab_reviewed",
-                    "pattern_reviewed",
-                    "hints_used",
-                    "writing_score",
-                )
-                if body.get(key) is not None
-            }
-        )
         handler._send_json(200, {"recorded": recorded, "streak_days": ctx.STATS.streak()})
         return True
     return False
@@ -1335,7 +1350,7 @@ def dispatch_post(handler: Any, path: str, body: dict, ctx: Any) -> bool:
         _post_system_and_data,
         _post_articles_and_imports,
         _post_jobs_and_analyze,
-        _post_rank,
+        _post_profile,
         _post_learning_and_notebook,
         _post_qa_and_annotations,
     ):
@@ -1379,7 +1394,9 @@ def dispatch_patch(handler: Any, path: str, ctx: Any) -> bool:
         if not article_uid or "/" in article_uid:
             raise ctx.LearningStateError("无效的 article_uid。", 400)
         body = handler._read_json_body()
-        handler._send_json(200, ctx.LEARNING_STATE.patch_article(article_uid, body))
+        patched = ctx.LEARNING_STATE.patch_article(article_uid, body)
+        xp = ctx._xp_for_article_progress(patched.get("progress") or {})
+        handler._send_json(200, {**patched, "xp": _public_xp(xp)})
         return True
     return False
 

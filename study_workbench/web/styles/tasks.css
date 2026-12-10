@@ -1616,24 +1616,24 @@ body.stats-card-resizing * {
   display: none;
 }
 
-.stats-card[data-stats-card="rank"] .stats-card-body {
+.stats-card[data-stats-card="level"] .stats-card-body {
   padding: 0;
 }
 
-.rank-showcase-slot {
+.level-showcase-slot {
   display: flex;
   min-height: 0;
   flex: 1;
 }
 
-.rank-showcase-slot .rank-card {
+.level-showcase-slot .level-card {
   width: 100%;
   flex: 1;
   border: 0;
   border-radius: 0;
 }
 
-.rank-showcase-slot .rank-card:hover {
+.level-showcase-slot .level-card:hover {
   transform: none;
 }
 

@@ -455,6 +455,18 @@ class LearningStateStore:
         )
         source = _clean_text(payload.get("source") or "workbench", limit=64) or "workbench"
 
+        prior = connection.execute(
+            """
+            SELECT COUNT(*) AS attempts,
+                   COALESCE(SUM(CASE WHEN correct = 0 THEN 1 ELSE 0 END), 0) AS wrong
+            FROM attempt_events
+            WHERE article_uid = ? AND exercise_id = ?
+            """,
+            (article_uid, exercise_id),
+        ).fetchone()
+        first_attempt = int(prior["attempts"] or 0) == 0
+        previously_wrong = int(prior["wrong"] or 0) > 0
+
         existing = connection.execute(
             "SELECT * FROM attempt_events WHERE event_id = ?",
             (event_id,),
@@ -473,6 +485,8 @@ class LearningStateStore:
                     "timezone": existing["timezone"],
                     "source": existing["source"],
                 },
+                "first_attempt": first_attempt,
+                "previously_wrong": previously_wrong,
                 "duplicate": True,
             }
         connection.execute(
@@ -510,6 +524,8 @@ class LearningStateStore:
                 "timezone": timezone_name,
                 "source": source,
             },
+            "first_attempt": first_attempt,
+            "previously_wrong": previously_wrong,
             "duplicate": False,
         }
 
@@ -523,6 +539,69 @@ class LearningStateStore:
                     return self._record_attempt_conn(connection, payload)
             except sqlite3.Error as exc:
                 raise LearningStateError("无法写入答题事件。", 500) from exc
+
+    def article_progress(self, article_uid: Any) -> dict[str, Any] | None:
+        """Current progress row for one article, or ``None`` when untouched."""
+        uid = _clean_identifier(article_uid, "article_uid")
+        with self._lock:
+            self._ensure_initialized()
+            try:
+                with self._database() as connection:
+                    row = connection.execute(
+                        "SELECT * FROM article_progress WHERE article_uid = ?",
+                        (uid,),
+                    ).fetchone()
+            except sqlite3.Error as exc:
+                raise LearningStateError("无法读取文章学习进度。", 500) from exc
+        return self._progress_payload(row)
+
+    def attempt_summary(self, article_uid: Any) -> dict[str, int]:
+        """Per-article attempt counts used for completion and ability updates.
+
+        ``attempted`` counts distinct exercises with at least one attempt.
+        First-attempt accuracy is measured on auto-graded choice exercises
+        only, because other exercise types are self-reported.
+        """
+        uid = _clean_identifier(article_uid, "article_uid")
+        with self._lock:
+            self._ensure_initialized()
+            try:
+                with self._database() as connection:
+                    row = connection.execute(
+                        """
+                        SELECT COUNT(*) AS attempted,
+                               COALESCE(SUM(first_type = 'choice'), 0) AS choice_attempted,
+                               COALESCE(SUM(first_type = 'choice' AND first_correct = 1), 0)
+                                   AS choice_first_correct
+                        FROM (
+                            SELECT (
+                                SELECT a2.exercise_type FROM attempt_events AS a2
+                                WHERE a2.article_uid = a.article_uid
+                                  AND a2.exercise_id = a.exercise_id
+                                ORDER BY a2.occurred_at, a2.rowid
+                                LIMIT 1
+                            ) AS first_type,
+                            (
+                                SELECT a2.correct FROM attempt_events AS a2
+                                WHERE a2.article_uid = a.article_uid
+                                  AND a2.exercise_id = a.exercise_id
+                                ORDER BY a2.occurred_at, a2.rowid
+                                LIMIT 1
+                            ) AS first_correct
+                            FROM attempt_events AS a
+                            WHERE a.article_uid = ?
+                            GROUP BY a.exercise_id
+                        )
+                        """,
+                        (uid,),
+                    ).fetchone()
+            except sqlite3.Error as exc:
+                raise LearningStateError("无法统计文章作答情况。", 500) from exc
+        return {
+            "attempted": int(row["attempted"] or 0),
+            "choice_attempted": int(row["choice_attempted"] or 0),
+            "choice_first_correct": int(row["choice_first_correct"] or 0),
+        }
 
     def wrong_attempts(self, limit: int = 5_000) -> list[dict[str, Any]]:
         """Return current wrong exercises: the latest attempt for an item must be wrong."""

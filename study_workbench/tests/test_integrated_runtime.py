@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import sys
@@ -13,6 +14,7 @@ from unittest.mock import patch
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
+import retest  # noqa: E402
 import server  # noqa: E402
 
 
@@ -56,6 +58,98 @@ class IntegratedStudyRuntimeTests(unittest.TestCase):
         self.assertNotIn("Path.home()", source)
         self.assertNotIn(".codex", source)
         self.assertNotIn(".Codex", source)
+
+
+class RetestParityTests(unittest.TestCase):
+    """The re-test must see the same exercise ids and answers as the page."""
+
+    @staticmethod
+    def _renderer_module():
+        scripts_dir = str(server.BUNDLED_SKILL_DIR / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        source = server.BUNDLED_SKILL_DIR / "scripts" / "generate_html.py"
+        spec = importlib.util.spec_from_file_location(
+            "periodical_generate_html_retest_parity", source
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @staticmethod
+    def _study() -> dict:
+        return {
+            "meta": {"title_en": "Parity", "title_cn": "一致性"},
+            "paragraphs": [
+                {
+                    "index": 1,
+                    "exercises": [
+                        {
+                            "type": "choice",
+                            "prompt_cn": "选择 1",
+                            "prompt_en": "Item 1",
+                            "options": ["reduce", "expand", "ignore"],
+                            "answer": "B",
+                            "explanation": "解析 1",
+                        },
+                        {
+                            "type": "cloze",
+                            "prompt_cn": "填空",
+                            "answer_en": "answer",
+                        },
+                    ],
+                    "c2e_practice": [
+                        {"prompt_cn": "翻译", "answer_en": "translation"}
+                    ],
+                },
+                {
+                    "index": 2,
+                    "exercises": [
+                        {
+                            "type": "choice",
+                            "prompt_cn": "选择 2",
+                            "options": ["a", "b", "c", "d"],
+                            "answer": "D",
+                        }
+                    ],
+                },
+            ],
+            "exercises": [
+                {
+                    "type": "choice",
+                    "prompt_cn": "文章级选择",
+                    "options": ["x", "y", "z"],
+                    "answer": "A",
+                }
+            ],
+        }
+
+    def test_retest_ids_and_answers_match_the_study_renderer(self):
+        renderer = self._renderer_module()
+        data = self._study()
+        rendered = renderer.collect_exercises(data)
+        mirrored = retest.collect_exercises(data)
+        self.assertEqual(
+            [item["_id"] for item in mirrored],
+            [item["_id"] for item in rendered],
+        )
+        self.assertEqual(
+            [item["_id"] for item in mirrored],
+            ["exercise-1", "exercise-2", "exercise-3", "exercise-4", "exercise-5"],
+        )
+
+        questions = {row["exercise_id"]: row for row in retest.build_questions(data, 10)}
+        self.assertEqual(sorted(questions), ["exercise-1", "exercise-4", "exercise-5"])
+        for item in rendered:
+            if item.get("type") != "choice":
+                continue
+            expected = {
+                row["label"]: row["correct"] for row in renderer.option_rows(item)
+            }
+            question = questions[item["_id"]]
+            correct = [option["id"] for option in question["options"] if expected[option["id"]]]
+            self.assertEqual([question["answer"]], correct)
+            self.assertNotIn("answer", retest.public_questions([question])[0])
 
 
 class LauncherContractTests(unittest.TestCase):

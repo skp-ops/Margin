@@ -626,6 +626,7 @@
       }
       persistLearningOutbox();
       persistProgress();
+      window.applyXpPayload?.(response.xp);
       const failures = (response.results || []).filter((result) => !result.ok && result.status !== 409);
       state.learningSync.lastError = failures.length
         ? failures[0].error || "部分学习记录未能同步。"

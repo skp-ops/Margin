@@ -189,7 +189,7 @@ test("learning map supports fluid freeform drag, resize, keyboard movement, and 
   await page.locator('[data-stats-layout-mode="free"]').click();
   await expect(page.locator("#statsGrid")).toHaveClass(/is-free/);
 
-  const card = page.locator('[data-stats-card="rank"]');
+  const card = page.locator('[data-stats-card="level"]');
   const header = card.locator(".stats-card-heading");
   const before = {
     x: Number(await card.getAttribute("data-layout-x")),
@@ -1925,7 +1925,7 @@ test("annotation list writes a local browser mirror for offline reading", async 
   expect(Array.isArray(mirror)).toBe(true);
 });
 
-test("learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and the rank card", async ({ page }) => {
+test("learning dashboard consolidates vocabulary cards, patterns, conversations, annotations, and the level card", async ({ page }) => {
   await waitForStartup(page);
   const uid = await page.evaluate(
     () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
@@ -2003,11 +2003,12 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
       contentType: "application/json",
       body: JSON.stringify({
         overview: {
-          rank: {
-            name: "黄金 I",
-            hidden_score: 1480,
-            progress_to_next: 0.42,
-            description: "能稳定理解常见论证。",
+          level: {
+            level: 12,
+            max_level: 999,
+            xp: 2400,
+            progress: 0.42,
+            xp_to_next: 230,
           },
           accuracy_by_type_7d: {},
           weekly_report: null,
@@ -2131,7 +2132,7 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
   await expect(
     page.locator("#openNotebook, #openPatterns, #openInsightsBoard")
   ).toHaveCount(0);
-  await expect(page.locator("#statsGrid .stats-card")).toHaveCount(15);
+  await expect(page.locator("#statsGrid .stats-card")).toHaveCount(17);
   await expect(page.locator("#vocabularyCardGrid .vocab-card")).toHaveCount(2);
   await expect(page.locator("#statsPatternGrid .stats-pattern-card")).toHaveCount(1);
   await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(1);
@@ -2306,7 +2307,7 @@ test("learning dashboard cards can be moved and collapsed and persist after relo
   await expect(overview).toHaveClass(/is-collapsed/);
   await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
     "data-stats-card",
-    "rank"
+    "level"
   );
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator("#articleList .article-item").first()).toBeVisible();
@@ -2317,7 +2318,7 @@ test("learning dashboard cards can be moved and collapsed and persist after relo
   await expect(restored).toHaveClass(/is-collapsed/);
   await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
     "data-stats-card",
-    "rank"
+    "level"
   );
   await page.click("#resetStatsLayout");
   await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
@@ -2433,7 +2434,7 @@ test("learning dashboard cards can be freely resized by dragging the corner hand
   ).toHaveAttribute("data-span", persistedSpan);
 });
 
-test("learning dashboard filters cards and keeps the rank card", async ({ page }) => {
+test("learning dashboard filters cards and keeps the level card", async ({ page }) => {
   await waitForStartup(page);
   await page.click("#learningStatsButton");
   await page.waitForSelector("#statsGrid");
@@ -2445,7 +2446,7 @@ test("learning dashboard filters cards and keeps the rank card", async ({ page }
   );
   expect(visibleAssets).toEqual(["vocabulary", "patterns"]);
   await page.click('[data-stats-filter="all"]');
-  await expect(page.locator("#learningRankRow .rank-card")).toHaveCount(1);
+  await expect(page.locator("#learningLevelRow .level-card")).toHaveCount(1);
 });
 
 test("data center migration preview calls the preview endpoint without the old missing-route error", async ({ page }) => {
@@ -2508,12 +2509,12 @@ test("data center migration preview calls the preview endpoint without the old m
   await expect(page.locator(".toast.is-error, .toast.error")).toHaveCount(0);
 });
 
-test("learning map uses the rank showcase and keeps compact vocabulary and weekly toolbars", async ({ page }) => {
+test("learning map uses the level showcase and keeps compact vocabulary and weekly toolbars", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 1000 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
   await page.waitForSelector("#statsGrid.is-ready");
-  await expect(page.locator("#learningRankRow .rank-card")).toHaveCount(1);
+  await expect(page.locator("#learningLevelRow .level-card")).toHaveCount(1);
   await expect(page.locator(".vocabulary-tools .vocabulary-search")).toBeVisible();
   await expect(page.locator(".vocabulary-filter-group .vocabulary-select")).toHaveCount(2);
   await expect(page.locator(".vocabulary-action-group #statsVocabularyReview")).toBeVisible();
@@ -2827,7 +2828,7 @@ test("data center previews restore file actions and delete targets before confir
   );
 });
 
-test("learning map uses the homepage-style rank showcase and makes the vocabulary search prominent", async ({ page }) => {
+test("learning map uses the homepage-style level showcase and makes the vocabulary search prominent", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 1000 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
@@ -2838,7 +2839,7 @@ test("learning map uses the homepage-style rank showcase and makes the vocabular
     return {
       searchHeight: Math.round(search.height),
       searchWidth: Math.round(search.width),
-      particles: document.querySelectorAll("#learningRankRow .rank-particles i").length,
+      particles: document.querySelectorAll("#learningLevelRow .level-particles i").length,
     };
   });
   expect(dimensions.particles).toBe(8);
@@ -2855,6 +2856,124 @@ test("learning map uses the homepage-style rank showcase and makes the vocabular
   });
   expect(notebookSearch.height).toBeGreaterThanOrEqual(36);
   expect(notebookSearch.width).toBeGreaterThan(200);
+});
+
+test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ page }) => {
+  await waitForStartup(page);
+  const profilePayload = (level, xp) => ({
+    profile_id: "local",
+    level: { level, max_level: 999, xp, progress: 0.42, xp_to_next: 230 },
+    xp,
+    ability: 1180,
+    recommended_depth: "standard",
+    today: { date: "2026-12-10", earned: 40, cap: 150, remaining: 110, sources: {} },
+    counters: {},
+    achievements: [
+      {
+        id: "first_article",
+        title: "第一篇精读",
+        description: "完成第一篇精读文章。",
+        xp: 100,
+        unlocked: true,
+        unlocked_at: "2026-12-01T00:00:00+00:00",
+      },
+      {
+        id: "articles_10",
+        title: "十篇精读",
+        description: "累计完成 10 篇精读文章。",
+        xp: 300,
+        unlocked: false,
+        unlocked_at: "",
+      },
+    ],
+    level_ups: [],
+    rules: { daily_cap: 150, plan_bonus_min_learning_xp: 20, sources: {} },
+  });
+  await page.route("**/api/profile", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ profile: profilePayload(12, 2400) }),
+    });
+  });
+  await page.route("**/api/retest/next", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        eligible: 1,
+        quiz: {
+          article_uid: "art_retest",
+          title: "复测文章",
+          questions: [
+            {
+              exercise_id: "exercise-1",
+              type: "choice",
+              paragraph: "1",
+              prompt: "选择正确答案。",
+              prompt_cn: "选择正确答案。",
+              prompt_en: "The policy will ___ the risk.",
+              options: [
+                { id: "A", text: "reduce" },
+                { id: "B", text: "expand" },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+  });
+  await page.route("**/api/retest/submit", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        article_uid: "art_retest",
+        total: 1,
+        correct: 1,
+        results: [
+          {
+            exercise_id: "exercise-1",
+            prompt: "选择正确答案。",
+            selected: "A",
+            correct: true,
+            answer: "A",
+            explanation: "reduce 表示降低风险。",
+          },
+        ],
+        xp: {
+          changed: true,
+          awards: [
+            {
+              key: "retest:art_retest:exercise-1:2026-12-10",
+              source: "retest_correct",
+              label: "记忆复测答对",
+              requested: 3,
+              granted: 3,
+              capped: false,
+            },
+          ],
+          achievements: [],
+          level_ups: [{ from_level: 12, to_level: 13, at: "2026-12-10T00:00:00+00:00" }],
+          plan_bonus_pending: false,
+          profile: profilePayload(13, 2403),
+        },
+      }),
+    });
+  });
+
+  await page.click("#learningStatsButton");
+  await page.waitForSelector("#statsGrid");
+  await expect(page.locator("#learningLevelRow .level-card")).toContainText("Lv.12");
+  await expect(page.locator("#achievementsPanel .achievement-item.is-unlocked")).toHaveCount(1);
+  await page.click("[data-retest-start]");
+  await expect(page.locator("#retestDialog")).toBeVisible();
+  await page.locator('#retestQuestions input[value="A"]').check();
+  await page.click("#retestSubmit");
+  await expect(page.locator("#retestResults")).toContainText("答对");
+  await expect(page.locator("#toastRegion")).toContainText("+3 XP");
+  await expect(page.locator("#toastRegion")).toContainText("升级到 Lv.13");
+  await expect(page.locator("#learningLevelRow .level-card")).toContainText("Lv.13");
 });
 
 test("sidebar prioritizes article management and learning map under the Margin brand", async ({ page }) => {

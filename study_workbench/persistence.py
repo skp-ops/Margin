@@ -195,7 +195,18 @@ def atomic_write_json(path: Path, payload: Any) -> None:
         status = _JSON_DIAGNOSTICS.get(str(path.resolve()), {})
         if status.get("status") == "read_only":
             current_digest = _file_digest(path) if path.is_file() else ""
-            if current_digest and current_digest != status.get("bad_sha256"):
+            if not path.is_file():
+                # The protected file is gone (deleted or replaced by a restore),
+                # so there is nothing left to protect and a fresh write is safe.
+                _record_json_status(
+                    path,
+                    status="healthy",
+                    writable=True,
+                    source="primary",
+                    error="",
+                )
+                status = {}
+            elif current_digest != status.get("bad_sha256"):
                 _record_json_status(
                     path,
                     status="healthy",

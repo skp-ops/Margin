@@ -38,7 +38,7 @@ import library  # noqa: E402
 import notebook  # noqa: E402
 import persistence  # noqa: E402
 import qa_service  # noqa: E402
-import rank  # noqa: E402
+import profile  # noqa: E402
 import search_index  # noqa: E402
 import server as workbench_server  # noqa: E402
 import stats  # noqa: E402
@@ -193,7 +193,7 @@ class IsolatedWorkbench:
             job_manager,
             self.root / "batches",
         )
-        workbench_server.PROFILE = rank.LearnerProfile(self.root)
+        workbench_server.PROFILE = profile.LearnerProfile(self.root)
         workbench_server.DIFFICULTY = difficulty.DifficultyIndex(self.root)
         workbench_server.ARTICLE_INDEX = article_index.ArticleIndex(self.root)
         workbench_server.SEARCH_INDEX = search_index.SearchIndex(self.root)
