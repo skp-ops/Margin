@@ -187,7 +187,6 @@ class IsolatedWorkbench:
         )
         workbench_server.WORKSPACE_SETTINGS = {
             "library_dir": str(self.study_dir),
-            "include_legacy": False,
         }
         workbench_server.USAGE_LEDGER = usage
         workbench_server.JOBS = job_manager

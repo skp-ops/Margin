@@ -29,12 +29,38 @@
     $("#priceCurrency").value = model.currency || "USD";
     $("#taskBudget").value = String(model.taskBudget || 0);
     $("#dailyBudget").value = String(model.dailyBudget || 0);
+    updatePricingSummary();
     $("#deleteModelButton").disabled = !model.id;
     $("#modelEditorStatus").textContent = model.id
       ? model.id === state.selectedModelId
         ? "正在编辑当前模型"
         : "正在编辑已保存模型"
       : "新模型尚未保存";
+  }
+
+  window.updatePricingSummary = function updatePricingSummary() {
+    const inputPrice = Math.max(0, Number($("#inputPrice")?.value) || 0);
+    const outputPrice = Math.max(0, Number($("#outputPrice")?.value) || 0);
+    const currency =
+      $("#priceCurrency")?.value
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "")
+        .slice(0, 8) || "USD";
+    const summary = $("#pricingSummary");
+    if (!summary) return;
+    summary.textContent =
+      inputPrice || outputPrice
+        ? `${currency} ${inputPrice.toFixed(4)} 输入 + ${outputPrice.toFixed(4)} 输出 / 1M tokens`
+        : `${currency} 尚未设置模型费率`;
+  }
+
+  window.updateStudyDefaultsPreview = function updateStudyDefaultsPreview() {
+    const preview = $("#studyDefaultsPreview");
+    if (!preview) return;
+    const depth = $("#defaultAnalysisDepth")?.value || state.analysisDepth || "standard";
+    const count = Number($("#defaultExerciseCount")?.value) || state.defaultExerciseCount || 14;
+    preview.textContent = `${depthLabel(depth)}解析 · ${count} 道练习`;
   }
 
   window.updateApiKeyStorageHelp = function updateApiKeyStorageHelp() {
@@ -97,7 +123,11 @@
     const appConfig = state.appConfig || {};
     state.editingModelId = state.selectedModelId;
     $("#libraryPath").value = appConfig.library_dir || appConfig.study_dir || "";
-    $("#includeLegacyLibrary").checked = appConfig.include_legacy !== false;
+    $("#managementPageSizeSelect").value = String(state.managementPageSize || 10);
+    $("#motionPreference").value = state.motion || "system";
+    $("#defaultAnalysisDepth").value = state.analysisDepth || "standard";
+    $("#defaultExerciseCount").value = String(state.defaultExerciseCount || 14);
+    updateStudyDefaultsPreview();
     $("#libraryPathHint").textContent = appConfig.library_dir
       ? `当前文章库：${appConfig.library_dir}`
       : "会递归扫描所选文件夹下的精读 JSON。";
@@ -106,6 +136,9 @@
     $("#fallbackLimit").value = String(state.route.fallbackLimit);
     $("#maxModelAttempts").value = String(state.route.maxAttempts);
     $("#saveRawInputs").checked = state.route.saveRawInput;
+    $("#notifyJobCompletion").checked = state.route.notifyJobCompletion !== false;
+    $("#notifyJobFailures").checked = state.route.notifyJobFailures !== false;
+    $("#systemNotifications").checked = state.route.systemNotifications === true;
     $("#fallbackHelp").textContent =
       `最多 1 个主模型 + ${state.route.fallbackLimit} 个备用，总尝试上限 ${state.route.maxAttempts} 次。`;
     $("#connectionResult").hidden = true;
@@ -140,9 +173,128 @@
       fallbackLimit: Math.max(0, Math.min(4, Number($("#fallbackLimit").value) || 0)),
       maxAttempts: Math.max(1, Math.min(8, Number($("#maxModelAttempts").value) || 3)),
       saveRawInputs: $("#saveRawInputs").checked,
+      notifyJobCompletion: $("#notifyJobCompletion").checked,
+      notifyJobFailures: $("#notifyJobFailures").checked,
+      systemNotifications: $("#systemNotifications").checked,
       libraryPath: $("#libraryPath").value.trim(),
-      includeLegacy: $("#includeLegacyLibrary").checked,
+      managementPageSize: Number($("#managementPageSizeSelect").value) === 20 ? 20 : 10,
+      motionPreference: $("#motionPreference").value === "reduced" ? "reduced" : "system",
+      fontSize: $("#fontSizeSelect").value,
+      theme:
+        $$('input[name="workbenchTheme"]').find((input) => input.checked)?.value ||
+        state.theme ||
+        "paper",
+      defaultAnalysisDepth: ["basic", "standard", "advanced"].includes(
+        $("#defaultAnalysisDepth").value
+      )
+        ? $("#defaultAnalysisDepth").value
+        : "standard",
+      defaultExerciseCount: [10, 14, 18].includes(Number($("#defaultExerciseCount").value))
+        ? Number($("#defaultExerciseCount").value)
+        : 14,
     };
+  }
+
+  function activeSettingsPanelId() {
+    return (
+      $$(".settings-panel[role='tabpanel']")
+        .find((panel) => !panel.hidden)
+        ?.id || "settingsLibrary"
+    );
+  }
+
+  function settingsSaveLabel(panelId) {
+    return {
+      settingsLibrary: "保存文章库",
+      settingsAppearance: "保存外观设置",
+      settingsLearning: "保存学习默认",
+      settingsModels: "保存模型设置",
+      settingsBilling: "保存预算设置",
+      settingsNotifications: "保存通知设置",
+      settingsSafety: "保存安全设置",
+    }[panelId] || "保存本分区";
+  }
+
+  function settingsModelHasInput(formValues) {
+    return Boolean(
+      formValues.name ||
+        formValues.baseUrl ||
+        formValues.apiKey ||
+        formValues.model ||
+        formValues.caFile
+    );
+  }
+
+  function buildSettingsModelConfig(formValues) {
+    const configId = state.editingModelId || createModelId();
+    return {
+      id: configId,
+      name: formValues.name || formValues.model,
+      baseUrl: formValues.baseUrl,
+      apiKey: formValues.apiKey,
+      model: formValues.model,
+      apiMode: formValues.apiMode,
+      maxTokens: formValues.maxTokens,
+      modelMaxTokens: formValues.modelMaxTokens,
+      contextWindow: formValues.contextWindow,
+      timeoutSeconds: formValues.timeoutSeconds,
+      caFile: formValues.caFile,
+      autoRepair: formValues.autoRepair,
+      allowFallback: formValues.allowFallback,
+      reviewRepairs: formValues.reviewRepairs,
+      apiKeyStorage: formValues.apiKeyStorage,
+      keychainAccount:
+        formValues.keychainAccount ||
+        (formValues.apiKeyStorage === "keychain" ? configId : ""),
+      rememberKey: false,
+      fallbackPriority: state.models.findIndex(
+        (model) => model.id === state.editingModelId
+      ),
+      inputPrice: formValues.inputPrice,
+      outputPrice: formValues.outputPrice,
+      currency: formValues.currency,
+      taskBudget: formValues.taskBudget,
+      dailyBudget: formValues.dailyBudget,
+    };
+  }
+
+  function settingsModelValidationError(formValues, config) {
+    if (!settingsModelHasInput(formValues)) return "";
+    const hasCredential =
+      Boolean(config.apiKey) ||
+      (config.apiKeyStorage === "keychain" && Boolean(config.keychainAccount));
+    if (!config.name || !config.baseUrl || !config.model || !hasCredential) {
+      return "模型配置需要名称、Base URL、模型名称和可用 API Key。";
+    }
+    if (
+      config.apiKeyStorage === "keychain" &&
+      !state.appConfig?.key_storage?.keychain_available
+    ) {
+      return "当前系统不支持 macOS 钥匙串，请改用会话或不保存。";
+    }
+    if (config.maxTokens > config.modelMaxTokens) {
+      return "单次最大输出不能超过该模型的输出上限。";
+    }
+    if (config.modelMaxTokens > config.contextWindow) {
+      return "模型输出上限不能大于上下文窗口。";
+    }
+    if (config.maxTokens > 131072 && config.timeoutSeconds < 600) {
+      return "超过 128K 的输出建议至少设置 600 秒超时，以免后台请求过早中断。";
+    }
+    return "";
+  }
+
+  function applyStudyDefaults(formValues) {
+    state.defaultExerciseCount = formValues.defaultExerciseCount;
+    safeStorageSet(
+      localStorage,
+      STORAGE.defaultExerciseCount,
+      String(formValues.defaultExerciseCount)
+    );
+    selectAnalysisDepth(formValues.defaultAnalysisDepth);
+    $("#exerciseCount").value = String(formValues.defaultExerciseCount);
+    $("#batchExerciseCount").value = String(formValues.defaultExerciseCount);
+    $("#batchAnalysisDepth").value = formValues.defaultAnalysisDepth;
   }
 
   window.beginNewModel = function beginNewModel() {
@@ -163,21 +315,57 @@
     $("#connectionResult").hidden = true;
   }
 
-  window.reorderModel = function reorderModel(modelId, targetIndex) {
+  window.reorderModel = function reorderModel(
+    modelId,
+    target,
+    { placement = "before", notify = true } = {}
+  ) {
     const sourceIndex = state.models.findIndex((model) => model.id === modelId);
-    if (sourceIndex < 0) return;
-    const boundedTarget = Math.max(0, Math.min(state.models.length - 1, targetIndex));
-    if (sourceIndex === boundedTarget) return;
+    if (sourceIndex < 0 || target === modelId) return sourceIndex;
+    const targetIsId = typeof target === "string";
+    const originalTargetIndex = targetIsId
+      ? state.models.findIndex((model) => model.id === target)
+      : Number(target);
+    if (!Number.isFinite(originalTargetIndex) || originalTargetIndex < 0) return sourceIndex;
     const [model] = state.models.splice(sourceIndex, 1);
-    state.models.splice(boundedTarget, 0, model);
+    let insertIndex;
+    if (targetIsId) {
+      const remainingTarget = state.models.findIndex((item) => item.id === target);
+      insertIndex = remainingTarget + (placement === "after" ? 1 : 0);
+    } else {
+      insertIndex = Math.max(0, Math.min(state.models.length, originalTargetIndex));
+    }
+    insertIndex = Math.max(0, Math.min(state.models.length, insertIndex));
+    state.models.splice(insertIndex, 0, model);
+    const finalIndex = state.models.findIndex((item) => item.id === modelId);
     state.models.forEach((item, index) => {
       item.fallbackPriority = index;
     });
+    const primary = state.models[0];
+    state.selectedModelId = primary?.id || "";
+    state.config = primary ? { ...primary } : { ...DEFAULT_CONFIG };
+    state.editingModelId = primary?.id || "";
+    if (primary) populateModelFields(primary);
     persistModels();
+    updateApiUI();
     renderModelProfileList();
     renderModelChainPreviews();
     scheduleEstimate();
-    showToast("备用顺序已更新", `“${modelDisplayName(model)}”现在位于第 ${boundedTarget + 1} 位。`, "success", 2200);
+    const status = $("#modelOrderStatus");
+    if (status) {
+      status.textContent = `“${modelDisplayName(model)}”已移动到第 ${finalIndex + 1} 位；${
+        primary ? `“${modelDisplayName(primary)}”现在是主模型。` : ""
+      }`;
+    }
+    if (notify) {
+      showToast(
+        "模型优先级已更新",
+        `“${modelDisplayName(model)}”现在位于第 ${finalIndex + 1} 位；顶部模型会成为主模型。`,
+        "success",
+        2400
+      );
+    }
+    return finalIndex;
   }
 
   window.removeModelSecrets = function removeModelSecrets(modelId) {
@@ -226,12 +414,16 @@
     showToast("模型配置已删除", "", "success", 2400);
   }
 
-  window.openSettings = function openSettings({ fromAnalysis = false } = {}) {
+  window.openSettings = function openSettings({
+    fromAnalysis = false,
+    section = "settingsLibrary",
+  } = {}) {
     state.reopenAnalysisAfterSettings = fromAnalysis;
     state.settingsSaveCommitted = false;
     if (fromAnalysis && $("#analysisDialog").open) closeDialog($("#analysisDialog"));
     populateSettingsForm();
     openDialog($("#settingsDialog"));
+    showSettingsPanel(section, { focusPanel: false });
     window.requestAnimationFrame(() => {
       const body = $(".dialog-body", $("#settingsDialog"));
       if (body) body.scrollTop = 0;
@@ -243,6 +435,8 @@
     box.textContent = message;
     box.hidden = false;
     box.classList.toggle("error", isError);
+    box.setAttribute("role", isError ? "alert" : "status");
+    box.setAttribute("aria-live", isError ? "assertive" : "polite");
   }
 
   window.loadUsageSummary = async function loadUsageSummary() {
@@ -264,6 +458,7 @@
   }
 
   window.testConnection = async function testConnection() {
+    showSettingsPanel("settingsModels");
     const config = readSettingsForm();
     const hasCredential =
       Boolean(config.apiKey) ||
@@ -292,133 +487,152 @@
   }
 
   window.saveSettings = async function saveSettings() {
+    const panelId = activeSettingsPanelId();
     const formValues = readSettingsForm();
-    const config = {
-      id: state.editingModelId || createModelId(),
-      name: formValues.name || formValues.model,
-      baseUrl: formValues.baseUrl,
-      apiKey: formValues.apiKey,
-      model: formValues.model,
-      apiMode: formValues.apiMode,
-      maxTokens: formValues.maxTokens,
-      modelMaxTokens: formValues.modelMaxTokens,
-      contextWindow: formValues.contextWindow,
-      timeoutSeconds: formValues.timeoutSeconds,
-      caFile: formValues.caFile,
-      autoRepair: formValues.autoRepair,
-      allowFallback: formValues.allowFallback,
-      reviewRepairs: formValues.reviewRepairs,
-      apiKeyStorage: formValues.apiKeyStorage,
-      keychainAccount:
-        formValues.keychainAccount ||
-        (formValues.apiKeyStorage === "keychain"
-          ? state.editingModelId || createModelId()
-          : ""),
-      rememberKey: false,
-      fallbackPriority: state.models.findIndex((model) => model.id === state.editingModelId),
-      inputPrice: formValues.inputPrice,
-      outputPrice: formValues.outputPrice,
-      currency: formValues.currency,
-      taskBudget: formValues.taskBudget,
-      dailyBudget: formValues.dailyBudget,
-    };
-    const hasModelInput = Boolean(
-      formValues.name ||
-        formValues.baseUrl ||
-        formValues.apiKey ||
-        formValues.model ||
-        formValues.caFile
-    );
-    const hasCredential =
-      Boolean(config.apiKey) ||
-      (config.apiKeyStorage === "keychain" && Boolean(config.keychainAccount));
-    if (hasModelInput && (!config.name || !config.baseUrl || !config.model || !hasCredential)) {
-      setConnectionResult("新模型需要配置名称、Base URL、模型名称和可用 API Key。", true);
-      return;
-    }
-    if (
-      hasModelInput &&
-      config.apiKeyStorage === "keychain" &&
-      !state.appConfig?.key_storage?.keychain_available
-    ) {
-      setConnectionResult("当前系统不支持 macOS 钥匙串，请改用会话或不保存。", true);
-      return;
-    }
-    if (config.maxTokens > config.modelMaxTokens) {
-      setConnectionResult("单次最大输出不能超过该模型的输出上限。", true);
-      return;
-    }
-    if (config.modelMaxTokens > config.contextWindow) {
-      setConnectionResult("模型输出上限不能大于上下文窗口。", true);
-      return;
-    }
-    if (config.maxTokens > 131072 && config.timeoutSeconds < 600) {
-      setConnectionResult("超过 128K 的输出建议至少设置 600 秒超时，以免后台请求过早中断。", true);
-      return;
-    }
     const shouldReopenAnalysis = state.reopenAnalysisAfterSettings;
     const saveButton = $("#saveSettingsButton");
-    const previousLibrary = state.appConfig?.library_dir || "";
-    const previousLegacy = state.appConfig?.include_legacy !== false;
     saveButton.disabled = true;
     saveButton.textContent = "正在保存…";
-    setConnectionResult("正在检查文章库并保存设置…");
     try {
-      const response = await requestJSON("/api/library-settings", {
-        method: "POST",
-        body: JSON.stringify({
-          library_dir: formValues.libraryPath,
-          include_legacy: formValues.includeLegacy,
-        }),
-      });
-      state.appConfig = { ...(state.appConfig || {}), ...(response.config || {}) };
-      if (hasModelInput) {
-        if (config.apiKeyStorage === "keychain" && formValues.apiKey) {
-          await requestJSON("/api/secrets/keychain", {
-            method: "POST",
-            body: JSON.stringify({
-              model_id: config.keychainAccount,
-              api_key: formValues.apiKey,
-            }),
-          });
-          config.apiKey = "";
+      let toastTitle = "设置已保存";
+      let toastMessage = "";
+
+      if (panelId === "settingsLibrary") {
+        const previousLibrary = state.appConfig?.library_dir || "";
+        const previousPageSize = state.managementPageSize;
+        const response = await requestJSON("/api/library-settings", {
+          method: "POST",
+          body: JSON.stringify({
+            library_dir: formValues.libraryPath,
+          }),
+        });
+        state.appConfig = { ...(state.appConfig || {}), ...(response.config || {}) };
+        state.managementPageSize = formValues.managementPageSize;
+        persistLibraryPreferences();
+        const libraryChanged =
+          previousLibrary !== (response.settings?.library_dir || "");
+        if (libraryChanged) await loadArticles();
+        if (previousPageSize !== state.managementPageSize) renderManagement();
+        toastTitle = "文章库设置已保存";
+        toastMessage = libraryChanged
+          ? `文章库已切换到 ${response.settings?.library_dir || formValues.libraryPath}。`
+          : "文章库路径与列表偏好已保存。";
+      } else if (panelId === "settingsAppearance") {
+        applyFontSize(formValues.fontSize);
+        applyTheme(formValues.theme);
+        applyMotionPreference(formValues.motionPreference);
+        toastTitle = "外观设置已保存";
+        toastMessage = "主题、字号与动效偏好已保存在当前浏览器。";
+      } else if (panelId === "settingsLearning") {
+        applyStudyDefaults(formValues);
+        toastTitle = "学习默认已保存";
+        toastMessage = `新建与批量精读将默认使用${depthLabel(
+          formValues.defaultAnalysisDepth
+        )}解析和 ${formValues.defaultExerciseCount} 道练习。`;
+      } else if (panelId === "settingsModels") {
+        const config = buildSettingsModelConfig(formValues);
+        const validationError = settingsModelValidationError(formValues, config);
+        if (validationError) {
+          setConnectionResult(validationError, true);
+          showToast("模型设置未保存", validationError, "error", 6000);
+          return;
         }
-        if (config.apiKeyStorage !== "keychain") {
-          config.keychainAccount = "";
+        const hasModelInput = settingsModelHasInput(formValues);
+        setConnectionResult("正在保存模型设置…");
+        if (hasModelInput) {
+          if (config.apiKeyStorage === "keychain" && formValues.apiKey) {
+            await requestJSON("/api/secrets/keychain", {
+              method: "POST",
+              body: JSON.stringify({
+                model_id: config.keychainAccount,
+                api_key: formValues.apiKey,
+              }),
+            });
+            config.apiKey = "";
+          }
+          if (config.apiKeyStorage !== "keychain") {
+            config.keychainAccount = "";
+          }
+          persistSettings(config);
+          state.editingModelId = config.id;
         }
-        persistSettings(config);
-        state.editingModelId = config.id;
+        state.route = {
+          ...state.route,
+          fallbackLimit: formValues.fallbackLimit,
+          maxAttempts: formValues.maxAttempts,
+        };
+        persistRouteSettings();
+        updateApiUI();
+        toastTitle = "模型设置已保存";
+        toastMessage = hasModelInput
+          ? `模型“${modelDisplayName(config)}”和调用优先级已保存。`
+          : "模型路由策略已保存。";
+      } else if (panelId === "settingsBilling") {
+        const modelIndex = state.models.findIndex(
+          (model) => model.id === state.editingModelId
+        );
+        if (modelIndex < 0) {
+          showToast(
+            "预算设置未保存",
+            "预算随模型保存，请先在模型中心完成并保存一个模型。",
+            "error",
+            6000
+          );
+          return;
+        }
+        const updatedModel = {
+          ...state.models[modelIndex],
+          taskBudget: formValues.taskBudget,
+          dailyBudget: formValues.dailyBudget,
+        };
+        state.models[modelIndex] = updatedModel;
+        if (state.selectedModelId === updatedModel.id) {
+          state.config = { ...updatedModel };
+        }
+        persistModels();
+        updateApiUI();
+        toastTitle = "预算设置已保存";
+        toastMessage = `预算已关联到模型“${modelDisplayName(updatedModel)}”。`;
+      } else if (panelId === "settingsNotifications") {
+        state.route = {
+          ...state.route,
+          notifyJobCompletion: formValues.notifyJobCompletion,
+          notifyJobFailures: formValues.notifyJobFailures,
+          systemNotifications: formValues.systemNotifications,
+        };
+        persistRouteSettings();
+        if (formValues.systemNotifications) {
+          await requestNotificationPermission();
+        }
+        toastTitle = "通知设置已保存";
+        toastMessage = "后台任务提醒偏好已更新。";
+      } else if (panelId === "settingsSafety") {
+        state.route = {
+          ...state.route,
+          saveRawInput: formValues.saveRawInputs,
+        };
+        persistRouteSettings();
+        toastTitle = "安全设置已保存";
+        toastMessage = formValues.saveRawInputs
+          ? "后续任务默认保存原始文章输入。"
+          : "后续任务默认不保存原始文章输入。";
       }
-      state.route = {
-        fallbackLimit: formValues.fallbackLimit,
-        maxAttempts: formValues.maxAttempts,
-        saveRawInput: formValues.saveRawInputs,
-      };
-      persistRouteSettings();
-      updateApiUI();
-      const libraryChanged =
-        previousLibrary !== (response.settings?.library_dir || "") || previousLegacy !== formValues.includeLegacy;
-      if (libraryChanged) await loadArticles();
+
       state.settingsSaveCommitted = true;
       closeDialog($("#settingsDialog"));
-      showToast(
-        "设置已保存",
-        libraryChanged
-          ? `文章库已切换到 ${response.settings?.library_dir || formValues.libraryPath}。`
-          : hasModelInput
-            ? `模型“${modelDisplayName(config)}”和工作台配置已保存。`
-            : "文章库配置已保存。",
-        "success"
-      );
+      showToast(toastTitle, toastMessage, "success");
       state.reopenAnalysisAfterSettings = false;
       if (shouldReopenAnalysis) {
         window.setTimeout(openAnalysisDialog, 80);
       }
     } catch (error) {
-      setConnectionResult(`保存失败：${error.message}`, true);
+      if (panelId === "settingsModels") {
+        setConnectionResult(`保存失败：${error.message}`, true);
+      }
+      showToast("保存失败", error.message, "error", 6000);
     } finally {
       saveButton.disabled = false;
-      saveButton.textContent = "保存设置";
+      saveButton.textContent = settingsSaveLabel(activeSettingsPanelId());
     }
   }
 
@@ -437,7 +651,7 @@
         $("#libraryPathHint").textContent = `待保存：${result.path}`;
       }
     } catch (error) {
-      setConnectionResult(error.message, true);
+      showToast("无法选择文件夹", error.message, "error", 6000);
     } finally {
       button.disabled = false;
       button.textContent = original;
@@ -562,6 +776,7 @@
     $("#analysisError").textContent = "";
     $("#generateStudy").disabled = false;
     $("#analysisSaveRawInput").checked = state.route.saveRawInput;
+    $("#exerciseCount").value = String(state.defaultExerciseCount || 14);
     if (!safeStorageGet(localStorage, STORAGE.analysisDepth)) {
       const recommended = state.profile?.rank?.recommended_depth;
       if (recommended) state.analysisDepth = recommended;
@@ -611,23 +826,87 @@
     }
   }
 
-  const settingsNavButtons = $$("[data-settings-target]");
-  function setActiveSettingsNav(targetId) {
-    settingsNavButtons.forEach((button) => {
-      const active = button.dataset.settingsTarget === targetId;
-      button.classList.toggle("is-active", active);
-      if (active) button.setAttribute("aria-current", "true");
-      else button.removeAttribute("aria-current");
-    });
+  const settingsNavButtons = $$(".settings-nav [data-settings-target]");
+  const settingsPanels = $$(".settings-panel[role='tabpanel']");
+  const settingsNavElement = $(".settings-nav");
+
+  function syncSettingsNavOrientation() {
+    settingsNavElement?.setAttribute(
+      "aria-orientation",
+      window.innerWidth <= 900 ? "horizontal" : "vertical"
+    );
   }
+  syncSettingsNavOrientation();
+  window.addEventListener("resize", syncSettingsNavOrientation, { passive: true });
+
+  window.showSettingsPanel = function showSettingsPanel(
+    targetId,
+    { focusPanel = false } = {}
+  ) {
+    const target = document.getElementById(targetId || "");
+    if (!target || !target.matches(".settings-panel[role='tabpanel']")) return;
+    settingsPanels.forEach((panel) => {
+      panel.hidden = panel !== target;
+    });
+    settingsNavButtons.forEach((button) => {
+      const active = button.dataset.settingsTarget === target.id;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
+    const activeNav = settingsNavButtons.find(
+      (button) => button.dataset.settingsTarget === target.id
+    );
+    const nav = $(".settings-nav", $("#settingsDialog"));
+    if (activeNav && nav && nav.scrollWidth > nav.clientWidth) {
+      const left = activeNav.offsetLeft - (nav.clientWidth - activeNav.offsetWidth) / 2;
+      window.requestAnimationFrame(() => {
+        nav.scrollTo({
+          left: Math.max(0, left),
+          behavior: window.prefersReducedMotion?.() ? "auto" : "smooth",
+        });
+      });
+    }
+    const content = $(".settings-content", $("#settingsDialog"));
+    if (content) content.scrollTop = 0;
+    const saveButton = $("#saveSettingsButton");
+    if (saveButton) saveButton.textContent = settingsSaveLabel(target.id);
+    const testButton = $("#testConnection");
+    if (testButton) testButton.hidden = target.id !== "settingsModels";
+    if (focusPanel) target.focus({ preventScroll: true });
+  }
+
   settingsNavButtons.forEach((button) => {
     button.addEventListener("click", () => {
-      const target = document.getElementById(button.dataset.settingsTarget || "");
-      if (!target) return;
-      setActiveSettingsNav(target.id);
-      target.scrollIntoView({
-        block: "start",
-        behavior: window.prefersReducedMotion?.() ? "auto" : "smooth",
-      });
+      showSettingsPanel(button.dataset.settingsTarget || "");
     });
+  });
+  $$("[data-settings-target]").forEach((button) => {
+    if (button.matches(".settings-nav [role='tab']")) return;
+    button.addEventListener("click", () => {
+      const targetId = button.dataset.settingsTarget || "";
+      showSettingsPanel(targetId);
+      document.getElementById(`settingsTab${targetId.replace("settings", "")}`)?.focus();
+    });
+  });
+  settingsNavElement.addEventListener("keydown", (event) => {
+    const current = event.target.closest("[role='tab']");
+    if (!current) return;
+    const index = settingsNavButtons.indexOf(current);
+    let nextIndex = index;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (index + 1) % settingsNavButtons.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + settingsNavButtons.length) % settingsNavButtons.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = settingsNavButtons.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const next = settingsNavButtons[nextIndex];
+    showSettingsPanel(next.dataset.settingsTarget || "");
+    next.focus();
   });

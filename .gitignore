@@ -8,8 +8,6 @@ data/*
 data/questions/*
 !data/questions/dictionary.json
 learning/
-2026_articles/
-2026_articles_report.json
 awesome-english-ebooks/
 *.epub
 *.zip

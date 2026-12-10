@@ -831,7 +831,7 @@ def _post_system_and_data(handler: Any, path: str, body: dict, ctx: Any) -> bool
         handler._send_json(200, {"rebuilt": True, "sync": sync, "index": ctx.SEARCH_INDEX.health()})
         return True
     if path == "/api/library-settings":
-        _, updated = ctx._configure_library(body.get("library_dir"), bool(body.get("include_legacy", True)))
+        _, updated = ctx._configure_library(body.get("library_dir"))
         handler._send_json(200, {"settings": updated, "config": handler._config_payload()})
         return True
     if path == "/api/choose-directory":

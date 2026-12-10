@@ -577,7 +577,9 @@
       $(selector).addEventListener("change", () => scheduleEstimate());
     }
     $$("[data-open-api-settings]").forEach((button) =>
-      button.addEventListener("click", () => openSettings({ fromAnalysis: true }))
+      button.addEventListener("click", () =>
+        openSettings({ fromAnalysis: true, section: "settingsModels" })
+      )
     );
     $("#analysisDialog").addEventListener("cancel", (event) => {
       if (state.analysisBusy) event.preventDefault();
@@ -598,18 +600,35 @@
       }
       const moveButton = event.target.closest("[data-move-model]");
       if (moveButton) {
-        const index = state.models.findIndex((model) => model.id === moveButton.dataset.moveModel);
-        reorderModel(moveButton.dataset.moveModel, index - 1);
+        const modelId = moveButton.dataset.moveModel;
+        const direction = moveButton.dataset.moveDirection;
+        const index = state.models.findIndex((model) => model.id === modelId);
+        const targetIndex = index + (direction === "up" ? -1 : 1);
+        const finalIndex = reorderModel(modelId, targetIndex, { notify: false });
+        window.requestAnimationFrame(() => {
+          const card = $(
+            `.model-profile-card[data-model-id="${CSS.escape(modelId)}"]`,
+            $("#modelProfileList")
+          );
+          if (!card) return;
+          const nextDirection = finalIndex === 0 ? "down" : direction;
+          $(
+            `[data-move-direction="${nextDirection}"]:not(:disabled)`,
+            card
+          )?.focus();
+        });
         return;
       }
       const card = event.target.closest("[data-edit-model]");
       if (card) editModelProfile(card.dataset.editModel);
     });
     let draggedModelId = "";
+    let dragPlacement = "before";
     $("#modelProfileList").addEventListener("dragstart", (event) => {
       const card = event.target.closest("[data-model-id]");
       if (!card) return;
       draggedModelId = card.dataset.modelId;
+      document.body.classList.add("model-priority-dragging");
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", draggedModelId);
       card.classList.add("dragging");
@@ -619,24 +638,37 @@
       if (!card || !draggedModelId) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
-      $$(".model-profile-card", $("#modelProfileList")).forEach((item) => item.classList.toggle("drop-target", item === card));
+      const rect = card.getBoundingClientRect();
+      dragPlacement = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+      $$(".model-profile-card", $("#modelProfileList")).forEach((item) => {
+        item.classList.toggle("drop-target", item === card);
+        item.classList.toggle("drop-before", item === card && dragPlacement === "before");
+        item.classList.toggle("drop-after", item === card && dragPlacement === "after");
+      });
     });
     $("#modelProfileList").addEventListener("drop", (event) => {
       const card = event.target.closest("[data-model-id]");
       if (!card || !draggedModelId) return;
       event.preventDefault();
-      const targetIndex = state.models.findIndex((model) => model.id === card.dataset.modelId);
-      reorderModel(draggedModelId, targetIndex);
+      if (card.dataset.modelId !== draggedModelId) {
+        reorderModel(draggedModelId, card.dataset.modelId, {
+          placement: dragPlacement,
+        });
+      }
       draggedModelId = "";
     });
     $("#modelProfileList").addEventListener("dragend", () => {
       draggedModelId = "";
+      document.body.classList.remove("model-priority-dragging");
       $$(".model-profile-card", $("#modelProfileList")).forEach((item) => {
-        item.classList.remove("dragging", "drop-target");
+        item.classList.remove("dragging", "drop-target", "drop-before", "drop-after");
       });
     });
     $("#quickModelSwitch").addEventListener("change", (event) => {
       selectModel(event.target.value, { notify: true });
+      state.editingModelId = state.selectedModelId;
+      renderModelProfileList();
+      populateModelFields(state.config);
     });
     $("#apiKeyStorage").addEventListener("change", updateApiKeyStorageHelp);
     $("#analysisModelSelect").addEventListener("change", (event) => {
@@ -645,6 +677,15 @@
     for (const inputId of ["maxTokens", "modelMaxTokens", "contextWindow", "timeoutSeconds"]) {
       $(`#${inputId}`).addEventListener("input", updateOutputLimitWarning);
     }
+    for (const inputId of ["inputPrice", "outputPrice", "priceCurrency"]) {
+      $(`#${inputId}`).addEventListener("input", updatePricingSummary);
+    }
+    for (const inputId of ["defaultAnalysisDepth", "defaultExerciseCount"]) {
+      $(`#${inputId}`).addEventListener("change", updateStudyDefaultsPreview);
+    }
+    $("#motionPreference").addEventListener("change", (event) => {
+      applyMotionPreference(event.target.value);
+    });
     for (const inputId of ["fallbackLimit", "maxModelAttempts"]) {
       $(`#${inputId}`).addEventListener("input", () => {
         state.route.fallbackLimit = Math.max(0, Math.min(4, Number($("#fallbackLimit").value) || 0));

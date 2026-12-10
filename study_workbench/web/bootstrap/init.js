@@ -3,12 +3,19 @@
     loadTheme();
     loadSettings();
     loadFontSize();
+    loadMotionPreference();
     loadLibraryPreferences();
     loadSidebarLayout();
     const storedDepth = safeStorageGet(localStorage, STORAGE.analysisDepth);
     if (storedDepth && ["basic", "standard", "advanced"].includes(storedDepth)) {
       state.analysisDepth = storedDepth;
     }
+    const storedExerciseCount = Number(
+      safeStorageGet(localStorage, STORAGE.defaultExerciseCount)
+    );
+    state.defaultExerciseCount = [10, 14, 18].includes(storedExerciseCount)
+      ? storedExerciseCount
+      : 14;
     state.progress = loadProgress();
     state.notifiedJobIds = loadNotifiedJobIds();
     bindEvents();

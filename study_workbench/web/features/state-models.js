@@ -106,15 +106,20 @@
       return normalized;
     });
     state.models.sort((left, right) => left.fallbackPriority - right.fallbackPriority);
-    state.models.forEach((model, index) => {
-      model.fallbackPriority = index;
-    });
     state.selectedModelId =
       hasModelStore && state.models.some((model) => model.id === storedModels.selectedId)
         ? storedModels.selectedId
         : state.models[0]?.id || "";
+    const selectedIndex = state.models.findIndex((model) => model.id === state.selectedModelId);
+    if (selectedIndex > 0) {
+      const [selectedModel] = state.models.splice(selectedIndex, 1);
+      state.models.unshift(selectedModel);
+    }
+    state.models.forEach((model, index) => {
+      model.fallbackPriority = index;
+    });
     state.config = state.models.find((model) => model.id === state.selectedModelId) || { ...DEFAULT_CONFIG };
-    if (!hasModelStore && state.models.length) persistModels();
+    if ((!hasModelStore || selectedIndex > 0) && state.models.length) persistModels();
     loadRouteSettings();
   }
 
@@ -125,6 +130,9 @@
         fallbackLimit: Math.max(0, Math.min(4, Number(stored.fallbackLimit ?? DEFAULT_ROUTE.fallbackLimit))),
         maxAttempts: Math.max(1, Math.min(8, Number(stored.maxAttempts ?? DEFAULT_ROUTE.maxAttempts))),
         saveRawInput: Boolean(stored.saveRawInput),
+        notifyJobCompletion: stored.notifyJobCompletion !== false,
+        notifyJobFailures: stored.notifyJobFailures !== false,
+        systemNotifications: stored.systemNotifications === true,
       };
     } catch (_) {
       state.route = { ...DEFAULT_ROUTE };
@@ -203,11 +211,9 @@
 
   window.persistSettings = function persistSettings(config) {
     const index = state.models.findIndex((model) => model.id === config.id);
-    if (index >= 0) state.models[index] = { ...config };
-    else {
-      config.fallbackPriority = state.models.length;
-      state.models.push({ ...config });
-    }
+    if (index >= 0) state.models.splice(index, 1);
+    config.fallbackPriority = 0;
+    state.models.unshift({ ...config });
     state.models.forEach((model, order) => {
       model.fallbackPriority = order;
     });
@@ -217,8 +223,13 @@
   }
 
   window.selectModel = function selectModel(modelId, { notify = false } = {}) {
-    const model = state.models.find((item) => item.id === modelId);
-    if (!model) return;
+    const sourceIndex = state.models.findIndex((item) => item.id === modelId);
+    if (sourceIndex < 0) return;
+    const [model] = state.models.splice(sourceIndex, 1);
+    state.models.unshift(model);
+    state.models.forEach((item, index) => {
+      item.fallbackPriority = index;
+    });
     state.selectedModelId = model.id;
     state.config = { ...model };
     persistModels();

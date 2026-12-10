@@ -33,6 +33,7 @@ test("all four reading themes pass WCAG A/AA automated checks", async ({ page })
   for (const theme of ["paper", "forest", "midnight", "sea"]) {
     await page.click("#openSettings");
     await expect(page.locator("#settingsDialog")).toBeVisible();
+    await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
     await page.locator(`label.theme-option:has(input[value="${theme}"])`).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.keyboard.press("Escape");
@@ -52,6 +53,21 @@ test("assessment and settings dialog pass WCAG A/AA automated checks", async ({ 
   await expect(page.locator("#settingsDialog")).toBeVisible();
   await page.waitForTimeout(260);
   expect(await runAxe(page), "settings dialog").toEqual([]);
+  for (const panelId of [
+    "settingsAppearance",
+    "settingsLearning",
+    "settingsModels",
+    "settingsBilling",
+    "settingsNotifications",
+    "settingsSafety",
+  ]) {
+    await page.click(`.settings-nav [data-settings-target="${panelId}"]`);
+    await page.waitForTimeout(220);
+    expect(
+      await runAxe(page, `#${panelId}`),
+      `settings panel ${panelId}`
+    ).toEqual([]);
+  }
 });
 
 test("customizable learning dashboard passes WCAG A/AA automated checks", async ({ page }) => {

@@ -284,7 +284,6 @@ class WorkbenchSystemTests(unittest.TestCase):
         workbench_server.LIBRARY = StudyLibrary(root, study_dir, [study_dir])
         workbench_server.WORKSPACE_SETTINGS = {
             "library_dir": str(study_dir),
-            "include_legacy": False,
         }
         workbench_server.USAGE_LEDGER = cls._usage
         workbench_server.JOBS = cls._jobs
@@ -1308,6 +1307,8 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["app"], "Periodical Study Workbench")
         self.assertRegex(payload.get("code_fingerprint", ""), r"^[0-9a-f]{64}$")
+        self.assertNotIn("include_legacy", payload)
+        self.assertEqual(len(payload.get("scan_roots", [])), 1)
         status, _payload = self.request("GET", "/api/dashboard/overview")
         self.assertEqual(status, 200)
 

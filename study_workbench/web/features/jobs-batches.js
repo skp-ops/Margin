@@ -263,6 +263,7 @@
   }
 
   window.requestNotificationPermission = async function requestNotificationPermission() {
+    if (!state.route.systemNotifications) return;
     if (!("Notification" in window) || Notification.permission !== "default") return;
     try {
       await Notification.requestPermission();
@@ -277,7 +278,11 @@
     const title = first.article?.title || first.title_hint || "精读任务";
     const message = jobs.length === 1 ? `《${title}》解析完成并已加入文章库。` : `${jobs.length} 个后台解析任务已完成。`;
     showToast("后台解析完成", message, "success", 7000);
-    if ("Notification" in window && Notification.permission === "granted") {
+    if (
+      state.route.systemNotifications &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
       try {
         new Notification("精读解析完成", {
           body: message,
@@ -327,13 +332,15 @@
     renderJobs();
     for (const job of [...newlyCompleted, ...newlyFailed, ...newlyReview]) rememberNotifiedJob(job.id);
     if (notify && newlyCompleted.length) {
-      showCompletionNotification(newlyCompleted);
+      if (state.route.notifyJobCompletion !== false) {
+        showCompletionNotification(newlyCompleted);
+      }
       await loadArticles();
     }
-    if (notify && newlyFailed.length) {
+    if (notify && state.route.notifyJobFailures !== false && newlyFailed.length) {
       showToast("后台解析失败", newlyFailed[0].error || "请打开后台任务查看详情。", "error", 7000);
     }
-    if (notify && newlyReview.length) {
+    if (notify && state.route.notifyJobFailures !== false && newlyReview.length) {
       showToast("局部修复等待确认", "打开后台任务，比较修复前后字段后接受或拒绝。", "info", 8000);
     }
   }
@@ -700,6 +707,9 @@
     updateApiUI();
     $("#batchError").hidden = true;
     $("#batchSaveRawInput").checked = state.route.saveRawInput;
+    $("#batchExerciseCount").value = String(state.defaultExerciseCount || 14);
+    $("#batchAnalysisDepth").value = state.analysisDepth || "standard";
+    state.batchAnalysisDepth = state.analysisDepth || "standard";
     renderBatchArticles();
     renderModelChainPreviews();
     openDialog($("#batchDialog"));

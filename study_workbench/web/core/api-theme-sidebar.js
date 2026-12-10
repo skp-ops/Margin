@@ -47,6 +47,7 @@
   };
 
   window.prefersReducedMotion = () =>
+    state.motion === "reduced" ||
     Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   window.activeThemeTransition = null;
 
@@ -109,6 +110,19 @@
   window.loadFontSize = function loadFontSize() {
     const stored = safeStorageGet(localStorage, STORAGE.fontSize) || "large";
     applyFontSize(stored, { persist: false });
+  }
+
+  window.applyMotionPreference = function applyMotionPreference(value, { persist = true } = {}) {
+    const allowed = new Set(["system", "reduced"]);
+    state.motion = allowed.has(value) ? value : "system";
+    document.documentElement.dataset.motion = state.motion;
+    if ($("#motionPreference")) $("#motionPreference").value = state.motion;
+    if (persist) safeStorageSet(localStorage, STORAGE.motion, state.motion);
+  }
+
+  window.loadMotionPreference = function loadMotionPreference() {
+    const stored = safeStorageGet(localStorage, STORAGE.motion);
+    applyMotionPreference(stored === "reduced" ? "reduced" : "system", { persist: false });
   }
 
   window.applyTheme = function applyTheme(themeId, { persist = true, announce = false } = {}) {

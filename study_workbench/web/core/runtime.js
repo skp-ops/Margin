@@ -25,6 +25,8 @@
     favorites: "periodical_workbench_favorites_v1",
     pageSize: "periodical_workbench_page_size_v1",
     analysisDepth: "periodical_workbench_analysis_depth_v1",
+    defaultExerciseCount: "periodical_workbench_default_exercise_count_v1",
+    motion: "periodical_workbench_motion_v1",
     sidebarLayout: "periodical_workbench_sidebar_layout_v1",
     theme: "periodical_workbench_theme_v1",
     outbox: LEARNING_SYNC?.OUTBOX_STORAGE_KEY || "periodical_learning_outbox_v1",
@@ -160,6 +162,9 @@
     fallbackLimit: 2,
     maxAttempts: 3,
     saveRawInput: false,
+    notifyJobCompletion: true,
+    notifyJobFailures: true,
+    systemNotifications: false,
   };
 
   window.state = {
@@ -176,6 +181,8 @@
     readingStatus: "all",
     articleSort: "recent",
     fontSize: "large",
+    motion: "system",
+    defaultExerciseCount: 14,
     theme: "paper",
     sidebarLayout: {
       width: 380,

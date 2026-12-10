@@ -67,30 +67,68 @@
   window.renderModelProfileList = function renderModelProfileList() {
     const list = $("#modelProfileList");
     if (!state.models.length) {
-      list.innerHTML = '<div class="model-profile-empty">还没有模型配置。点击“添加模型”手动填写连接信息。</div>';
+      list.innerHTML = `
+        <div class="model-profile-empty" role="listitem">
+          <strong>还没有模型配置</strong>
+          <span>从第 1 步开始填写连接信息，再设置费率和调用优先级。</span>
+        </div>`;
       return;
     }
     list.innerHTML = state.models
-      .map(
-        (model, index) => `
-        <div class="model-profile-card ${model.id === state.editingModelId ? "active" : ""}"
-             draggable="true" data-model-index="${index}" data-model-id="${escapeHTML(model.id)}">
-          <span class="model-drag-handle" title="拖动调整备用顺序">⋮⋮</span>
-          <button type="button" class="model-profile-main" data-edit-model="${escapeHTML(model.id)}">
-            <span class="model-profile-mark">${model.apiKey && model.baseUrl && model.model ? "●" : "○"}</span>
+      .map((model, index) => {
+        const ready = Boolean(
+          model.baseUrl &&
+            model.model &&
+            (model.apiKey ||
+              (model.apiKeyStorage === "keychain" && model.keychainAccount))
+        );
+        const price =
+          model.inputPrice || model.outputPrice
+            ? `${model.currency || "USD"} ${Number(model.inputPrice || 0).toFixed(4)} / ${Number(model.outputPrice || 0).toFixed(4)}`
+            : "费率未设置";
+        return `
+        <article class="model-profile-card ${index === 0 ? "is-primary" : ""} ${
+          model.id === state.editingModelId ? "active" : ""
+        }"
+             role="listitem" draggable="true" data-model-index="${index}" data-model-id="${escapeHTML(model.id)}">
+          <span class="model-priority-column" aria-hidden="true">
+            <b>${String(index + 1).padStart(2, "0")}</b>
+            <span class="model-drag-handle" title="拖动调整调用优先级">
+              <svg><use href="#i-grip"/></svg>
+            </span>
+          </span>
+          <button type="button" class="model-profile-main" data-edit-model="${escapeHTML(model.id)}"
+                  aria-label="编辑模型 ${escapeHTML(modelDisplayName(model))}">
+            <span class="model-profile-mark ${ready ? "is-ready" : ""}"></span>
             <span class="model-profile-copy">
-              <strong>${escapeHTML(modelDisplayName(model))}</strong>
-              <small>${escapeHTML(model.model || "未填写模型名称")} · 备用序 ${index + 1}${model.allowFallback ? "" : " · 禁降级"}</small>
+              <span class="model-profile-title-row">
+                <strong>${escapeHTML(modelDisplayName(model))}</strong>
+                <em>${index === 0 ? "主模型" : `第 ${index + 1} 优先级`}</em>
+              </span>
+              <small>${escapeHTML(model.model || "未填写模型名称")} · ${
+                model.apiMode === "responses" ? "Responses" : "Chat"
+              } · ${escapeHTML(price)}</small>
             </span>
           </button>
           <span class="model-card-actions">
-            ${model.id === state.selectedModelId
-              ? '<span class="model-current-badge">当前</span>'
-              : `<button type="button" class="model-mini-action" data-set-current="${escapeHTML(model.id)}">设为当前</button>`}
-            ${index > 0 ? `<button type="button" class="model-mini-action" data-move-model="${escapeHTML(model.id)}" title="上移备用顺序">↑</button>` : ""}
+            ${
+              index === 0
+                ? '<span class="model-current-badge">当前主模型</span>'
+                : `<button type="button" class="model-set-current" data-set-current="${escapeHTML(model.id)}">设为主模型</button>`
+            }
+            <span class="model-order-actions" aria-label="调整优先级">
+              <button type="button" class="model-mini-action" data-move-model="${escapeHTML(model.id)}"
+                      data-move-direction="up" ${index === 0 ? "disabled" : ""} aria-label="提高 ${escapeHTML(modelDisplayName(model))} 的优先级" title="提高优先级">
+                <svg><use href="#i-chevron-up"/></svg>
+              </button>
+              <button type="button" class="model-mini-action" data-move-model="${escapeHTML(model.id)}"
+                      data-move-direction="down" ${index === state.models.length - 1 ? "disabled" : ""} aria-label="降低 ${escapeHTML(modelDisplayName(model))} 的优先级" title="降低优先级">
+                <svg><use href="#i-chevron-down"/></svg>
+              </button>
+            </span>
           </span>
-        </div>`
-      )
+        </article>`;
+      })
       .join("");
   }
 
@@ -126,7 +164,7 @@
           )
           .join('<span class="chain-arrow">→</span>')
       : '<span class="chain-empty">还没有完整的模型链</span>';
-    for (const id of ["analysisModelChain", "batchModelChain"]) {
+    for (const id of ["analysisModelChain", "batchModelChain", "settingsModelChain"]) {
       const element = $(`#${id}`);
       if (element) element.innerHTML = markup;
     }

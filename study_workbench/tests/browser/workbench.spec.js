@@ -72,6 +72,7 @@ test("dialog contains focus and restores the trigger after Escape", async ({ pag
 test("key storage options explain session, Keychain, and no-save boundaries", async ({ page }) => {
   await waitForStartup(page);
   await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsModels"]');
   const storage = page.locator("#apiKeyStorage");
   await expect(storage).toBeVisible();
   await storage.selectOption("keychain");
@@ -346,6 +347,7 @@ test("route changes focus the destination heading", async ({ page }) => {
 test("theme, font size, sidebar width, and reading progress survive reload", async ({ page }) => {
   await waitForStartup(page);
   await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
   await page.locator('label.theme-option:has(input[value="forest"])').click();
   await page.locator("#fontSizeSelect").selectOption("xlarge");
   await page.keyboard.press("Escape");
@@ -2603,22 +2605,190 @@ test("settings dialog groups controls into navigable sections", async ({ page })
   await page.click("#openSettings");
   await expect(page.locator("#settingsDialog")).toBeVisible();
   await expect(page.locator(".settings-nav [data-settings-target]")).toHaveCount(7);
+  await expect(page.locator("#settingsLibrary")).toBeVisible();
+  await expect(page.locator("#settingsModels")).toBeHidden();
+  await expect(page.locator("#settingsLibrary .inline-check")).toHaveCount(0);
   await page.click('[data-settings-target="settingsBilling"]');
   await expect(page.locator('[data-settings-target="settingsBilling"]')).toHaveClass(
     /is-active/
   );
-  await expect(page.locator("#settingsBilling")).toBeInViewport();
+  await expect(page.locator("#settingsBilling")).toBeVisible();
+  await expect(page.locator("#settingsLibrary")).toBeHidden();
+  await expect(page.locator('[data-settings-target="settingsBilling"]')).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
   for (const id of [
     "settingsLibrary",
     "settingsAppearance",
+    "settingsLearning",
     "settingsModels",
-    "settingsConnection",
-    "settingsLimits",
     "settingsBilling",
+    "settingsNotifications",
     "settingsSafety",
   ]) {
     await expect(page.locator(`#${id}`)).toHaveCount(1);
   }
+});
+
+test("model center follows configuration order and makes the top card the primary model", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const models = ["alpha", "bravo", "charlie"].map((name, index) => ({
+      id: `model-${name}`,
+      name: name[0].toUpperCase() + name.slice(1),
+      baseUrl: "https://example.invalid/v1",
+      model: `${name}-model`,
+      apiMode: "chat",
+      apiKey: `key-${name}`,
+      apiKeyStorage: "none",
+      fallbackPriority: index,
+      inputPrice: index + 1,
+      outputPrice: index + 2,
+      currency: "USD",
+    }));
+    localStorage.setItem(
+      "periodical_workbench_models_v1",
+      JSON.stringify({ version: 1, selectedId: "model-alpha", models })
+    );
+  });
+  await waitForStartup(page);
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsModels"]');
+  await expect(page.locator(".settings-process-guide")).toContainText("配置连接");
+  await expect(page.locator(".model-workflow-step")).toHaveCount(3);
+  await expect(page.locator("#modelProfileList .model-profile-card")).toHaveCount(3);
+  await expect(page.locator("#modelProfileList .model-profile-card").first()).toContainText(
+    "主模型"
+  );
+
+  await page
+    .locator('[data-model-id="model-charlie"] [data-move-direction="up"]')
+    .click();
+  await page
+    .locator('[data-model-id="model-charlie"] [data-move-direction="up"]')
+    .click();
+  await expect(page.locator("#modelProfileList .model-profile-card").first()).toHaveAttribute(
+    "data-model-id",
+    "model-charlie"
+  );
+  await expect(page.locator("#quickModelSwitch")).toHaveValue("model-charlie");
+
+  await page.locator('[data-model-id="model-bravo"]').dragTo(
+    page.locator('[data-model-id="model-charlie"]'),
+    { targetPosition: { x: 80, y: 2 } }
+  );
+  const order = await page.evaluate(() => window.state.models.map((model) => model.id));
+  expect(order).toEqual(["model-bravo", "model-charlie", "model-alpha"]);
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+  const storedOrder = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("periodical_workbench_models_v1")).models.map(
+      (model) => model.id
+    )
+  );
+  expect(storedOrder).toEqual(["model-bravo", "model-charlie", "model-alpha"]);
+});
+
+test("additional workspace preferences persist after saving settings", async ({ page }) => {
+  await waitForStartup(page);
+
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存外观设置");
+  await page.selectOption("#motionPreference", "reduced");
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
+
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsLearning"]');
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存学习默认");
+  await page.selectOption("#defaultAnalysisDepth", "advanced");
+  await page.selectOption("#defaultExerciseCount", "18");
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsNotifications"]');
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存通知设置");
+  await page.uncheck("#notifyJobFailures");
+  await page.check("#systemNotifications");
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsLibrary"]');
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存文章库");
+  await page.selectOption("#managementPageSizeSelect", "20");
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+
+  const saved = await page.evaluate(() => ({
+    motion: document.documentElement.dataset.motion,
+    depth: window.state.analysisDepth,
+    exerciseCount: window.state.defaultExerciseCount,
+    pageSize: window.state.managementPageSize,
+    notifyJobFailures: window.state.route.notifyJobFailures,
+    systemNotifications: window.state.route.systemNotifications,
+  }));
+  expect(saved).toEqual({
+    motion: "reduced",
+    depth: "advanced",
+    exerciseCount: 18,
+    pageSize: 20,
+    notifyJobFailures: false,
+    systemNotifications: true,
+  });
+
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsLearning"]');
+  await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
+  await expect(page.locator("#defaultExerciseCount")).toHaveValue("18");
+});
+
+test("incomplete model configuration does not block learning defaults", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "periodical_workbench_models_v1",
+      JSON.stringify({
+        version: 1,
+        selectedId: "incomplete-model",
+        models: [
+          {
+            id: "incomplete-model",
+            name: "尚未完成的模型",
+            baseUrl: "",
+            model: "",
+            apiKeyStorage: "none",
+            fallbackPriority: 0,
+          },
+        ],
+      })
+    );
+    localStorage.setItem("periodical_workbench_analysis_depth_v1", "standard");
+    localStorage.setItem("periodical_workbench_default_exercise_count_v1", "14");
+  });
+  await waitForStartup(page);
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsLearning"]');
+  await page.selectOption("#defaultAnalysisDepth", "advanced");
+  await page.selectOption("#defaultExerciseCount", "18");
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+  const saved = await page.evaluate(() => ({
+    depth: localStorage.getItem("periodical_workbench_analysis_depth_v1"),
+    exerciseCount: localStorage.getItem(
+      "periodical_workbench_default_exercise_count_v1"
+    ),
+  }));
+  expect(saved).toEqual({ depth: "advanced", exerciseCount: "18" });
+
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsLearning"]');
+  await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
+  await expect(page.locator("#defaultExerciseCount")).toHaveValue("18");
 });
 
 test("data center previews restore file actions and delete targets before confirmation", async ({ page }) => {

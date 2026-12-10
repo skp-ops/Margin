@@ -294,14 +294,6 @@ class DataSafetyManager:
                     continue
                 if path.suffix.lower() in {".json", ".db", ".sqlite", ".sqlite3"}:
                     files.append(path)
-        if include_articles:
-            article_root = self.workspace_root / "2026_articles"
-            if article_root.exists():
-                files.extend(
-                    path
-                    for path in article_root.rglob("*.json")
-                    if path.is_file()
-                )
         return sorted(set(files))
 
     @staticmethod
@@ -483,9 +475,7 @@ class DataSafetyManager:
             raise DataSafetyError("快照包含不安全路径。", 422)
         destination = (self.workspace_root / relative).resolve()
         allowed_data = destination == self.data_root or self.data_root in destination.parents
-        article_root = (self.workspace_root / "2026_articles").resolve()
-        allowed_articles = destination == article_root or article_root in destination.parents
-        if not (allowed_data or allowed_articles):
+        if not allowed_data:
             raise DataSafetyError("快照文件超出允许恢复范围。", 422)
         if any(part in self.EXCLUDED_PARTS for part in relative.parts):
             raise DataSafetyError("快照文件位于受保护目录。", 422)

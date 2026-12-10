@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract 2026 magazine articles from the downloaded EPUB issues."""
+"""Extract magazine articles from downloaded EPUB issues."""
 
 from __future__ import annotations
 
@@ -1287,11 +1287,12 @@ def extract_issue(epub_path: Path, output_root: Path) -> dict[str, object]:
     }
 
 
-def discover_epubs(repo: Path) -> list[Path]:
+def discover_epubs(repo: Path, year: str = "") -> list[Path]:
+    year_pattern = re.compile(rf"{re.escape(year)}[._-]") if year else None
     return sorted(
         path
         for path in repo.glob("**/*.epub")
-        if path.parts and re.search(r"2026[._-]", path.name)
+        if path.parts and (year_pattern is None or year_pattern.search(path.name))
     )
 
 
@@ -1305,16 +1306,22 @@ def main() -> int:
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path(__file__).with_name("2026_articles"),
+        default=Path(__file__).with_name("data") / "studies" / "imported",
     )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=Path(__file__).with_name("data") / "imports" / "import_report.json",
+    )
+    parser.add_argument("--year", default="", help="只处理文件名包含指定年份的 EPUB。")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 
     repo = args.repo.resolve()
     out = args.out.resolve()
-    epubs = discover_epubs(repo)
+    epubs = discover_epubs(repo, args.year)
     if not epubs:
-        print(f"No 2026 EPUBs found under {repo}", file=sys.stderr)
+        print(f"No matching EPUBs found under {repo}", file=sys.stderr)
         return 2
 
     if out.exists():
@@ -1352,7 +1359,9 @@ def main() -> int:
         "tag_totals": dict(all_tag_totals),
         "issues": results,
     }
-    (out.parent / "2026_articles_report.json").write_text(
+    report_path = args.report.resolve()
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )

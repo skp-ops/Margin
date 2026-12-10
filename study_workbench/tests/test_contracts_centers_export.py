@@ -28,7 +28,7 @@ class ExistingDataAndWeeklyRegression(contract_support.PendingRequirementTestCas
     def test_snapshot_manifest_covers_articles_settings_learning_and_index_metadata(self):
         atomic_write_json(
             self.workbench.root / "data" / "workspace.json",
-            {"library_dir": str(self.workbench.study_dir), "include_legacy": False},
+            {"library_dir": str(self.workbench.study_dir)},
         )
         atomic_write_json(
             self.workbench.root / "data" / "learning" / "profile.json",

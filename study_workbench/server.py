@@ -76,7 +76,6 @@ APP_DIR = Path(__file__).resolve().parent
 WORKSPACE_ROOT = APP_DIR.parent
 WEB_ROOT = APP_DIR / "web"
 STUDY_DIR = WORKSPACE_ROOT / "data" / "studies"
-LEGACY_ARTICLES_DIR = WORKSPACE_ROOT / "2026_articles"
 WORKSPACE_SETTINGS_FILE = WORKSPACE_ROOT / "data" / "workspace.json"
 DATA_ROOT = WORKSPACE_ROOT / "data"
 BUNDLED_SKILL_DIR = APP_DIR / "skill" / "english-periodical-study"
@@ -201,25 +200,13 @@ class SkillRenderer:
                 self._render_cache.popitem(last=False)
 
 
-def _library_scan_roots(library_dir: Path, include_legacy: bool) -> list[Path]:
-    roots = [library_dir]
-    if include_legacy and LEGACY_ARTICLES_DIR.exists() and LEGACY_ARTICLES_DIR not in roots:
-        roots.append(LEGACY_ARTICLES_DIR)
-    return roots
-
-
-def _make_library(library_dir: Path, include_legacy: bool) -> StudyLibrary:
-    return StudyLibrary(
-        WORKSPACE_ROOT,
-        library_dir,
-        _library_scan_roots(library_dir, include_legacy),
-    )
+def _make_library(library_dir: Path) -> StudyLibrary:
+    return StudyLibrary(WORKSPACE_ROOT, library_dir)
 
 
 def _load_workspace_settings() -> dict:
     default = {
         "library_dir": str(STUDY_DIR),
-        "include_legacy": True,
     }
     try:
         stored = json.loads(WORKSPACE_SETTINGS_FILE.read_text(encoding="utf-8"))
@@ -235,7 +222,6 @@ def _load_workspace_settings() -> dict:
         path = path.resolve()
         if path.is_dir() and path != Path("/"):
             default["library_dir"] = str(path)
-    default["include_legacy"] = bool(stored.get("include_legacy", True))
     return default
 
 
@@ -260,10 +246,7 @@ def _normalize_library_dir(raw_path: Any) -> Path:
 
 
 _INITIAL_WORKSPACE_SETTINGS = _load_workspace_settings()
-LIBRARY = _make_library(
-    Path(_INITIAL_WORKSPACE_SETTINGS["library_dir"]),
-    bool(_INITIAL_WORKSPACE_SETTINGS["include_legacy"]),
-)
+LIBRARY = _make_library(Path(_INITIAL_WORKSPACE_SETTINGS["library_dir"]))
 WORKSPACE_SETTINGS = _INITIAL_WORKSPACE_SETTINGS
 RENDERER = SkillRenderer()
 
@@ -478,15 +461,14 @@ def _reload_persistent_state_services() -> None:
     )
 
 
-def _configure_library(raw_path: Any, include_legacy: bool) -> tuple[StudyLibrary, dict]:
+def _configure_library(raw_path: Any) -> tuple[StudyLibrary, dict]:
     global LIBRARY, WORKSPACE_SETTINGS
     path = _normalize_library_dir(raw_path)
     with _LIBRARY_LOCK:
-        candidate = _make_library(path, include_legacy)
+        candidate = _make_library(path)
         candidate.refresh(force=True)
         settings = {
             "library_dir": str(path),
-            "include_legacy": bool(include_legacy),
         }
         WORKSPACE_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
         temporary = WORKSPACE_SETTINGS_FILE.with_suffix(".json.tmp")
@@ -1633,11 +1615,10 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             "dictionary_path": str(dictionary) if dictionary else "",
             "study_dir": settings["library_dir"],
             "library_dir": settings["library_dir"],
-            "include_legacy": settings["include_legacy"],
             "workspace_root": str(WORKSPACE_ROOT),
             "scan_roots": [
                 str(path)
-                for path in _library_scan_roots(Path(settings["library_dir"]), settings["include_legacy"])
+                for path in [Path(settings["library_dir"])]
                 if path.exists()
             ],
             "api_modes": ["chat", "responses"],
