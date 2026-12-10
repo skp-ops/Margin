@@ -803,6 +803,19 @@
     try {
       const payload = await requestJSON("/api/profile");
       state.profile = payload.profile || null;
+      // Without an explicit saved default, both the settings panel and a new
+      // close-reading dialog should follow the profile recommendation so the
+      // two surfaces never disagree.
+      const hasStoredDepth =
+        Boolean(safeStorageGet(localStorage, STORAGE.defaultAnalysisDepth)) ||
+        Boolean(safeStorageGet(localStorage, STORAGE.analysisDepth));
+      if (!hasStoredDepth) {
+        const recommended = payload.profile?.recommended_depth;
+        if (ANALYSIS_DEPTHS.includes(recommended)) {
+          state.defaultAnalysisDepth = recommended;
+          if (!$("#analysisDialog")?.open) state.analysisDepth = recommended;
+        }
+      }
       window.refreshLevelSurfaces?.();
     } catch (error) {
       if (!silent) showToast("无法读取学习档案", error.message, "error");

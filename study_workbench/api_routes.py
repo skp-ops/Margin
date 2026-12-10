@@ -436,7 +436,9 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: Any) -> b
                     "notebook": ctx.NOTEBOOK.summary(),
                     "series_30d": series,
                     "accuracy_by_type_7d": ctx.STATS.accuracy_by_type(7),
-                    "level": ctx.PROFILE.view()["level"],
+                    "level": ctx.PROFILE.view(
+                        context={"streak_days": ctx.STATS.streak()}
+                    )["level"],
                     "weekly_report": {
                         "week_start": last_7[0]["date"] if last_7 else ctx.utc_date(),
                         "articles": sum(day.get("articles_read") or 0 for day in last_7),
@@ -468,7 +470,14 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: Any) -> b
 
 def _get_profile(handler: Any, parsed: Any, path: str, ctx: Any) -> bool:
     if path == "/api/profile":
-        handler._send_json(200, {"profile": ctx.PROFILE.view()})
+        handler._send_json(
+            200,
+            {
+                "profile": ctx.PROFILE.view(
+                    context={"streak_days": ctx.STATS.streak()}
+                )
+            },
+        )
         return True
     if path == "/api/retest/next":
         handler._send_json(200, ctx._retest_next())

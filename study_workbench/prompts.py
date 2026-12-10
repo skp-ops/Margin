@@ -1,19 +1,32 @@
 """Prompts implementing the integrated english-periodical-study contract.
 
-The prompt system is split into a common contract plus one policy block per
-``analysis_depth`` level (basic / standard / advanced). The model request
-concatenates ``SYSTEM_PROMPT_COMMON + SYSTEM_PROMPT_BY_DEPTH[depth]`` so the
-density of the generated study JSON itself changes with the selected level.
+The prompt system is split into a common contract plus one detail-policy block
+per ``analysis_depth`` level (basic / standard / advanced). The model request
+concatenates ``SYSTEM_PROMPT_COMMON + SYSTEM_PROMPT_BY_DEPTH[depth]``.
+
+The two settings are intentionally decoupled:
+
+* ``analysis_depth`` controls only HOW detailed the close reading is —
+  explanation depth, background/extension detail, usage explanation, and
+  transfer examples (举一反三).
+* ``exercise_count`` controls exactly how many exercises the model must create.
+  It is independent of the depth and can be customised within
+  ``MIN_EXERCISE_COUNT..MAX_EXERCISE_COUNT``.
 """
 
 from __future__ import annotations
 
 
-PROMPT_VERSION = "english-periodical-study-workbench-v2"
+PROMPT_VERSION = "english-periodical-study-workbench-v3"
 
 
 ANALYSIS_DEPTHS = ("basic", "standard", "advanced")
 DEFAULT_ANALYSIS_DEPTH = "standard"
+
+# Active practice count is a standalone setting, not an analysis-depth byproduct.
+MIN_EXERCISE_COUNT = 5
+MAX_EXERCISE_COUNT = 40
+DEFAULT_EXERCISE_COUNT = 14
 
 
 def normalize_analysis_depth(value: str | None) -> str:
@@ -55,25 +68,31 @@ EDITORIAL REQUIREMENTS
 4. Build a 3-5 step Chinese `meta.argument_map` showing the movement of the
    argument, not a list of topics. Add one `meta.reading_question` that can be
    answered only after understanding the whole article.
-5. Curate language worth teaching according to the analysis-depth policy
-   supplied below. Every vocabulary item needs `kind` exactly one of:
-   `word`, `phrase`, `short_sentence`, `pattern`.
+5. Curate language worth teaching according to the analysis-detail policy
+   supplied below. The policy changes explanation detail only; it never changes
+   the requested number or mix of exercises. Every vocabulary item needs `kind`
+   exactly one of: `word`, `phrase`, `short_sentence`, `pattern`.
    Every vocabulary item needs `tier` exactly one of:
    `must_master`, `writing_upgrade`, `obscure`.
 6. For each vocabulary item, provide an object for BOTH `writing_alt` and
    `spoken_alt`, each with `expr`, `usage`, and `example`. Never return a bare
    synonym string. Multiword items must include explicit `example_en` and
    `example_cn`; do not rely on dictionary lookup for them.
-7. Add short_sentences per the depth policy. Each `en` must be copied exactly
-   from the paragraph. Choose sentences worth imitating for stance, concession,
-   contrast, rhythm, or argument. Include `cn`, `function`, and `note`.
-8. Add grammar/pattern analysis according to the depth policy. Put the
+7. Add short_sentences per the analysis-detail policy. Each `en` must be copied
+   exactly from the paragraph. Choose sentences worth imitating for stance,
+   concession, contrast, rhythm, or argument. Include `cn`, `function`, and
+   `note`.
+8. Add grammar/pattern analysis according to the analysis-detail policy. Put the
    reusable skeleton in `point`, an exact short article excerpt in `quote`, and
    a Chinese explanation in `explanation`.
 9. A straightforward paragraph may have empty `vocab`, `short_sentences`,
-   `grammar`, and `exercises` arrays; it should still have a translation.
-10. Create the requested number of exercises and mix exercise types per the
-    depth policy. Exercise `type` must be exactly one of:
+   `grammar`, and `exercises` arrays; it should still have a translation. The
+   total across paragraph-level and top-level exercises must still equal the
+   requested exercise count.
+10. Create exactly the number of exercises requested in the user message. The
+    requested exercise count is independent of the analysis depth: never add or
+    remove exercises to match a depth level. Exercise `type` must be exactly one
+    of:
     `choice`, `cloze`, `correction`, `paraphrase`, `c2e`, `speaking`, `writing`,
     `recall`.
 11. `choice` exercises must have 3-4 plausible options, exactly one correct
@@ -81,9 +100,11 @@ EDITORIAL REQUIREMENTS
     Do not reveal the answer in the stem. Distractors should test genuine
     meaning, collocation, scope, certainty, register, or reading confusions.
 12. Every non-choice exercise must use `answer_en`, not a choice letter.
-    Exercises must be answerable from the article. Mix recognition, controlled
-    retrieval, transformation, and free production. Do not repeatedly translate
-    the same sentence or make every exercise Chinese-to-English.
+    Exercises must be answerable from the article. Exercise mix is independent
+    of the depth too: when the article material allows it, use at least 4
+    distinct exercise types covering recognition, controlled retrieval,
+    transformation, and free production. Do not repeatedly translate the same
+    sentence or make every exercise Chinese-to-English.
 13. Use `prompt_cn` for the Chinese task and `prompt_en` when the learner needs
     source context or an English stem. Add concise `hints` only when useful.
     Add a short explanation; for production tasks explain what the reference
@@ -93,7 +114,7 @@ EDITORIAL REQUIREMENTS
     practical, or in top-level `exercises` when they assess the whole article.
 15. Never mention IELTS, TOEFL, CET, or other standardized tests.
 16. Follow the requested explanation language. Never over-annotate beyond the
-    density policy merely to fill counters.
+    requested analysis detail merely to fill counters.
 
 OUTPUT SHAPE
 
@@ -195,66 +216,69 @@ commas.
 
 SYSTEM_PROMPT_BY_DEPTH = {
     "basic": r"""
-ANALYSIS-DEPTH POLICY: BASIC
+ANALYSIS-DETAIL POLICY: BASIC
 
-- Learner context: beginner to elementary Chinese learner of English.
-- Vocabulary policy: include high-frequency words and basic phrases too, not
-  only advanced expressions. Favor the `must_master` tier; give a clear
-  Chinese contextual meaning, pronunciation, and a simple example for every
-  item. Also cover basic collocations and everyday phrasing.
-- Grammar policy: explain basic and intermediate patterns, including
-  straightforward tense, article, and clause usage when it helps the learner.
-- Sentence policy: pick 1-2 easy-to-imitate short sentences per paragraph.
-- Translation policy: translation must be complete and close to the source,
-  even slightly literal, so the learner can align English and Chinese word
-  order. Keep every translation visible.
-- Exercise policy: create about 10 exercises. Use context choice and context
-  cloze as the main types; every question gets generous hints and a clear
-  Chinese explanation. At least 3 exercise types when the article supports
-  them.
+(This block was formerly the ANALYSIS-DEPTH POLICY. Analysis depth now controls
+explanation detail only; the exercise count and exercise mix are set by the
+requested exercise count in the user message, never by this block.)
+
+- Explanation detail: walk through every paragraph thoroughly. Unpack difficult
+  sentences clause by clause and explain even basic collocations, tense, and
+  article usage when the meaning depends on them.
+- Usage explanation: for every key expression, explain clearly how it is used,
+  what it collocates with, and when a learner should prefer it.
+- Transfer examples (举一反三): give 2 transfer example sentences for every key
+  expression, each with a short Chinese translation.
+- Background and extension: give fuller background and related context so the
+  learner is never lost.
+- Translation: translation must be complete and close to the source, even
+  slightly literal, so the learner can align English and Chinese word order.
+  Keep every translation visible.
 - Explanation language: Chinese first. English only where a short example
   sentence is required.
-- Background policy: provide fuller background so the learner is never lost.
-- Do not skip basic words merely because they are common.
+- Exercise count reminder: never add or remove exercises because this level is
+  basic. Follow the requested exercise count exactly.
 """.strip(),
     "standard": r"""
-ANALYSIS-DEPTH POLICY: STANDARD
+ANALYSIS-DETAIL POLICY: STANDARD
 
-- Learner context: intermediate Chinese learner of English reading real
-  periodicals.
-- Vocabulary policy: curate high-value expressions only. Skip basic words,
-  names, places, and narrow facts unless essential. Balance the three tiers
-  `must_master`, `writing_upgrade`, and `obscure`.
-- Grammar policy: analyze only genuinely instructive syntax worth imitating.
-- Sentence policy: 0-2 short sentences per paragraph, chosen for rhetorical
-  value.
-- Translation policy: natural and fluent; collapsible for review.
-- Exercise policy: create about 14 exercises, mixed across at least four
-  exercise types when the article supports them.
+(This block was formerly the ANALYSIS-DEPTH POLICY. Analysis depth now controls
+explanation detail only; the exercise count and exercise mix are set by the
+requested exercise count in the user message, never by this block.)
+
+- Explanation detail: curate high-value expressions and sentence patterns, then
+  explain why each one is worth learning, how to use it in the learner's own
+  writing, and the common pitfalls.
+- Usage explanation: keep usage notes practical — register, collocation, and the
+  situations where the expression beats a plainer alternative.
+- Transfer examples (举一反三): give 1-2 transfer example sentences for the key
+  items.
+- Background and extension: extend background only when the article genuinely
+  needs it; otherwise stay concise.
 - Explanation language: Chinese explanations with English example sentences.
-- Background policy: background only where it is genuinely needed.
-- Do not over-annotate straightforward prose merely to fill counters.
+- Exercise count reminder: never add or remove exercises because this level is
+  standard. Follow the requested exercise count exactly.
 """.strip(),
     "advanced": r"""
-ANALYSIS-DEPTH POLICY: ADVANCED
+ANALYSIS-DETAIL POLICY: ADVANCED
 
-- Learner context: upper-intermediate to advanced Chinese learner of English.
-- Vocabulary policy: skip basic words and obvious structures. Process only
-  abstract expressions, idioms, argumentative and discourse language, and
-  complex sentence patterns. Favor `writing_upgrade` and `obscure` tiers.
-- Grammar policy: analyze only complex or rhetorical structures worth
-  unpacking (inversion, clefting, long subordination, hedging, etc.).
-- Sentence policy: only the most rhetorically or stylistically significant
-  sentences.
-- Translation policy: English-first and minimal Chinese. Chinese translation
-  may be terse and used only as a fallback check.
-- Exercise policy: create about 16-18 exercises, weighted toward production:
-  paraphrase, writing, speaking, and recall. Keep recognition exercises
-  limited and demanding.
-- Explanation language: prefer English definitions and notes; use Chinese only
-  where precision is essential.
-- Background policy: keep background minimal, never over-explain.
-- Avoid annotating easy words or elementary structures entirely.
+(This block was formerly the ANALYSIS-DEPTH POLICY. Analysis depth now controls
+explanation detail only; the exercise count and exercise mix are set by the
+requested exercise count in the user message, never by this block.)
+
+- Explanation detail: process only high-level expressions, discourse moves, and
+  argumentative strategy. Explanations are more compact but deeper: assume the
+  learner already knows basic grammar and vocabulary.
+- Usage explanation: focus on stylistic effect, register shifts, and why the
+  author chose this expression over a plainer one.
+- Transfer examples (举一反三): transfer examples should emphasise stylistic
+  differences between the source expression and its alternatives.
+- Background and extension: extend register, context, cultural background, and
+  substitution variants instead of explaining elementary meaning.
+- Explanation language: English-first and minimal Chinese. Chinese notes are
+  used only as a fallback check.
+- Exercise count reminder: never reduce, reshape, or skip exercises because the
+  depth is advanced. The requested count and mix stay authoritative.
 """.strip(),
 }
 
@@ -274,7 +298,13 @@ SYSTEM_PROMPT = build_system_prompt("standard")
 
 
 def default_exercise_count(depth: str, article_text: str = "") -> int:
-    """Exercise count driven by depth, adjusted by article length."""
+    """Backward-compatible fallback count when no explicit count is supplied.
+
+    Analysis depth no longer controls exercise count; this helper is kept only so
+    old callers and UI defaults keep working. New code should call
+    :func:`normalize_exercise_count`, which clamps custom counts to
+    ``MIN_EXERCISE_COUNT..MAX_EXERCISE_COUNT``.
+    """
     normalized = normalize_analysis_depth(depth)
     text = (article_text or "").strip()
     words = len(text.split())
@@ -288,6 +318,39 @@ def default_exercise_count(depth: str, article_text: str = "") -> int:
     if normalized == "advanced":
         return 18 if paragraphs >= 8 else 16
     return 14
+
+
+def normalize_exercise_count(
+    value: object,
+    *,
+    depth: str = DEFAULT_ANALYSIS_DEPTH,
+    article_text: str = "",
+) -> int:
+    """Coerce any exercise-count input into ``MIN_EXERCISE_COUNT..MAX_EXERCISE_COUNT``.
+
+    Contract:
+    - ``None`` or a blank string falls back to :func:`default_exercise_count`
+      for the given depth/article.
+    - Any other value is converted with ``int()``; conversion failures, booleans,
+      and NaN-like values also fall back to the default.
+    - Valid integers are clamped so the model is never asked for fewer than
+      ``MIN_EXERCISE_COUNT`` or more than ``MAX_EXERCISE_COUNT`` exercises.
+    """
+    normalized_depth = normalize_analysis_depth(depth)
+    fallback = default_exercise_count(normalized_depth, article_text)
+    if value is None:
+        return fallback
+    if isinstance(value, bool):
+        return fallback
+    if isinstance(value, str) and not value.strip():
+        return fallback
+    if isinstance(value, float) and (value != value or value in (float("inf"), float("-inf"))):
+        return fallback
+    try:
+        count = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+    return max(MIN_EXERCISE_COUNT, min(MAX_EXERCISE_COUNT, count))
 
 
 DEPTH_LABELS = {
@@ -308,11 +371,21 @@ def build_user_prompt(
     learner_description: str = "",
 ) -> str:
     depth = normalize_analysis_depth(analysis_depth)
-    if exercise_count is None:
-        exercise_count = default_exercise_count(depth, article_text)
-    exercise_count = max(10, min(18, int(exercise_count)))
+    exercise_count = normalize_exercise_count(
+        exercise_count,
+        depth=depth,
+        article_text=article_text,
+    )
     hints = [
-        f"Requested exercise count: {exercise_count}",
+        (
+            f"Requested exercise count: {exercise_count} — create exactly "
+            f"{exercise_count} exercises (not fewer, not more)."
+        ),
+        (
+            "Analysis depth controls explanation depth, background/extension "
+            "detail, usage explanation and transfer examples (举一反三); it must "
+            "NOT change the requested exercise count or exercise mix."
+        ),
         f"Analysis depth: {depth}",
         f"Title hint (may be blank): {title_hint or '[infer faithfully from the article]'}",
         f"Source hint (may be blank; do not invent): {source_hint or '[leave empty if unknown]'}",

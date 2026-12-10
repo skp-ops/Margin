@@ -95,6 +95,264 @@
     window.renderAchievementsPanel?.();
   }
 
+  const ACHIEVEMENT_PREVIEW_LIMIT = 3;
+  const ACHIEVEMENT_FILTERS = ["all", "unlocked", "locked"];
+  let achievementsDialogFilter = "all";
+
+  function achievementsItems() {
+    return Array.isArray(state.profile?.achievements)
+      ? state.profile.achievements
+      : [];
+  }
+
+  function achievementProgressOf(item) {
+    const target = Math.max(1, Math.round(Number(item?.target) || 1));
+    const unlocked = Boolean(item?.unlocked);
+    const rawCurrent = Math.round(Number(item?.current));
+    const current = unlocked
+      ? target
+      : Math.max(
+          0,
+          Math.min(target, Number.isFinite(rawCurrent) ? rawCurrent : 0)
+        );
+    const rawProgress = Number(item?.progress);
+    const progress = unlocked
+      ? 1
+      : Number.isFinite(rawProgress)
+        ? Math.max(0, Math.min(1, rawProgress))
+        : current / target;
+    return {
+      current,
+      target,
+      progress,
+      percent: Math.round(progress * 100),
+    };
+  }
+
+  function achievementBarMarkup(item, extraClass = "") {
+    const { current, target, percent } = achievementProgressOf(item);
+    const title = String(item?.title || "成就");
+    const aria = `${title}进度 ${current} / ${target}`;
+    return `<div class="achievement-progress ${extraClass}"
+                 role="progressbar"
+                 aria-valuemin="0"
+                 aria-valuemax="${target}"
+                 aria-valuenow="${current}"
+                 aria-label="${escapeHTML(aria)}">
+              <i class="achievement-progress-fill" style="width:${percent}%"></i>
+            </div>`;
+  }
+
+  function achievementIconMarkup(item) {
+    const href = item?.unlocked ? "#i-star-fill" : "#i-star";
+    return `<span class="achievement-item-icon" aria-hidden="true"><svg><use href="${href}"/></svg></span>`;
+  }
+
+  function achievementStatusText(item) {
+    if (!item?.unlocked) return "进行中";
+    const date = formatDate(item.unlocked_at || "");
+    return date ? `已解锁 · ${date}` : "已解锁";
+  }
+
+  function achievementsTotals(items) {
+    const total = items.length;
+    const unlocked = items.filter((item) => item.unlocked).length;
+    const progressSum = items.reduce(
+      (sum, item) => sum + achievementProgressOf(item).progress,
+      0
+    );
+    const percent = total ? Math.round((progressSum / total) * 100) : 0;
+    return { total, unlocked, percent };
+  }
+
+  function achievementsPreview(items) {
+    const locked = items
+      .filter((item) => !item.unlocked)
+      .slice()
+      .sort((left, right) => {
+        const delta =
+          achievementProgressOf(right).progress -
+          achievementProgressOf(left).progress;
+        if (Math.abs(delta) > 0.0001) return delta;
+        const leftProgress = achievementProgressOf(left);
+        const rightProgress = achievementProgressOf(right);
+        const leftRemaining = leftProgress.target - leftProgress.current;
+        const rightRemaining = rightProgress.target - rightProgress.current;
+        if (leftRemaining !== rightRemaining) return leftRemaining - rightRemaining;
+        return String(left.title || "").localeCompare(
+          String(right.title || ""),
+          "zh-CN"
+        );
+      })
+      .slice(0, ACHIEVEMENT_PREVIEW_LIMIT);
+    if (locked.length) return { label: "最近可达成", items: locked };
+    const recent = items
+      .filter((item) => item.unlocked)
+      .slice()
+      .sort((left, right) =>
+        String(right.unlocked_at || "").localeCompare(
+          String(left.unlocked_at || "")
+        )
+      )
+      .slice(0, ACHIEVEMENT_PREVIEW_LIMIT);
+    return { label: "最近解锁", items: recent };
+  }
+
+  function achievementPreviewItemMarkup(item) {
+    const progress = achievementProgressOf(item);
+    return `
+      <li class="achievement-item ${item.unlocked ? "is-unlocked" : ""}"
+          data-achievement-id="${escapeHTML(item.id)}">
+        ${achievementIconMarkup(item)}
+        <div class="achievement-item-main">
+          <div class="achievement-item-heading">
+            <strong>${escapeHTML(item.title)}</strong>
+            <span class="achievement-item-count">${formatNumber(progress.current)} / ${formatNumber(progress.target)}</span>
+          </div>
+          ${achievementBarMarkup(item, "achievement-progress-sm")}
+        </div>
+      </li>`;
+  }
+
+  function achievementDialogItemMarkup(item) {
+    const progress = achievementProgressOf(item);
+    const unlocked = Boolean(item.unlocked);
+    return `
+      <li class="achievement-item achievement-dialog-item ${unlocked ? "is-unlocked" : ""}"
+          data-achievement-id="${escapeHTML(item.id)}">
+        ${achievementIconMarkup(item)}
+        <div class="achievement-item-main">
+          <div class="achievement-item-heading">
+            <strong>${escapeHTML(item.title)}</strong>
+            <span class="achievement-xp">+${formatNumber(item.xp)} XP</span>
+          </div>
+          <p class="achievement-item-description">${escapeHTML(item.description)}</p>
+          <div class="achievement-item-meter">
+            ${achievementBarMarkup(item, "achievement-progress-sm")}
+            <small class="achievement-item-count">${formatNumber(progress.current)} / ${formatNumber(progress.target)}</small>
+          </div>
+        </div>
+        <span class="achievement-item-status ${unlocked ? "is-unlocked" : ""}">${escapeHTML(achievementStatusText(item))}</span>
+      </li>`;
+  }
+
+  function syncAchievementsDialog() {
+    const dialog = document.getElementById("achievementsDialog");
+    if (dialog?.open) renderAchievementsDialog();
+  }
+
+  function ensureAchievementsDialog() {
+    let dialog = document.getElementById("achievementsDialog");
+    if (dialog) return dialog;
+    dialog = document.createElement("dialog");
+    dialog.id = "achievementsDialog";
+    dialog.className = "app-dialog achievement-dialog dialog-stack";
+    document.body.appendChild(dialog);
+    dialog.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-achievement-dialog-close]")) {
+        closeDialog(dialog);
+        return;
+      }
+      const filter = target?.closest("[data-achievement-filter]");
+      if (filter) {
+        achievementsDialogFilter = ACHIEVEMENT_FILTERS.includes(
+          filter.dataset.achievementFilter
+        )
+          ? filter.dataset.achievementFilter
+          : "all";
+        renderAchievementsDialog();
+      }
+    });
+    return dialog;
+  }
+
+  function renderAchievementsDialog() {
+    const dialog = document.getElementById("achievementsDialog");
+    if (!dialog) return;
+    const items = achievementsItems();
+    const totals = achievementsTotals(items);
+    const filter = ACHIEVEMENT_FILTERS.includes(achievementsDialogFilter)
+      ? achievementsDialogFilter
+      : "all";
+    const visible = items.filter((item) => {
+      if (filter === "unlocked") return Boolean(item.unlocked);
+      if (filter === "locked") return !item.unlocked;
+      return true;
+    });
+    const filterLabels = {
+      all: `全部 ${formatNumber(totals.total)}`,
+      unlocked: `已解锁 ${formatNumber(totals.unlocked)}`,
+      locked: `未解锁 ${formatNumber(totals.total - totals.unlocked)}`,
+    };
+    dialog.innerHTML = `
+      <div class="dialog-header achievement-dialog-header">
+        <div>
+          <span class="section-kicker">ACHIEVEMENTS</span>
+          <h2 id="achievementsDialogTitle">全部成就</h2>
+          <p>每项成就只会解锁一次，解锁后发放一次性 XP。当前平均进度 ${totals.percent}%，已解锁 ${formatNumber(totals.unlocked)} / ${formatNumber(totals.total)}。</p>
+        </div>
+        <button class="dialog-close" type="button"
+                data-achievement-dialog-close
+                aria-label="关闭全部成就弹窗">
+          <svg aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body achievement-dialog-body">
+        <div class="achievement-dialog-overview">
+          <div class="achievement-dialog-overview-copy">
+            <p class="achievement-summary">已解锁 <strong>${formatNumber(totals.unlocked)}</strong> / ${formatNumber(totals.total)}</p>
+            <span class="achievement-total-percent">平均进度 ${totals.percent}%</span>
+          </div>
+          <div class="achievement-progress achievement-progress-lg"
+               role="progressbar"
+               aria-valuemin="0"
+               aria-valuemax="100"
+               aria-valuenow="${totals.percent}"
+               aria-label="全部成就平均进度 ${totals.percent}%">
+            <i class="achievement-progress-fill" style="width:${totals.percent}%"></i>
+          </div>
+        </div>
+        <div class="achievement-dialog-filters" role="group" aria-label="筛选成就">
+          ${ACHIEVEMENT_FILTERS.map(
+            (key) => `
+            <button type="button"
+                    class="${filter === key ? "active" : ""}"
+                    data-achievement-filter="${key}"
+                    aria-pressed="${filter === key}">
+              ${filterLabels[key]}
+            </button>`
+          ).join("")}
+        </div>
+        ${
+          visible.length
+            ? `<ul class="achievement-list achievement-dialog-list">${visible
+                .map(achievementDialogItemMarkup)
+                .join("")}</ul>`
+            : `<p class="achievement-dialog-empty">${items.length ? "当前筛选下还没有成就。" : "正在读取成就…"}</p>`
+        }
+      </div>`;
+  }
+
+  window.openAchievementsDialog = function openAchievementsDialog() {
+    const dialog = ensureAchievementsDialog();
+    achievementsDialogFilter = "all";
+    renderAchievementsDialog();
+    openDialog(dialog);
+  }
+
+  function bindAchievementsPanel(container) {
+    if (container.dataset.achievementsBound === "true") return;
+    container.dataset.achievementsBound = "true";
+    container.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-open-achievements]")) {
+        event.preventDefault();
+        window.openAchievementsDialog();
+      }
+    });
+  }
+
   window.renderLearningLevel = function renderLearningLevel() {
     const row = $("#learningLevelRow");
     if (!row) return;
@@ -114,29 +372,46 @@
   window.renderAchievementsPanel = function renderAchievementsPanel() {
     const container = $("#achievementsPanel");
     if (!container) return;
-    const items = Array.isArray(state.profile?.achievements) ? state.profile.achievements : [];
+    const items = achievementsItems();
     if (!items.length) {
       container.innerHTML = '<div class="chart-empty">正在读取成就…</div>';
+      syncAchievementsDialog();
       return;
     }
-    const unlocked = items.filter((item) => item.unlocked).length;
+    const totals = achievementsTotals(items);
+    const preview = achievementsPreview(items);
     container.innerHTML = `
-      <p class="achievement-summary">已解锁 <strong>${unlocked}</strong> / ${items.length}</p>
-      <ul class="achievement-list">
-        ${items
-          .map(
-            (item) => `
-            <li class="achievement-item ${item.unlocked ? "is-unlocked" : ""}">
-              <svg aria-hidden="true"><use href="#${item.unlocked ? "i-star-fill" : "i-star"}"/></svg>
-              <span>
-                <strong>${escapeHTML(item.title)}</strong>
-                <small>${escapeHTML(item.description)}</small>
-              </span>
-              <b>+${formatNumber(item.xp)}</b>
-            </li>`
-          )
-          .join("")}
-      </ul>`;
+      <div class="achievement-summary-row">
+        <p class="achievement-summary">已解锁 <strong>${formatNumber(totals.unlocked)}</strong> / ${formatNumber(totals.total)}</p>
+        <span class="achievement-total-percent">平均进度 ${totals.percent}%</span>
+      </div>
+      <div class="achievement-progress achievement-progress-lg"
+           role="progressbar"
+           aria-valuemin="0"
+           aria-valuemax="100"
+           aria-valuenow="${totals.percent}"
+           aria-label="全部成就平均进度 ${totals.percent}%">
+        <i class="achievement-progress-fill" style="width:${totals.percent}%"></i>
+      </div>
+      ${
+        preview.items.length
+          ? `
+        <div class="achievement-preview">
+          <p class="achievement-preview-title">${preview.label}</p>
+          <ul class="achievement-list">
+            ${preview.items.map(achievementPreviewItemMarkup).join("")}
+          </ul>
+        </div>`
+          : ""
+      }
+      <button class="secondary-button achievement-open-button" type="button"
+              data-open-achievements
+              aria-label="查看全部 ${formatNumber(totals.total)} 个成就，已解锁 ${formatNumber(totals.unlocked)} 个">
+        查看全部成就
+        <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+      </button>`;
+    bindAchievementsPanel(container);
+    syncAchievementsDialog();
   }
 
   window.loadRetest = async function loadRetest() {

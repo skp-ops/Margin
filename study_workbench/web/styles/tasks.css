@@ -1098,9 +1098,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 14px;
-  padding: 9px 10px;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 7px 9px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface-glass-strong, var(--surface-raised));
@@ -1112,7 +1112,7 @@
   display: grid;
   min-width: 0;
   flex: 1;
-  gap: 7px;
+  gap: 6px;
 }
 
 .stats-filter-chips {
@@ -1122,8 +1122,8 @@
 }
 
 .stats-filter-chips button {
-  min-height: 34px;
-  padding: 0 13px;
+  min-height: 30px;
+  padding: 0 11px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
@@ -1168,8 +1168,8 @@
 }
 
 .stats-toolbar-utility {
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 0 9px;
   font-size: 10px;
   white-space: nowrap;
 }
@@ -1191,11 +1191,11 @@
 .stats-layout-switch button,
 .stats-snap-toggle {
   display: inline-flex;
-  min-height: 34px;
+  min-height: 30px;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 11px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
@@ -1445,10 +1445,10 @@ body.stats-card-resizing * {
 
 .stats-card-header {
   display: flex;
-  min-height: 54px;
+  min-height: 44px;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
+  gap: 8px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--line);
   background:
     linear-gradient(
@@ -1470,15 +1470,15 @@ body.stats-card-resizing * {
 
 .stats-drag-handle {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   flex: 0 0 auto;
   place-items: center;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
   color: var(--muted);
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1;
   cursor: grab;
   touch-action: none;
@@ -1501,23 +1501,26 @@ body.stats-card-resizing * {
 .stats-card-heading {
   min-width: 0;
   flex: 1;
+  line-height: 1.2;
 }
 
 .stats-card-heading span {
+  display: block;
   color: var(--accent-dark);
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.1em;
+  line-height: 1;
 }
 
 .stats-card-heading h2 {
   display: -webkit-box;
-  margin: 2px 0 0;
+  margin: 1px 0 0;
   overflow: hidden;
   font-family: var(--serif);
-  font-size: 18.5px;
+  font-size: 16px;
   font-weight: 550;
-  line-height: 1.12;
+  line-height: 1.14;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1526,7 +1529,7 @@ body.stats-card-resizing * {
 .stats-card-tools {
   display: flex;
   gap: 1px;
-  padding: 2px;
+  padding: 1px;
   flex: 0 0 auto;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -1582,9 +1585,36 @@ body.stats-card-resizing * {
   display: none;
 }
 
+/* The tightest cards only have room for the resize and collapse tools. */
+@media (min-width: 861px) {
+  .stats-card[data-span="3"] .stats-card-tools [data-stats-move] {
+    display: none;
+  }
+
+  .stats-card[data-span="3"] .stats-card-heading h2 {
+    font-size: 15px;
+  }
+
+  .stats-card[data-span="3"] .bar-row {
+    grid-template-columns: 72px minmax(0, 1fr) 56px;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .stats-card[data-span="3"] .bar-row strong {
+    font-size: 10px;
+  }
+
+  .stats-card[data-span="3"] .practice-bar-row,
+  .stats-card[data-span="3"] .completion-row {
+    grid-template-columns: 60px minmax(0, 1fr) 40px;
+    gap: 6px;
+  }
+}
+
 .stats-card-body {
-  min-height: 80px;
-  padding: 16px;
+  min-height: 72px;
+  padding: 12px;
 }
 
 .stats-card.is-free-sized {
@@ -1638,7 +1668,7 @@ body.stats-card-resizing * {
 }
 
 .stats-card-note {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   color: var(--muted);
   font-size: 10px;
   line-height: 1.5;
@@ -1646,7 +1676,7 @@ body.stats-card-resizing * {
 
 .stats-empty-line {
   margin: 0;
-  padding: 18px;
+  padding: 14px;
   border: 1px dashed var(--line-strong);
   border-radius: 12px;
   color: var(--muted);
@@ -1666,8 +1696,8 @@ body.stats-card-resizing * {
 
 .stats-metric {
   display: grid;
-  gap: 4px;
-  padding: 14px;
+  gap: 3px;
+  padding: 11px 12px;
   background: var(--surface-raised);
 }
 
@@ -1704,22 +1734,22 @@ body.stats-card-resizing * {
 .stats-nested-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .stats-card .jobs-empty {
-  min-height: 120px;
-  padding: 24px;
+  min-height: 100px;
+  padding: 18px;
 }
 
 .stats-nested-grid > article {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 8px;
-  padding: 13px;
+  gap: 7px;
+  padding: 11px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--paper);
 }
 

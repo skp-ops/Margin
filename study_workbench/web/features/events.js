@@ -403,7 +403,7 @@
       const field = event.target.dataset.batchField;
       if (!article || !field) return;
       article[field] = field === "exerciseCount"
-        ? Math.max(10, Math.min(18, Number(event.target.value) || 14))
+        ? normalizeExerciseCount(event.target.value)
         : event.target.value;
       if (field === "primaryModelId" || field === "exerciseCount") scheduleBatchEstimates();
     });
@@ -541,6 +541,50 @@
     });
 
     $("#settingsForm").addEventListener("submit", submitSettings);
+    $("#settingsForm").addEventListener("input", () => window.scheduleSettingsAutoSave());
+    $("#settingsForm").addEventListener("change", () => window.scheduleSettingsAutoSave());
+    document.addEventListener("click", (event) => {
+      const preset = event.target.closest?.("[data-exercise-preset]");
+      if (!preset) return;
+      const picker = preset.closest("[data-exercise-picker]");
+      if (!picker) return;
+      const scope = picker.dataset.exercisePicker || "";
+      window.setExerciseCountPicker(scope, Number(preset.dataset.exercisePreset));
+      if (scope === "analysis") window.scheduleEstimate();
+      else if (scope === "batch") window.scheduleBatchEstimates?.();
+      else if (scope === "settings") window.updateStudyDefaultsPreview();
+    });
+    for (const [scope, inputId] of Object.entries(EXERCISE_COUNT_INPUTS)) {
+      const input = $(`#${inputId}`);
+      if (!input) continue;
+      const commit = () => {
+        window.setExerciseCountPicker(scope, input.value);
+        if (scope === "analysis") window.scheduleEstimate();
+        else if (scope === "batch") window.scheduleBatchEstimates?.();
+        else if (scope === "settings") window.updateStudyDefaultsPreview();
+      };
+      input.addEventListener("change", commit);
+      input.addEventListener("blur", commit);
+      input.addEventListener("input", () => {
+        if (scope === "analysis") window.scheduleEstimate();
+        else if (scope === "batch") window.scheduleBatchEstimates?.();
+        else if (scope === "settings") window.updateStudyDefaultsPreview();
+      });
+    }
+    document.addEventListener("click", (event) => {
+      const raise = event.target.closest?.("[data-raise-output]");
+      if (!raise) return;
+      openSettings({ section: "settingsModels" });
+      window.requestAnimationFrame(() => {
+        const input = $("#maxTokens");
+        if (!input) return;
+        input.scrollIntoView({
+          block: "center",
+          behavior: window.prefersReducedMotion?.() ? "auto" : "smooth",
+        });
+        input.focus({ preventScroll: true });
+      });
+    });
     $("#chooseLibraryPath").addEventListener("click", chooseLibraryPath);
     $("#addModelButton").addEventListener("click", beginNewModel);
     $("#deleteModelButton").addEventListener("click", deleteEditingModel);
@@ -652,6 +696,10 @@
       });
     }
     $("#settingsDialog").addEventListener("close", () => {
+      window.stopSettingsAutoSave();
+      if (window.settingsHasPendingChanges?.()) {
+        void window.flushDirtySettings();
+      }
       if (!state.settingsSaveCommitted) state.reopenAnalysisAfterSettings = false;
       state.settingsSaveCommitted = false;
     });

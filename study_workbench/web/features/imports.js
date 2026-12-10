@@ -229,8 +229,8 @@
         title: row.title || "导入文章",
         title_hint: row.title || "导入文章",
         source_hint: row.source || "import",
-        exerciseCount: Number($("#batchExerciseCount")?.value || 14),
-        analysisDepth: $("#batchAnalysisDepth")?.value || "standard",
+        exerciseCount: window.readExerciseCount("#batchExerciseCount"),
+        analysisDepth: $("#batchAnalysisDepth")?.value || DEFAULT_ANALYSIS_DEPTH,
       });
     }
     renderBatchArticles();

@@ -6,21 +6,33 @@
     loadMotionPreference();
     loadLibraryPreferences();
     loadSidebarLayout();
-    const storedDepth = safeStorageGet(localStorage, STORAGE.analysisDepth);
-    if (storedDepth && ["basic", "standard", "advanced"].includes(storedDepth)) {
-      state.analysisDepth = storedDepth;
-    }
-    const storedExerciseCount = Number(
-      safeStorageGet(localStorage, STORAGE.defaultExerciseCount)
+    const storedDepth =
+      safeStorageGet(localStorage, STORAGE.defaultAnalysisDepth) ||
+      safeStorageGet(localStorage, STORAGE.analysisDepth);
+    state.defaultAnalysisDepth = ANALYSIS_DEPTHS.includes(storedDepth)
+      ? storedDepth
+      : DEFAULT_ANALYSIS_DEPTH;
+    state.analysisDepth = state.defaultAnalysisDepth;
+    const storedExerciseRaw = safeStorageGet(
+      localStorage,
+      STORAGE.defaultExerciseCount
     );
-    state.defaultExerciseCount = [10, 14, 18].includes(storedExerciseCount)
-      ? storedExerciseCount
-      : 14;
+    const storedExerciseCount = Number(storedExerciseRaw);
+    state.defaultExerciseCount =
+      storedExerciseRaw !== null &&
+      String(storedExerciseRaw).trim() !== "" &&
+      Number.isFinite(storedExerciseCount)
+        ? Math.max(
+            EXERCISE_COUNT_MIN,
+            Math.min(EXERCISE_COUNT_MAX, Math.round(storedExerciseCount))
+          )
+        : DEFAULT_EXERCISE_COUNT;
     state.progress = loadProgress();
     state.notifiedJobIds = loadNotifiedJobIds();
     bindEvents();
     updateApiUI();
     populateSettingsForm();
+    syncExerciseCountPickers();
     updateArticleCounts();
     try {
       state.appConfig = await requestJSON("/api/config");

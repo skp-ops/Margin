@@ -21,8 +21,8 @@ from common import empty_usage, list_value as _as_list, strict_text_value as _te
 from prompts import (
     build_system_prompt,
     build_user_prompt,
-    default_exercise_count,
     normalize_analysis_depth,
+    normalize_exercise_count,
 )
 from validation import (
     apply_json_patch,
@@ -471,7 +471,8 @@ def _chat_output(parsed: dict) -> str:
     choice = choices[0]
     if choice.get("finish_reason") == "length":
         raise ModelError(
-            "模型输出达到长度上限，精读 JSON 被截断。请提高最大输出 token 或缩短文章。",
+            "模型输出达到长度上限，精读 JSON 被截断。请在 设置 → 模型中心 → "
+            "大模型上下文与输出 中提高“单次最大输出 tokens”，或缩短文章。",
             422,
             kind="output_limit",
         )
@@ -511,12 +512,46 @@ def _responses_output(parsed: dict) -> str:
 
 
 def _provider_token_limit(details: str, requested: int) -> int | None:
-    """Extract a smaller server-advertised output limit from an error message."""
-    text = re.sub(r"\s+", " ", details.lower())
-    if not any(token in text for token in ("too large", "exceed", "maximum", "less than", "at most", "up to", "limit")):
+    """Extract a smaller server-advertised output limit from an error message.
+
+    Recognised shapes include the common provider phrasings::
+
+        max_tokens is too large; maximum is 32768 tokens
+        Invalid value: max_tokens: [1, 8192]
+        max_tokens must be between 1 and 8192
+        max_tokens must be less than or equal to 8192
+        max_tokens up to 8192 / no more than 8192 tokens
+
+    Only values in ``256 <= value < requested`` are trusted, so a request that
+    is already inside the provider limit is never lowered accidentally.
+    """
+    text = re.sub(r"\s+", " ", str(details or "").lower())
+    if not any(
+        token in text
+        for token in (
+            "too large",
+            "exceed",
+            "maximum",
+            "max",
+            "limit",
+            "less than",
+            "at most",
+            "up to",
+            "more than",
+            "between",
+            "range",
+            "<=",
+            "≤",
+            "[",
+        )
+    ):
         return None
     patterns = [
-        r"(?:maximum|max|limit(?:ed)?(?: to)?|less than or equal to|at most|up to)\D{0,28}([0-9]{3,7})\s*(?:tokens?)?",
+        # Range expressions: "[1, 8192]", "between 1 and 8192".
+        r"\[\s*[0-9]{1,7}\s*,\s*([0-9]{3,7})\s*\]",
+        r"between\s+[0-9]{1,7}\s+and\s+([0-9]{3,7})",
+        r"(?:maximum|max|limit(?:ed)?(?: to)?|less than or equal to|at most|up to|"
+        r"no more than|must be\s*(?:<=|≤))\D{0,28}([0-9]{3,7})\s*(?:tokens?)?",
         r"([0-9]{3,7})\s*tokens?\D{0,16}(?:maximum|max|limit|allowed)",
     ]
     candidates: list[int] = []
@@ -1139,9 +1174,11 @@ def estimate_article_request(
         max_attempts=max_attempts,
     )
     depth = normalize_analysis_depth(analysis_depth)
-    if exercise_count is None:
-        exercise_count = default_exercise_count(depth, text)
-    exercise_count = max(10, min(18, int(exercise_count or 14)))
+    exercise_count = normalize_exercise_count(
+        exercise_count,
+        depth=depth,
+        article_text=text,
+    )
     prompt = build_user_prompt(
         text,
         title_hint=title_hint,
@@ -1382,6 +1419,30 @@ def _run_local_field_repairs(
     return current, records, remaining, raw_responses, calls
 
 
+OUTPUT_LIMIT_ESCALATION_FLOOR = 32_000
+
+
+def _output_limit_retry_target(config: dict) -> int:
+    """Return the escalated output budget for one output_limit retry.
+
+    The escalation follows ``min(model_max_tokens, max(max_tokens * 2, 32000))``.
+    A returned value of ``0`` means the configured output limit already equals
+    the model ceiling, so a larger request is impossible.
+    """
+    current = int(config.get("max_tokens") or 0)
+    model_max = int(config.get("model_max_tokens") or 0)
+    escalated = min(model_max, max(current * 2, OUTPUT_LIMIT_ESCALATION_FLOOR))
+    return escalated if escalated > current else 0
+
+
+def _output_limit_message(current_limit: int) -> str:
+    return (
+        "模型输出达到长度上限，精读 JSON 被截断。请在 设置 → 模型中心 → "
+        f"大模型上下文与输出 中提高“单次最大输出 tokens”（当前 {current_limit}），"
+        "或缩短文章。"
+    )
+
+
 def _analyze_with_model(
     config: dict,
     messages: list[dict],
@@ -1392,8 +1453,54 @@ def _analyze_with_model(
     raw_responses: list[str] = []
     repair_records: list[dict] = []
     whole_retry_used = 0
+    output_limit_retry: dict[str, int] | None = None
     try:
-        result = _coerce_call_result(call_model(config, messages, json_mode=True), messages)
+        try:
+            result = _coerce_call_result(call_model(config, messages, json_mode=True), messages)
+        except ModelError as exc:
+            if exc.kind != "output_limit":
+                raise
+            calls += int(exc.calls or 0)
+            if isinstance(exc.usage, dict) and exc.usage:
+                _merge_usage(usage, exc.usage)
+            if exc.raw_response:
+                raw_responses.append(exc.raw_response)
+            current_limit = int(config["max_tokens"])
+            escalated = _output_limit_retry_target(config)
+            if not escalated:
+                raise ModelError(
+                    _output_limit_message(current_limit),
+                    422,
+                    exc.details,
+                    kind="output_limit",
+                    usage=copy.deepcopy(usage),
+                    calls=max(calls, int(exc.calls or 0)),
+                    raw_response="\n\n".join(raw_responses) or exc.raw_response,
+                ) from exc
+            # Raise the effective budget once; a truncated study JSON usually
+            # needs a much larger output window rather than a different model.
+            config["max_tokens"] = escalated
+            try:
+                result = _coerce_call_result(
+                    call_model(config, messages, max_tokens=escalated, json_mode=True),
+                    messages,
+                )
+            except ModelError as retry_exc:
+                calls += int(retry_exc.calls or 0)
+                if isinstance(retry_exc.usage, dict) and retry_exc.usage:
+                    _merge_usage(usage, retry_exc.usage)
+                if retry_exc.kind != "output_limit":
+                    raise
+                raise ModelError(
+                    _output_limit_message(escalated),
+                    422,
+                    retry_exc.details or exc.details,
+                    kind="output_limit",
+                    usage=copy.deepcopy(usage),
+                    calls=max(calls, int(retry_exc.calls or 0)),
+                    raw_response="\n\n".join(raw_responses) or retry_exc.raw_response,
+                ) from retry_exc
+            output_limit_retry = {"from": current_limit, "to": escalated}
         calls += int(result["calls"])
         _merge_usage(usage, result["usage"])
         raw_text = result["text"]
@@ -1492,6 +1599,13 @@ def _analyze_with_model(
         )
         if repaired_fields:
             warnings.insert(0, f"系统通过局部 JSON Patch 修复了 {len(repaired_fields)} 个字段。")
+        if output_limit_retry:
+            warnings.insert(
+                0,
+                f"单次最大输出 tokens 不足（{output_limit_retry['from']}），"
+                f"系统已自动提升到 {output_limit_retry['to']} 后重试成功；"
+                "可在 设置 → 模型中心 → 大模型上下文与输出 中调高该项。",
+            )
         usage["total_tokens"] = max(
             int(usage.get("total_tokens", 0)),
             int(usage.get("input_tokens", 0)) + int(usage.get("output_tokens", 0)),
@@ -1592,8 +1706,11 @@ def analyze_article(
         max_attempts=max_attempts,
     )
     depth = normalize_analysis_depth(analysis_depth)
-    if exercise_count is None:
-        exercise_count = default_exercise_count(depth, text)
+    exercise_count = normalize_exercise_count(
+        exercise_count,
+        depth=depth,
+        article_text=text,
+    )
     user_prompt = build_user_prompt(
         text,
         title_hint=title_hint,

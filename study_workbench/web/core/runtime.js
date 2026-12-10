@@ -25,6 +25,7 @@
     favorites: "periodical_workbench_favorites_v1",
     pageSize: "periodical_workbench_page_size_v1",
     analysisDepth: "periodical_workbench_analysis_depth_v1",
+    defaultAnalysisDepth: "periodical_workbench_default_analysis_depth_v1",
     defaultExerciseCount: "periodical_workbench_default_exercise_count_v1",
     motion: "periodical_workbench_motion_v1",
     sidebarLayout: "periodical_workbench_sidebar_layout_v1",
@@ -167,6 +168,19 @@
     systemNotifications: false,
   };
 
+  // Analysis detail and active-practice volume are independent controls.
+  window.ANALYSIS_DEPTHS = Object.freeze(["basic", "standard", "advanced"]);
+  window.DEFAULT_ANALYSIS_DEPTH = "standard";
+  window.EXERCISE_COUNT_MIN = 5;
+  window.EXERCISE_COUNT_MAX = 40;
+  window.DEFAULT_EXERCISE_COUNT = 14;
+  window.EXERCISE_COUNT_PRESETS = Object.freeze([10, 14, 18]);
+  window.EXERCISE_COUNT_INPUTS = Object.freeze({
+    analysis: "exerciseCount",
+    batch: "batchExerciseCount",
+    settings: "defaultExerciseCount",
+  });
+
   window.state = {
     articles: [],
     stats: null,
@@ -182,6 +196,7 @@
     articleSort: "recent",
     fontSize: "large",
     motion: "system",
+    defaultAnalysisDepth: "standard",
     defaultExerciseCount: 14,
     theme: "paper",
     sidebarLayout: {

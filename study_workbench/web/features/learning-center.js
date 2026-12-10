@@ -1,6 +1,6 @@
 /** Customizable learning dashboard: cards, vocabulary, patterns, QA, annotations. */
   const STATS_LAYOUT_KEY = "periodical_workbench_stats_layout_v1";
-  const STATS_GAP = 14;
+  const STATS_GAP = 10;
   const STATS_MIN_SPAN = 3;
   const STATS_MIN_WIDTH = 280;
   const STATS_MIN_HEIGHT = 128;
@@ -27,6 +27,25 @@
     "annotations",
   ];
   const STATS_DEFAULT_SPANS = {
+    overview: 12,
+    level: 4,
+    achievements: 4,
+    retest: 4,
+    weekly: 6,
+    trend: 6,
+    accuracy: 3,
+    practice: 3,
+    completion: 3,
+    highFrequency: 3,
+    writing: 4,
+    mastered: 4,
+    mistakes: 4,
+    vocabulary: 12,
+    patterns: 6,
+    qa: 6,
+    annotations: 12,
+  };
+  const STATS_V3_DEFAULT_SPANS = {
     overview: 12,
     level: 4,
     achievements: 4,
@@ -110,7 +129,7 @@
       localStorage.setItem(
         STATS_LAYOUT_KEY,
         JSON.stringify({
-          version: 3,
+          version: 4,
           order: layout.order,
           spans: layout.spans,
           collapsed: layout.collapsed,
@@ -146,6 +165,12 @@
     };
   }
 
+  function previousStatsDefaultSpans(storedVersion) {
+    return Number(storedVersion) < 3
+      ? STATS_PREVIOUS_DEFAULT_SPANS
+      : STATS_V3_DEFAULT_SPANS;
+  }
+
   function mergeStatsLayout(stored) {
     const merged = defaultStatsLayout();
     if (!stored) return merged;
@@ -159,13 +184,15 @@
     }
     merged.order = order;
     const storedVersion = Number(stored.version || 1);
+    const previousDefaults = previousStatsDefaultSpans(storedVersion);
     for (const id of STATS_DEFAULT_ORDER) {
       const legacy =
         LEGACY_SIZE_SPANS[stored.sizes?.[id]] || STATS_DEFAULT_SPANS[id];
       const storedSpan = stored.spans?.[id];
       const wasPreviousDefault =
-        storedVersion < 3 &&
-        storedSpan === STATS_PREVIOUS_DEFAULT_SPANS[id];
+        storedVersion < 4 &&
+        storedSpan !== undefined &&
+        storedSpan === previousDefaults[id];
       merged.spans[id] = clampStatsSpan(
         wasPreviousDefault
           ? STATS_DEFAULT_SPANS[id]

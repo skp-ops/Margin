@@ -55,12 +55,209 @@
         : `${currency} 尚未设置模型费率`;
   }
 
+  window.normalizeExerciseCount = function normalizeExerciseCount(value, fallback) {
+    const base = Math.round(
+      Number(fallback ?? state.defaultExerciseCount ?? DEFAULT_EXERCISE_COUNT)
+    );
+    const safeFallback = Number.isFinite(base)
+      ? Math.max(EXERCISE_COUNT_MIN, Math.min(EXERCISE_COUNT_MAX, base))
+      : DEFAULT_EXERCISE_COUNT;
+    const text = String(value ?? "").trim();
+    if (text === "") return safeFallback;
+    const parsed = Math.round(Number(text));
+    if (!Number.isFinite(parsed)) return safeFallback;
+    return Math.max(EXERCISE_COUNT_MIN, Math.min(EXERCISE_COUNT_MAX, parsed));
+  }
+
+  function exerciseCountInputFor(scope) {
+    const inputId = EXERCISE_COUNT_INPUTS[scope];
+    return inputId ? $(`#${inputId}`) : null;
+  }
+
+  function syncExerciseCountPresetState(picker) {
+    const scope = picker.dataset.exercisePicker || "";
+    const input = exerciseCountInputFor(scope);
+    const value = input ? Number(input.value) : NaN;
+    for (const button of $$("[data-exercise-preset]", picker)) {
+      const active = Number(button.dataset.exercisePreset) === value;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+  }
+
+  window.setExerciseCountPicker = function setExerciseCountPicker(scope, value) {
+    const input = exerciseCountInputFor(scope);
+    if (!input) return;
+    input.value = String(normalizeExerciseCount(value));
+    const picker = input.closest("[data-exercise-picker]");
+    if (picker) syncExerciseCountPresetState(picker);
+  }
+
+  window.syncExerciseCountPickers = function syncExerciseCountPickers() {
+    setExerciseCountPicker("analysis", state.defaultExerciseCount);
+    setExerciseCountPicker("batch", state.defaultExerciseCount);
+    setExerciseCountPicker("settings", state.defaultExerciseCount);
+  }
+
+  window.readExerciseCount = function readExerciseCount(inputId) {
+    const input =
+      typeof inputId === "string"
+        ? $(inputId.startsWith("#") ? inputId : `#${inputId}`)
+        : inputId;
+    return normalizeExerciseCount(input?.value);
+  }
+
   window.updateStudyDefaultsPreview = function updateStudyDefaultsPreview() {
     const preview = $("#studyDefaultsPreview");
-    if (!preview) return;
-    const depth = $("#defaultAnalysisDepth")?.value || state.analysisDepth || "standard";
-    const count = Number($("#defaultExerciseCount")?.value) || state.defaultExerciseCount || 14;
-    preview.textContent = `${depthLabel(depth)}解析 · ${count} 道练习`;
+    const depth =
+      $("#defaultAnalysisDepth")?.value ||
+      state.defaultAnalysisDepth ||
+      DEFAULT_ANALYSIS_DEPTH;
+    const count = normalizeExerciseCount(
+      $("#defaultExerciseCount")?.value ?? state.defaultExerciseCount
+    );
+    // Keep the in-memory defaults live so a new close-reading or batch dialog
+    // opened right after editing cannot race the debounced auto-save.
+    if (ANALYSIS_DEPTHS.includes(depth)) state.defaultAnalysisDepth = depth;
+    state.defaultExerciseCount = count;
+    if (preview) preview.textContent = `${depthLabel(depth)}解析 · ${count} 道练习`;
+  }
+
+  function settingsTimeLabel() {
+    try {
+      return new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    } catch (_) {
+      return "";
+    }
+  }
+
+  window.setSettingsAutoSaveStatus = function setSettingsAutoSaveStatus(
+    text,
+    tone = ""
+  ) {
+    const node = $("#settingsAutoSaveStatus");
+    if (!node) return;
+    node.textContent = text;
+    node.classList.toggle("is-saved", tone === "saved");
+    node.classList.toggle("is-error", tone === "error");
+  }
+
+  let settingsAutoSaveTimer = 0;
+  let settingsAutoSaveInterval = 0;
+  let settingsAutoSaveBusy = false;
+  let settingsAutoSaveRetryAt = 0;
+  const SETTINGS_PANEL_FIELDS = {
+    settingsLibrary: ["libraryPath", "managementPageSize"],
+    settingsAppearance: ["fontSize", "theme", "motionPreference"],
+    settingsLearning: ["defaultAnalysisDepth", "defaultExerciseCount"],
+    settingsModels: [
+      "name",
+      "baseUrl",
+      "apiKey",
+      "model",
+      "apiMode",
+      "maxTokens",
+      "modelMaxTokens",
+      "contextWindow",
+      "timeoutSeconds",
+      "caFile",
+      "autoRepair",
+      "allowFallback",
+      "reviewRepairs",
+      "apiKeyStorage",
+      "inputPrice",
+      "outputPrice",
+      "currency",
+      "fallbackLimit",
+      "maxAttempts",
+    ],
+    settingsBilling: ["taskBudget", "dailyBudget"],
+    settingsNotifications: [
+      "notifyJobCompletion",
+      "notifyJobFailures",
+      "systemNotifications",
+    ],
+    settingsSafety: ["saveRawInputs"],
+  };
+  const settingsSavedSignatures = {};
+
+  function settingsPanelSignature(panelId, formValues = window.readSettingsForm()) {
+    const fields = SETTINGS_PANEL_FIELDS[panelId] || [];
+    return JSON.stringify(fields.map((key) => formValues[key]));
+  }
+
+  function settingsPanelDirty(panelId, formValues = window.readSettingsForm()) {
+    if (!panelId) return false;
+    return (
+      settingsPanelSignature(panelId, formValues) !==
+      (settingsSavedSignatures[panelId] ?? "")
+    );
+  }
+
+  function resetSettingsSavedSignatures() {
+    const formValues = window.readSettingsForm();
+    for (const panelId of Object.keys(SETTINGS_PANEL_FIELDS)) {
+      settingsSavedSignatures[panelId] = settingsPanelSignature(panelId, formValues);
+    }
+  }
+
+  window.settingsHasPendingChanges = function settingsHasPendingChanges() {
+    const formValues = window.readSettingsForm();
+    return Object.keys(SETTINGS_PANEL_FIELDS).some((panelId) =>
+      settingsPanelDirty(panelId, formValues)
+    );
+  }
+
+  window.scheduleSettingsAutoSave = function scheduleSettingsAutoSave(delay = 1200) {
+    if (!($("#settingsDialog") instanceof HTMLDialogElement) || !$("#settingsDialog").open) {
+      return;
+    }
+    window.clearTimeout(settingsAutoSaveTimer);
+    settingsAutoSaveTimer = window.setTimeout(() => {
+      void window.autoSaveSettings();
+    }, delay);
+  }
+
+  window.autoSaveSettings = async function autoSaveSettings(panelId = "") {
+    const dialog = $("#settingsDialog");
+    if (!dialog?.open && !panelId) return false;
+    if (settingsAutoSaveBusy) return false;
+    if (settingsAutoSaveRetryAt > Date.now()) return false;
+    const targetPanel = panelId || activeSettingsPanelId();
+    if (!targetPanel || !settingsPanelDirty(targetPanel)) return true;
+    settingsAutoSaveBusy = true;
+    try {
+      return await window.saveSettings({ auto: true, panelId: targetPanel });
+    } finally {
+      settingsAutoSaveBusy = false;
+    }
+  }
+
+  window.flushDirtySettings = async function flushDirtySettings() {
+    if (settingsAutoSaveBusy) return;
+    for (const panelId of Object.keys(SETTINGS_PANEL_FIELDS)) {
+      if (!settingsPanelDirty(panelId)) continue;
+      await window.saveSettings({ auto: true, panelId });
+    }
+  }
+
+  window.startSettingsAutoSave = function startSettingsAutoSave() {
+    window.stopSettingsAutoSave();
+    settingsAutoSaveInterval = window.setInterval(() => {
+      const dialog = $("#settingsDialog");
+      if (!dialog?.open || settingsAutoSaveBusy) return;
+      if (settingsAutoSaveRetryAt > Date.now()) return;
+      if (settingsPanelDirty(activeSettingsPanelId())) {
+        void window.autoSaveSettings();
+      }
+    }, 4000);
+  }
+
+  window.stopSettingsAutoSave = function stopSettingsAutoSave() {
+    window.clearTimeout(settingsAutoSaveTimer);
+    settingsAutoSaveTimer = 0;
+    window.clearInterval(settingsAutoSaveInterval);
+    settingsAutoSaveInterval = 0;
   }
 
   window.updateApiKeyStorageHelp = function updateApiKeyStorageHelp() {
@@ -98,7 +295,7 @@
     const contextWindow = Math.max(16000, Math.min(2000000, Number($("#contextWindow").value) || 1000000));
     const timeout = Math.max(30, Math.min(3600, Number($("#timeoutSeconds").value) || 300));
     const warning = $("#outputLimitWarning");
-    let text = "默认 16K；普通文章通常无需超过 64K。";
+    let text = "默认 16K；长文章建议 32K–64K，过低会导致精读 JSON 被截断。";
     let danger = false;
     if (requested > modelMaximum) {
       text = "单次输出超过该模型输出上限，保存时会被阻止。";
@@ -106,6 +303,8 @@
     } else if (modelMaximum > contextWindow) {
       text = "模型输出上限不能大于上下文窗口。";
       danger = true;
+    } else if (requested < 32000) {
+      text = "当前输出上限偏低；长文章或高阶解析可能被截断，系统会自动提升并重试一次。";
     } else if (requested > 131072) {
       text = "384K 级输出可能显著增加费用和耗时，建议仅在确有需要时使用。";
     } else if (requested > 65536) {
@@ -125,8 +324,9 @@
     $("#libraryPath").value = appConfig.library_dir || appConfig.study_dir || "";
     $("#managementPageSizeSelect").value = String(state.managementPageSize || 10);
     $("#motionPreference").value = state.motion || "system";
-    $("#defaultAnalysisDepth").value = state.analysisDepth || "standard";
-    $("#defaultExerciseCount").value = String(state.defaultExerciseCount || 14);
+    $("#defaultAnalysisDepth").value =
+      state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
+    window.syncExerciseCountPickers();
     updateStudyDefaultsPreview();
     $("#libraryPathHint").textContent = appConfig.library_dir
       ? `当前文章库：${appConfig.library_dir}`
@@ -144,6 +344,8 @@
     $("#connectionResult").hidden = true;
     $("#connectionResult").textContent = "";
     $("#connectionResult").classList.remove("error");
+    resetSettingsSavedSignatures();
+    setSettingsAutoSaveStatus("修改后会自动保存");
     void loadUsageSummary();
   }
 
@@ -184,14 +386,14 @@
         $$('input[name="workbenchTheme"]').find((input) => input.checked)?.value ||
         state.theme ||
         "paper",
-      defaultAnalysisDepth: ["basic", "standard", "advanced"].includes(
+      defaultAnalysisDepth: ANALYSIS_DEPTHS.includes(
         $("#defaultAnalysisDepth").value
       )
         ? $("#defaultAnalysisDepth").value
-        : "standard",
-      defaultExerciseCount: [10, 14, 18].includes(Number($("#defaultExerciseCount").value))
-        ? Number($("#defaultExerciseCount").value)
-        : 14,
+        : DEFAULT_ANALYSIS_DEPTH,
+      defaultExerciseCount: normalizeExerciseCount(
+        $("#defaultExerciseCount").value
+      ),
     };
   }
 
@@ -204,15 +406,9 @@
   }
 
   function settingsSaveLabel(panelId) {
-    return {
-      settingsLibrary: "保存文章库",
-      settingsAppearance: "保存外观设置",
-      settingsLearning: "保存学习默认",
-      settingsModels: "保存模型设置",
-      settingsBilling: "保存预算设置",
-      settingsNotifications: "保存通知设置",
-      settingsSafety: "保存安全设置",
-    }[panelId] || "保存本分区";
+    // Auto-save keeps the workspace current; the footer button always means
+    // "save now and close", so every section shares the same label.
+    return "保存";
   }
 
   function settingsModelHasInput(formValues) {
@@ -285,16 +481,27 @@
   }
 
   function applyStudyDefaults(formValues) {
-    state.defaultExerciseCount = formValues.defaultExerciseCount;
+    state.defaultExerciseCount = normalizeExerciseCount(
+      formValues.defaultExerciseCount
+    );
+    state.defaultAnalysisDepth = ANALYSIS_DEPTHS.includes(
+      formValues.defaultAnalysisDepth
+    )
+      ? formValues.defaultAnalysisDepth
+      : DEFAULT_ANALYSIS_DEPTH;
     safeStorageSet(
       localStorage,
       STORAGE.defaultExerciseCount,
-      String(formValues.defaultExerciseCount)
+      String(state.defaultExerciseCount)
     );
-    selectAnalysisDepth(formValues.defaultAnalysisDepth);
-    $("#exerciseCount").value = String(formValues.defaultExerciseCount);
-    $("#batchExerciseCount").value = String(formValues.defaultExerciseCount);
-    $("#batchAnalysisDepth").value = formValues.defaultAnalysisDepth;
+    safeStorageSet(
+      localStorage,
+      STORAGE.defaultAnalysisDepth,
+      state.defaultAnalysisDepth
+    );
+    window.syncExerciseCountPickers();
+    $("#batchAnalysisDepth").value = state.defaultAnalysisDepth;
+    updateStudyDefaultsPreview();
   }
 
   window.beginNewModel = function beginNewModel() {
@@ -424,6 +631,8 @@
     populateSettingsForm();
     openDialog($("#settingsDialog"));
     showSettingsPanel(section, { focusPanel: false });
+    setSettingsAutoSaveStatus("修改后会自动保存");
+    window.startSettingsAutoSave();
     window.requestAnimationFrame(() => {
       const body = $(".dialog-body", $("#settingsDialog"));
       if (body) body.scrollTop = 0;
@@ -486,13 +695,29 @@
     }
   }
 
-  window.saveSettings = async function saveSettings() {
-    const panelId = activeSettingsPanelId();
+  window.saveSettings = async function saveSettings({
+    auto = false,
+    panelId: requestedPanelId = "",
+  } = {}) {
+    const panelId = requestedPanelId || activeSettingsPanelId();
     const formValues = readSettingsForm();
+    if (auto && !settingsPanelDirty(panelId, formValues)) {
+      return true;
+    }
     const shouldReopenAnalysis = state.reopenAnalysisAfterSettings;
     const saveButton = $("#saveSettingsButton");
-    saveButton.disabled = true;
-    saveButton.textContent = "正在保存…";
+    if (!auto && saveButton) {
+      saveButton.disabled = true;
+      saveButton.textContent = "正在保存…";
+    }
+    const reportFailure = (message) => {
+      const text = String(message || "未知错误");
+      if (auto) {
+        setSettingsAutoSaveStatus(`自动保存暂停：${text.slice(0, 120)}`, "error");
+      } else {
+        showToast("保存失败", text, "error", 6000);
+      }
+    };
     try {
       let toastTitle = "设置已保存";
       let toastMessage = "";
@@ -533,12 +758,16 @@
         const config = buildSettingsModelConfig(formValues);
         const validationError = settingsModelValidationError(formValues, config);
         if (validationError) {
-          setConnectionResult(validationError, true);
-          showToast("模型设置未保存", validationError, "error", 6000);
-          return;
+          if (auto) {
+            reportFailure(validationError);
+          } else {
+            setConnectionResult(validationError, true);
+            showToast("模型设置未保存", validationError, "error", 6000);
+          }
+          return false;
         }
         const hasModelInput = settingsModelHasInput(formValues);
-        setConnectionResult("正在保存模型设置…");
+        if (!auto) setConnectionResult("正在保存模型设置…");
         if (hasModelInput) {
           if (config.apiKeyStorage === "keychain" && formValues.apiKey) {
             await requestJSON("/api/secrets/keychain", {
@@ -572,13 +801,10 @@
           (model) => model.id === state.editingModelId
         );
         if (modelIndex < 0) {
-          showToast(
-            "预算设置未保存",
-            "预算随模型保存，请先在模型中心完成并保存一个模型。",
-            "error",
-            6000
-          );
-          return;
+          const message = "预算随模型保存，请先在模型中心完成并保存一个模型。";
+          if (auto) reportFailure(message);
+          else showToast("预算设置未保存", message, "error", 6000);
+          return false;
         }
         const updatedModel = {
           ...state.models[modelIndex],
@@ -618,6 +844,14 @@
           : "后续任务默认不保存原始文章输入。";
       }
 
+      settingsSavedSignatures[panelId] = settingsPanelSignature(
+        panelId,
+        readSettingsForm()
+      );
+      if (auto) {
+        setSettingsAutoSaveStatus(`已自动保存 · ${settingsTimeLabel()}`, "saved");
+        return true;
+      }
       state.settingsSaveCommitted = true;
       closeDialog($("#settingsDialog"));
       showToast(toastTitle, toastMessage, "success");
@@ -625,14 +859,19 @@
       if (shouldReopenAnalysis) {
         window.setTimeout(openAnalysisDialog, 80);
       }
+      return true;
     } catch (error) {
-      if (panelId === "settingsModels") {
+      if (panelId === "settingsModels" && !auto) {
         setConnectionResult(`保存失败：${error.message}`, true);
       }
-      showToast("保存失败", error.message, "error", 6000);
+      if (auto) settingsAutoSaveRetryAt = Date.now() + 15000;
+      reportFailure(error.message);
+      return false;
     } finally {
-      saveButton.disabled = false;
-      saveButton.textContent = settingsSaveLabel(activeSettingsPanelId());
+      if (!auto && saveButton) {
+        saveButton.disabled = false;
+        saveButton.textContent = settingsSaveLabel(activeSettingsPanelId());
+      }
     }
   }
 
@@ -649,6 +888,7 @@
       if (!result.canceled && result.path) {
         $("#libraryPath").value = result.path;
         $("#libraryPathHint").textContent = `待保存：${result.path}`;
+        window.scheduleSettingsAutoSave(200);
       }
     } catch (error) {
       showToast("无法选择文件夹", error.message, "error", 6000);
@@ -722,8 +962,10 @@
     includeRawInput = false,
   } = {}) {
     const options = {
-      exercise_count: Number($("#exerciseCount").value) || 14,
-      analysis_depth: state.analysisDepth || "standard",
+      exercise_count: readExerciseCount("#exerciseCount"),
+      analysis_depth: ANALYSIS_DEPTHS.includes(state.analysisDepth)
+        ? state.analysisDepth
+        : DEFAULT_ANALYSIS_DEPTH,
       focus: $("#analysisFocus").value.trim(),
       fallback_limit: state.route.fallbackLimit,
       max_attempts: state.route.maxAttempts,
@@ -776,12 +1018,16 @@
     $("#analysisError").textContent = "";
     $("#generateStudy").disabled = false;
     $("#analysisSaveRawInput").checked = state.route.saveRawInput;
-    $("#exerciseCount").value = String(state.defaultExerciseCount || 14);
-    if (!safeStorageGet(localStorage, STORAGE.analysisDepth)) {
+    setExerciseCountPicker("analysis", state.defaultExerciseCount);
+    let depth = state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
+    const hasStoredDepth =
+      Boolean(safeStorageGet(localStorage, STORAGE.defaultAnalysisDepth)) ||
+      Boolean(safeStorageGet(localStorage, STORAGE.analysisDepth));
+    if (!hasStoredDepth) {
       const recommended = state.profile?.recommended_depth;
-      if (recommended) state.analysisDepth = recommended;
+      if (ANALYSIS_DEPTHS.includes(recommended)) depth = recommended;
     }
-    selectAnalysisDepth(state.analysisDepth || "standard");
+    selectAnalysisDepth(depth);
     openDialog($("#analysisDialog"));
     scheduleEstimate({ immediate: true });
     window.setTimeout(() => {
@@ -845,6 +1091,11 @@
   ) {
     const target = document.getElementById(targetId || "");
     if (!target || !target.matches(".settings-panel[role='tabpanel']")) return;
+    const previousPanel = activeSettingsPanelId();
+    if (previousPanel && previousPanel !== target.id) {
+      window.clearTimeout(settingsAutoSaveTimer);
+      void window.autoSaveSettings(previousPanel);
+    }
     settingsPanels.forEach((panel) => {
       panel.hidden = panel !== target;
     });

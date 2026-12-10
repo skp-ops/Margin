@@ -132,6 +132,19 @@
       .join("");
   }
 
+  window.formatTokenLimit = function formatTokenLimit(value) {
+    const number = Math.max(0, Number(value) || 0);
+    if (number >= 1_000_000) {
+      const millions = number / 1_000_000;
+      return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
+    }
+    if (number >= 1000) {
+      const thousands = number / 1000;
+      return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}K`;
+    }
+    return String(number);
+  }
+
   window.updateApiUI = function updateApiUI() {
     const ready = apiReady();
     const current = state.config;
@@ -147,6 +160,15 @@
     $("#analysisApiLabel").textContent = ready
       ? `${current.apiMode === "responses" ? "Responses API" : "Chat Completions"} · ${current.baseUrl}`
       : "API 设置";
+    const limits = $("#analysisModelLimits");
+    if (limits) {
+      const maxTokens = Number(current.maxTokens) || DEFAULT_CONFIG.maxTokens;
+      const contextWindow = Number(current.contextWindow) || DEFAULT_CONFIG.contextWindow;
+      limits.textContent = ready
+        ? `上下文 ${formatTokenLimit(contextWindow)} tokens · 单次输出上限 ${formatTokenLimit(maxTokens)} tokens`
+        : "配置模型后可在这里查看上下文与输出上限。";
+      limits.classList.toggle("is-warning", ready && maxTokens < 32000);
+    }
     renderModelChainPreviews();
     scheduleEstimate();
   }

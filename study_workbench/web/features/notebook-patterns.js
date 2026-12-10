@@ -981,21 +981,24 @@
   }
 
   window.DEPTH_HELP = {
-    basic: "基础：高频词与基础句型也讲，译文完整贴近直译，约 10 道选择/填空练习。",
-    standard: "标准：只挑值得掌握的表达，自然译文默认收起，约 14 道混合练习。",
-    advanced: "高阶：只处理抽象词、习语与复杂句式，英文优先，16-18 道产出型练习。",
+    basic:
+      "基础：逐句讲透难句、搭配与基础语法，补充必要背景；重点表达给出清楚的用法说明和 2 个迁移例句。",
+    standard:
+      "标准：精讲高价值表达与句式，说明为什么值得学、如何使用、常见误区，并给出迁移例句。",
+    advanced:
+      "高阶：聚焦论证策略、语域与修辞差异，延伸语境与文化背景，给出不同文体下的替换与迁移用法。",
   };
 
   window.selectAnalysisDepth = function selectAnalysisDepth(depth) {
     if (!["basic", "standard", "advanced"].includes(depth)) return;
     state.analysisDepth = depth;
-    safeStorageSet(localStorage, STORAGE.analysisDepth, depth);
     for (const button of $$("[data-depth]", $("#analysisDepthControl"))) {
       const active = button.dataset.depth === depth;
       button.setAttribute("aria-checked", String(active));
       button.classList.toggle("active", active);
     }
-    $("#analysisDepthHelp").textContent = DEPTH_HELP[depth] || "";
+    const help = $("#analysisDepthHelp");
+    if (help) help.textContent = DEPTH_HELP[depth] || "";
     scheduleEstimate();
   }
 

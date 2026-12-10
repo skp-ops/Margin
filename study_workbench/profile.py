@@ -581,7 +581,7 @@ class LearnerProfile:
                 "awards": awards,
                 "achievements": unlocked,
                 "level_ups": level_ups,
-                "profile": self.view(),
+                "profile": self.view(context=context),
             }
 
     def _apply_one(self, event: dict) -> dict | None:
@@ -740,12 +740,54 @@ class LearnerProfile:
 
     # ------------------------------------------------------------------ view
 
-    def view(self) -> dict:
+    def view(self, context: dict | None = None) -> dict:
+        """Return the profile payload.
+
+        ``context`` carries facts the profile cannot derive on its own, such as
+        ``{"streak_days": 7}``; achievement progress falls back to 0 when a
+        context value is missing so callers can always omit it.
+        """
         with self._lock:
             xp = _as_int(self._profile.get("xp"))
             ability = float(self._profile.get("ability") or DEFAULT_ABILITY)
             today = self.day_totals()
             unlocked = self._profile["achievements"]
+            counters = dict(self._profile["counters"])
+            context_values = dict(context) if isinstance(context, dict) else {}
+            current_level = level_for_xp(xp)
+
+            def achievement_progress(achievement: dict) -> tuple[int, int, float]:
+                target = max(1, _as_int(achievement.get("target")) or 1)
+                if achievement["id"] in unlocked:
+                    return target, target, 1.0
+                if "counter" in achievement:
+                    value = _as_int(counters.get(str(achievement["counter"])))
+                elif achievement.get("context") == "level":
+                    value = current_level
+                else:
+                    value = _as_int(
+                        context_values.get(str(achievement.get("context")))
+                    )
+                current = max(0, min(target, value))
+                return current, target, round(current / target, 4)
+
+            achievements_payload: list[dict[str, Any]] = []
+            for achievement in ACHIEVEMENTS:
+                current, target, progress = achievement_progress(achievement)
+                achievements_payload.append(
+                    {
+                        "id": achievement["id"],
+                        "title": achievement["title"],
+                        "description": achievement["description"],
+                        "xp": int(achievement["xp"]),
+                        "unlocked": achievement["id"] in unlocked,
+                        "unlocked_at": unlocked.get(achievement["id"], ""),
+                        "current": current,
+                        "target": target,
+                        "progress": progress,
+                    }
+                )
+
             return {
                 "profile_id": self._profile.get("profile_id"),
                 "level": level_progress(xp),
@@ -759,18 +801,8 @@ class LearnerProfile:
                     "remaining": max(0, DAILY_XP_CAP - today["total"]),
                     "sources": today["sources"],
                 },
-                "counters": dict(self._profile["counters"]),
-                "achievements": [
-                    {
-                        "id": achievement["id"],
-                        "title": achievement["title"],
-                        "description": achievement["description"],
-                        "xp": int(achievement["xp"]),
-                        "unlocked": achievement["id"] in unlocked,
-                        "unlocked_at": unlocked.get(achievement["id"], ""),
-                    }
-                    for achievement in ACHIEVEMENTS
-                ],
+                "counters": counters,
+                "achievements": achievements_payload,
                 "level_ups": copy.deepcopy(self._profile["level_ups"])[:10],
                 "rules": {
                     "daily_cap": DAILY_XP_CAP,

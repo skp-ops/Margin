@@ -147,6 +147,13 @@
       .map((job) => {
         const article = job.article;
         const warnings = Array.isArray(job.warnings) ? job.warnings : [];
+        const outputLimited =
+          (Array.isArray(job.model_attempts) ? job.model_attempts : []).some(
+            (attempt) => attempt?.error_type === "output_limit"
+          ) ||
+          /输出达到长度上限|精读 JSON 被截断|output_limit/.test(
+            String(job.error || "")
+          );
         return `
           <article class="job-card ${escapeHTML(job.status)}">
             <header>
@@ -169,6 +176,10 @@
             ${
               job.error
                 ? `<div class="job-error">${escapeHTML(job.error)}${
+                    outputLimited
+                      ? `<div class="job-error-actions"><button type="button" class="subtle-button" data-raise-output>提高模型输出上限</button><span>在“设置 → 模型中心 → 大模型上下文与输出”中调整“单次最大输出 tokens”后重试。</span></div>`
+                      : ""
+                  }${
                     job.details
                       ? `<details class="job-raw-details"><summary>查看模型原始响应 / 错误详情</summary><pre>${escapeHTML(String(job.details).slice(0, 30000))}</pre><button type="button" class="subtle-button" data-copy-job-details="${escapeHTML(job.id)}">复制完整响应</button></details>`
                       : job.has_details
@@ -587,7 +598,7 @@
           title: inferBatchTitle(file, text),
           source: "",
           text,
-          exerciseCount: Number($("#batchExerciseCount").value) || 14,
+          exerciseCount: readExerciseCount("#batchExerciseCount"),
           primaryModelId: state.selectedModelId,
         });
       } catch (error) {
@@ -631,7 +642,7 @@
             </label>
             <label class="field">
               <span>练习</span>
-              <input type="number" min="10" max="18" step="1" data-batch-field="exerciseCount" value="${Number(article.exerciseCount) || 14}">
+              <input type="number" min="5" max="40" step="1" data-batch-field="exerciseCount" value="${normalizeExerciseCount(article.exerciseCount)}">
             </label>
             <div class="batch-row-actions">
               <span data-batch-estimate="${escapeHTML(article.clientId)}">等待估算</span>
@@ -670,8 +681,8 @@
               source_hint: article.source,
             },
             options: {
-              exercise_count: article.exerciseCount,
-              analysis_depth: $("#batchAnalysisDepth").value || "standard",
+              exercise_count: normalizeExerciseCount(article.exerciseCount),
+              analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
               fallback_limit: state.route.fallbackLimit,
               max_attempts: state.route.maxAttempts,
             },
@@ -703,9 +714,10 @@
     updateApiUI();
     $("#batchError").hidden = true;
     $("#batchSaveRawInput").checked = state.route.saveRawInput;
-    $("#batchExerciseCount").value = String(state.defaultExerciseCount || 14);
-    $("#batchAnalysisDepth").value = state.analysisDepth || "standard";
-    state.batchAnalysisDepth = state.analysisDepth || "standard";
+    window.setExerciseCountPicker("batch", state.defaultExerciseCount);
+    $("#batchAnalysisDepth").value =
+      state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
+    state.batchAnalysisDepth = $("#batchAnalysisDepth").value;
     renderBatchArticles();
     renderModelChainPreviews();
     openDialog($("#batchDialog"));
@@ -727,15 +739,15 @@
           text: article.text,
           title_hint: article.title,
           source_hint: article.source,
-          exercise_count: article.exerciseCount,
-          analysis_depth: $("#batchAnalysisDepth").value || "standard",
+          exercise_count: normalizeExerciseCount(article.exerciseCount),
+          analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
           api: modelChainForTask(article.primaryModelId),
         })),
         options: {
           fallback_limit: state.route.fallbackLimit,
           max_attempts: state.route.maxAttempts,
-          exercise_count: Number($("#batchExerciseCount").value) || 14,
-          analysis_depth: $("#batchAnalysisDepth").value || "standard",
+          exercise_count: readExerciseCount("#batchExerciseCount"),
+          analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
         },
         save_raw_input: $("#batchSaveRawInput").checked,
       };

@@ -11,6 +11,7 @@ from typing import Any
 from common import utc_now as _now
 from llm import ModelError, normalize_model_chain, public_api_config
 from persistence import atomic_write_json, recover_json_file
+from prompts import normalize_analysis_depth, normalize_exercise_count
 
 
 class BatchManager:
@@ -165,12 +166,12 @@ class BatchManager:
                     "title_hint": str(raw.get("title_hint") or "").strip(),
                     "source_hint": str(raw.get("source_hint") or "").strip(),
                     "focus": str(raw.get("focus") or options.get("focus") or "").strip(),
-                    "analysis_depth": str(
-                        raw.get("analysis_depth") or options.get("analysis_depth") or "standard"
-                    ).strip(),
-                    "exercise_count": max(
-                        10,
-                        min(18, int(raw.get("exercise_count") or options.get("exercise_count") or 14)),
+                    "analysis_depth": normalize_analysis_depth(
+                        raw.get("analysis_depth") or options.get("analysis_depth")
+                    ),
+                    "exercise_count": normalize_exercise_count(
+                        raw.get("exercise_count") or options.get("exercise_count"),
+                        article_text=text,
                     ),
                     "api_config": (
                         raw.get("api")

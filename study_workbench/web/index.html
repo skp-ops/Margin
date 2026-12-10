@@ -1191,7 +1191,11 @@
             <span class="section-kicker">MODEL ROUTE</span>
             <div class="model-summary">
               <span class="api-dot" id="analysisApiDot"></span>
-              <div><strong id="analysisModelName">尚未配置模型</strong><small id="analysisApiLabel">API 设置</small></div>
+              <div>
+                <strong id="analysisModelName">尚未配置模型</strong>
+                <small id="analysisApiLabel">API 设置</small>
+                <small class="model-limits" id="analysisModelLimits">上下文与输出上限会在这里显示。</small>
+              </div>
             </div>
             <label class="field compact-field analysis-model-field">
               <span>当前主模型</span>
@@ -1202,25 +1206,31 @@
           </div>
 
           <div class="option-card">
-            <label class="field compact-field">
+            <span class="field-label-row">
               <span>主动练习数量</span>
-              <select id="exerciseCount">
-                <option value="10">10 道 · 轻量</option>
-                <option value="14" selected>14 道 · 标准</option>
-                <option value="18">18 道 · 深入</option>
-              </select>
-            </label>
-            <p class="option-help">文章较短时，模型可在 10-18 道范围内自行调整。</p>
+              <small>5–40 道</small>
+            </span>
+            <div class="count-picker" data-exercise-picker="analysis">
+              <button type="button" class="count-preset" data-exercise-preset="10">10</button>
+              <button type="button" class="count-preset" data-exercise-preset="14">14</button>
+              <button type="button" class="count-preset" data-exercise-preset="18">18</button>
+              <label class="count-custom">
+                <input id="exerciseCount" type="number" min="5" max="40" step="1" value="14"
+                       inputmode="numeric" aria-label="自定义主动练习数量">
+                <span>道</span>
+              </label>
+            </div>
+            <p class="option-help">解析程度决定讲解深度与延伸；练习题数量可以单独设置。</p>
           </div>
 
           <div class="option-card">
-            <span class="field-label-row"><span>解析程度</span><small id="analysisDepthHint">影响生成内容的密度</small></span>
+            <span class="field-label-row"><span>解析程度</span><small id="analysisDepthHint">影响讲解深度</small></span>
             <div class="segmented-control" id="analysisDepthControl" role="radiogroup" aria-label="解析程度">
               <button type="button" data-depth="basic" role="radio">基础</button>
               <button type="button" data-depth="standard" role="radio" aria-checked="true">标准</button>
               <button type="button" data-depth="advanced" role="radio">高阶</button>
             </div>
-            <p class="option-help" id="analysisDepthHelp">标准：只挑值得掌握的表达，约 14 道混合练习。</p>
+            <p class="option-help" id="analysisDepthHelp">标准：精讲高价值表达与句式，说明为什么值得学、如何使用、常见误区，并给出迁移例句。</p>
           </div>
 
           <div class="option-card estimate-card">
@@ -1263,7 +1273,7 @@
         <div>
           <span class="section-kicker">WORKSPACE SETTINGS</span>
           <h2>工作台设置</h2>
-          <p>从左侧选择分区，右侧只显示对应设置；每个分区单独校验和保存。</p>
+          <p>从左侧选择分区。修改后每隔几秒自动保存；右下角“保存”可立即保存并关闭。</p>
         </div>
         <button class="dialog-close" type="button" data-close-dialog aria-label="关闭">
           <svg><use href="#i-close"/></svg>
@@ -1435,28 +1445,33 @@
                 </div>
               </div>
               <div class="settings-field-grid">
-                <label class="field">
+                <div class="field">
                   <span>默认解析程度</span>
                   <select id="defaultAnalysisDepth">
-                    <option value="basic">基础 · 完整翻译，约 10 道练习</option>
-                    <option value="standard">标准 · 精选表达，约 14 道练习</option>
-                    <option value="advanced">高阶 · 复杂表达，16-18 道练习</option>
+                    <option value="basic">基础 · 逐句讲透，补充基础用法与背景</option>
+                    <option value="standard">标准 · 精讲重点，讲清用法与迁移</option>
+                    <option value="advanced">高阶 · 深讲论证、语域与语境延伸</option>
                   </select>
-                  <small>决定模型生成内容的密度与语言处理方式。</small>
-                </label>
-                <label class="field">
+                  <small>只决定讲解详细度、背景延伸与举一反三的深度，不决定练习题数量。</small>
+                </div>
+                <div class="field">
                   <span>默认主动练习数量</span>
-                  <select id="defaultExerciseCount">
-                    <option value="10">10 道 · 轻量</option>
-                    <option value="14">14 道 · 标准</option>
-                    <option value="18">18 道 · 深入</option>
-                  </select>
-                  <small>较短文章仍可能由模型在 10-18 道范围内微调。</small>
-                </label>
+                  <span class="count-picker" data-exercise-picker="settings">
+                    <button type="button" class="count-preset" data-exercise-preset="10">10</button>
+                    <button type="button" class="count-preset" data-exercise-preset="14">14</button>
+                    <button type="button" class="count-preset" data-exercise-preset="18">18</button>
+                    <label class="count-custom">
+                      <input id="defaultExerciseCount" type="number" min="5" max="40" step="1" value="14"
+                             inputmode="numeric" aria-label="默认主动练习数量">
+                      <span>道</span>
+                    </label>
+                  </span>
+                  <small>5–40 道可自定义；练习题数量与解析程度互不影响。</small>
+                </div>
               </div>
               <div class="settings-defaults-preview">
                 <div><span>当前默认</span><strong id="studyDefaultsPreview">标准解析 · 14 道练习</strong></div>
-                <p>打开“新建精读”时会自动带入这组选择，不会覆盖已经手工调整的当前表单。</p>
+                <p>新建精读和批量导入会带入这组默认值，不会覆盖已经手工调整的当前表单。</p>
               </div>
             </section>
 
@@ -1533,27 +1548,39 @@
                     </label>
                   </div>
 
-                  <details class="settings-advanced-panel">
-                    <summary>
-                      <span><strong>高级连接、输出与容错</strong><small>通常保持默认；更换供应商或大篇幅文章时再调整。</small></span>
-                      <svg aria-hidden="true"><use href="#i-chevron-down"/></svg>
-                    </summary>
-                    <div class="settings-field-grid settings-advanced-grid">
+                  <section class="settings-output-panel" aria-labelledby="modelOutputHeading">
+                    <header class="settings-output-heading">
+                      <div>
+                        <h4 id="modelOutputHeading">大模型上下文与输出</h4>
+                        <p>决定一次解析能接收多少上下文、能生成多长的结果。精读 JSON 被截断时，优先提高“单次最大输出 tokens”。</p>
+                      </div>
+                      <span class="settings-output-badge">关键设置</span>
+                    </header>
+                    <div class="settings-field-grid">
                       <label class="field">
                         <span>单次最大输出 tokens</span>
                         <input id="maxTokens" type="number" min="1000" max="384000" step="1000" value="16000">
-                        <small id="outputLimitWarning">默认 16K；普通文章通常无需超过 64K。</small>
+                        <small id="outputLimitWarning">默认 16K；长文章建议 32K–64K，过低会导致精读 JSON 被截断。</small>
                       </label>
                       <label class="field">
                         <span>模型输出上限 tokens</span>
                         <input id="modelMaxTokens" type="number" min="1000" max="384000" step="1000" value="384000">
-                        <small>自动重试不会超过该上限。</small>
+                        <small>自动重试与自动提升输出时不会超过该上限。</small>
                       </label>
                       <label class="field">
                         <span>上下文窗口 tokens</span>
                         <input id="contextWindow" type="number" min="16000" max="2000000" step="1000" value="1000000">
-                        <small>按供应商规格手动填写。</small>
+                        <small>按供应商规格手动填写；用于输入长度校验与费用估算。</small>
                       </label>
+                    </div>
+                  </section>
+
+                  <details class="settings-advanced-panel">
+                    <summary>
+                      <span><strong>网络、证书与容错</strong><small>通常保持默认；更换供应商、公司代理或需要人工确认修复时再调整。</small></span>
+                      <svg aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                    </summary>
+                    <div class="settings-field-grid settings-advanced-grid">
                       <label class="field">
                         <span>请求超时（秒）</span>
                         <input id="timeoutSeconds" type="number" min="30" max="3600" step="30" value="300">
@@ -1736,11 +1763,12 @@
           </div>
         </div>
       </div>
-      <footer class="dialog-footer">
+      <footer class="dialog-footer settings-footer">
         <button class="secondary-button" id="testConnection" type="button" hidden>测试模型连接</button>
-        <div>
+        <div class="settings-footer-actions">
+          <span class="settings-autosave-status" id="settingsAutoSaveStatus" role="status" aria-live="polite">修改后会自动保存</span>
           <button class="secondary-button" type="button" data-close-dialog>关闭</button>
-          <button class="primary-button" id="saveSettingsButton" type="submit">保存文章库</button>
+          <button class="primary-button" id="saveSettingsButton" type="submit">保存</button>
         </div>
       </footer>
     </form>
@@ -1773,14 +1801,19 @@
             <div class="model-chain-preview" id="batchModelChain"></div>
           </div>
           <div class="batch-global-settings">
-            <label class="field compact-field">
+            <div class="field compact-field">
               <span>默认练习数量</span>
-              <select id="batchExerciseCount">
-                <option value="10">10 道</option>
-                <option value="14" selected>14 道</option>
-                <option value="18">18 道</option>
-              </select>
-            </label>
+              <span class="count-picker count-picker-compact" data-exercise-picker="batch">
+                <button type="button" class="count-preset" data-exercise-preset="10">10</button>
+                <button type="button" class="count-preset" data-exercise-preset="14">14</button>
+                <button type="button" class="count-preset" data-exercise-preset="18">18</button>
+                <label class="count-custom">
+                  <input id="batchExerciseCount" type="number" min="5" max="40" step="1" value="14"
+                         inputmode="numeric" aria-label="批次默认主动练习数量">
+                  <span>道</span>
+                </label>
+              </span>
+            </div>
             <label class="field compact-field">
               <span>默认解析程度</span>
               <select id="batchAnalysisDepth">

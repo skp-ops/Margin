@@ -2628,7 +2628,7 @@ test("additional workspace preferences persist after saving settings", async ({ 
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
-  await expect(page.locator("#saveSettingsButton")).toHaveText("保存外观设置");
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
   await page.selectOption("#motionPreference", "reduced");
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
@@ -2636,15 +2636,16 @@ test("additional workspace preferences persist after saving settings", async ({ 
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
-  await expect(page.locator("#saveSettingsButton")).toHaveText("保存学习默认");
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
   await page.selectOption("#defaultAnalysisDepth", "advanced");
-  await page.selectOption("#defaultExerciseCount", "18");
+  await page.locator("#defaultExerciseCount").fill("23");
+  await page.locator("#defaultExerciseCount").dispatchEvent("change");
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsNotifications"]');
-  await expect(page.locator("#saveSettingsButton")).toHaveText("保存通知设置");
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
   await page.uncheck("#notifyJobFailures");
   await page.check("#systemNotifications");
   await page.click("#saveSettingsButton");
@@ -2652,14 +2653,14 @@ test("additional workspace preferences persist after saving settings", async ({ 
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLibrary"]');
-  await expect(page.locator("#saveSettingsButton")).toHaveText("保存文章库");
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
   await page.selectOption("#managementPageSizeSelect", "20");
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
 
   const saved = await page.evaluate(() => ({
     motion: document.documentElement.dataset.motion,
-    depth: window.state.analysisDepth,
+    depth: window.state.defaultAnalysisDepth,
     exerciseCount: window.state.defaultExerciseCount,
     pageSize: window.state.managementPageSize,
     notifyJobFailures: window.state.route.notifyJobFailures,
@@ -2668,7 +2669,7 @@ test("additional workspace preferences persist after saving settings", async ({ 
   expect(saved).toEqual({
     motion: "reduced",
     depth: "advanced",
-    exerciseCount: 18,
+    exerciseCount: 23,
     pageSize: 20,
     notifyJobFailures: false,
     systemNotifications: true,
@@ -2677,8 +2678,45 @@ test("additional workspace preferences persist after saving settings", async ({ 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
-  await expect(page.locator("#defaultExerciseCount")).toHaveValue("18");
+  await expect(page.locator("#defaultExerciseCount")).toHaveValue("23");
+
+  // The saved defaults, not the last per-article choice, prefill a new close reading.
+  await page.locator("#settingsDialog .dialog-footer [data-close-dialog]").click();
+  await page.click("#topbarNewStudy");
+  await expect(page.locator("#exerciseCount")).toHaveValue("23");
+  await expect(
+    page.locator('#analysisDepthControl [aria-checked="true"]')
+  ).toHaveAttribute("data-depth", "advanced");
 });
+
+test("settings auto-save persists changes without pressing save and keeps the dialog open", async ({
+  page,
+}) => {
+  await waitForStartup(page);
+  // A fresh install falls back to the documented defaults, not the clamp floor.
+  await page.click("#topbarNewStudy");
+  await expect(page.locator("#exerciseCount")).toHaveValue("14");
+  await page.locator("#analysisDialog .dialog-close").click();
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
+  await expect(page.locator("#settingsAutoSaveStatus")).toContainText("自动保存");
+  await page.selectOption("#motionPreference", "reduced");
+  await expect(page.locator("#settingsAutoSaveStatus")).toContainText("已自动保存", {
+    timeout: 10_000,
+  });
+  await expect(page.locator("#settingsDialog")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
+  // The footer label is unified across every settings section.
+  await page.click('.settings-nav [data-settings-target="settingsModels"]');
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
+  await expect(page.locator(".settings-output-panel")).toContainText("大模型上下文与输出");
+  await expect(page.locator("#maxTokens")).toBeVisible();
+  await expect(page.locator("#contextWindow")).toBeVisible();
+  await page.click('.settings-nav [data-settings-target="settingsLibrary"]');
+  await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
+});
+
 
 test("incomplete model configuration does not block learning defaults", async ({ page }) => {
   await page.addInitScript(() => {
@@ -2706,11 +2744,14 @@ test("incomplete model configuration does not block learning defaults", async ({
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await page.selectOption("#defaultAnalysisDepth", "advanced");
-  await page.selectOption("#defaultExerciseCount", "18");
+  await page.locator("#defaultExerciseCount").fill("18");
+  await page.locator("#defaultExerciseCount").dispatchEvent("change");
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
   const saved = await page.evaluate(() => ({
-    depth: localStorage.getItem("periodical_workbench_analysis_depth_v1"),
+    depth: localStorage.getItem(
+      "periodical_workbench_default_analysis_depth_v1"
+    ),
     exerciseCount: localStorage.getItem(
       "periodical_workbench_default_exercise_count_v1"
     ),
@@ -2876,6 +2917,9 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
         xp: 100,
         unlocked: true,
         unlocked_at: "2026-12-01T00:00:00+00:00",
+        current: 1,
+        target: 1,
+        progress: 1,
       },
       {
         id: "articles_10",
@@ -2884,6 +2928,20 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
         xp: 300,
         unlocked: false,
         unlocked_at: "",
+        current: 3,
+        target: 10,
+        progress: 0.3,
+      },
+      {
+        id: "exercises_100",
+        title: "百题答对",
+        description: "首次答对 100 道练习。",
+        xp: 200,
+        unlocked: false,
+        unlocked_at: "",
+        current: 40,
+        target: 100,
+        progress: 0.4,
       },
     ],
     level_ups: [],
@@ -2965,7 +3023,31 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
   await page.click("#learningStatsButton");
   await page.waitForSelector("#statsGrid");
   await expect(page.locator("#learningLevelRow .level-card")).toContainText("Lv.12");
-  await expect(page.locator("#achievementsPanel .achievement-item.is-unlocked")).toHaveCount(1);
+  // The achievements card is a compact summary, not the full 19-item list.
+  await expect(page.locator("#achievementsPanel .achievement-summary")).toContainText(
+    "已解锁"
+  );
+  await expect(
+    page.locator("#achievementsPanel .achievement-progress-lg[role='progressbar']")
+  ).toHaveCount(1);
+  await expect(
+    page.locator("#achievementsPanel .achievement-preview .achievement-item")
+  ).toHaveCount(2);
+  await page.click("#achievementsPanel [data-open-achievements]");
+  await expect(page.locator("#achievementsDialog")).toBeVisible();
+  await expect(
+    page.locator("#achievementsDialog .achievement-dialog-item")
+  ).toHaveCount(3);
+  await expect(
+    page.locator("#achievementsDialog .achievement-progress-sm[role='progressbar']")
+  ).toHaveCount(3);
+  await page.click('[data-achievement-filter="unlocked"]');
+  await expect(
+    page.locator("#achievementsDialog .achievement-dialog-item")
+  ).toHaveCount(1);
+  await page.click('[data-achievement-filter="all"]');
+  await page.locator("[data-achievement-dialog-close]").click();
+  await expect(page.locator("#achievementsDialog")).toBeHidden();
   await page.click("[data-retest-start]");
   await expect(page.locator("#retestDialog")).toBeVisible();
   await page.locator('#retestQuestions input[value="A"]').check();
