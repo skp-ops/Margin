@@ -300,8 +300,20 @@ class Notebook:
 
     def patterns(self) -> list[dict]:
         with self._lock:
+            rows = []
+            for pattern_id, source in self._data["patterns"].items():
+                item = copy.deepcopy(source)
+                attempts = self._data["pattern_attempts"].get(pattern_id, {})
+                if isinstance(attempts, dict) and attempts:
+                    item["last_attempt"] = copy.deepcopy(
+                        max(
+                            attempts.values(),
+                            key=lambda attempt: attempt.get("created_at", ""),
+                        )
+                    )
+                rows.append(item)
             return sorted(
-                (copy.deepcopy(item) for item in self._data["patterns"].values()),
+                rows,
                 key=lambda item: item.get("created_at", ""),
                 reverse=True,
             )
@@ -402,6 +414,24 @@ class Notebook:
                 "created_at": _now(),
                 "next_review_at": review_at.replace(microsecond=0).isoformat(),
             }
+            ai_review = payload.get("ai_review")
+            if isinstance(ai_review, dict):
+                try:
+                    score = max(0.0, min(1.0, float(ai_review.get("score") or 0)))
+                except (TypeError, ValueError):
+                    score = 0.0
+                attempt["ai_review"] = {
+                    "score": round(score, 4),
+                    "feedback": _text(ai_review.get("feedback"))[:4000],
+                    "correct": bool(ai_review.get("correct")) or score >= 0.6,
+                    "model": _text(ai_review.get("model"))[:200],
+                    "usage": (
+                        copy.deepcopy(ai_review.get("usage"))
+                        if isinstance(ai_review.get("usage"), dict)
+                        else {}
+                    ),
+                    "calls": max(0, int(ai_review.get("calls") or 0)),
+                }
             attempts[attempt["attempt_id"]] = attempt
             item["reviews"] = int(item.get("reviews") or 0) + 1
             item["last_reviewed_at"] = attempt["created_at"]

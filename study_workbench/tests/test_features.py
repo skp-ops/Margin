@@ -87,6 +87,57 @@ class FrontendLayoutTests(unittest.TestCase):
         self.assertIn("article.article_uid || article.id", script)
         self.assertIn("^#\\/study\\/([A-Za-z0-9_-]+)$", script)
 
+    def test_vocabulary_catalog_and_reader_actions_use_single_clear_entry_points(self):
+        html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
+        script = frontend_script_text()
+        css = frontend_style_text()
+        renderer = (
+            APP_DIR
+            / "skill"
+            / "english-periodical-study"
+            / "scripts"
+            / "generate_html.py"
+        ).read_text(encoding="utf-8")
+        renderer_js = (
+            APP_DIR
+            / "skill"
+            / "english-periodical-study"
+            / "assets"
+            / "study.js"
+        ).read_text(encoding="utf-8")
+        renderer_css = (
+            APP_DIR
+            / "skill"
+            / "english-periodical-study"
+            / "assets"
+            / "study.css"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('id="statsOpenNotebook"', html)
+        self.assertNotIn("data-stats-vocab-notebook", script)
+        self.assertIn("/api/vocabulary/catalog", script)
+        self.assertIn('data-notebook-scope="saved"', html)
+        self.assertIn("全部表达", html)
+        self.assertIn("我的收藏", html)
+        self.assertIn(".notebook-scope-switch", css)
+        self.assertIn("notebook-master-toggle", script)
+        self.assertIn("notebook-saved-details", script)
+        self.assertIn("data-pattern-imitation", script)
+        self.assertIn("data-pattern-score", script)
+        self.assertNotIn("复习 ${formatNumber(pattern.reviews", script)
+        self.assertNotIn('id="libraryImportButton"', html)
+        self.assertNotIn('id="libraryNewStudyButton"', html)
+        self.assertNotIn("按自己的节奏完成；计划只做建议，不施加硬性惩罚。", script)
+        self.assertNotIn("智能排布 · 拖卡片手柄换位，拖右下角调整宽度", script)
+
+        self.assertIn('data-translation-toggle', renderer)
+        self.assertIn("paragraph-action-button", renderer)
+        self.assertIn("argument-map-shell", renderer)
+        self.assertIn("层层递进", renderer)
+        self.assertNotIn("再次查询", renderer_js)
+        self.assertIn(".paragraph-action-button", renderer_css)
+        self.assertIn(".argument-map-shell", renderer_css)
+
     def test_data_safety_dialog_exposes_backup_restore_and_trash_actions(self):
         html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
         script = frontend_script_text()

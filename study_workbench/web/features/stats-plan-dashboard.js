@@ -582,12 +582,6 @@
                   <span>已掌握</span>
                 </label>
                 <div>
-                  <button class="subtle-button vocab-notebook-link" type="button"
-                          data-stats-vocab-notebook="${escapeHTML(item.term)}"
-                          data-vocab-saved="${saved ? "true" : "false"}">
-                    词汇本
-                    <svg aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
-                  </button>
                   ${occurrence?.article_id ? `<button class="subtle-button" type="button" data-stats-vocab-locate data-article-id="${escapeHTML(occurrence.article_id)}" data-paragraph-index="${Math.max(0, Number(occurrence.paragraph_index) - 1)}" data-term="${escapeHTML(item.term)}">定位原文</button>` : ""}
                 </div>
               </footer>
@@ -896,7 +890,6 @@
             <button class="primary-button" type="button" data-plan-start ${completed ? "disabled" : ""}>开始今日计划</button>
             <button class="secondary-button" type="button" data-plan-adjust>调整目标</button>
           </div>
-          <p>${escapeHTML(plan.adjustment_suggestion || "按自己的节奏完成；计划只做建议，不施加硬性惩罚。")}</p>
         </footer>
       </article>`;
   }

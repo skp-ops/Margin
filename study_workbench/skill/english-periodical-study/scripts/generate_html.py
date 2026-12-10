@@ -556,12 +556,27 @@ def render_topic_map(data: dict) -> str:
         cards.append(
             f"""
             <li>
-              <span class="map-number">{number:02d}</span>
-              <div><strong>{esc(item.get('label', ''))}</strong><p>{esc(item.get('text', ''))}</p></div>
+              <div class="map-step-line">
+                <span class="map-number">{number:02d}</span>
+                <span class="map-step-label">STEP {number:02d}</span>
+              </div>
+              <strong>{esc(item.get('label', ''))}</strong>
+              <p>{esc(item.get('text', ''))}</p>
             </li>
             """
         )
-    return f'<ol class="argument-map">{"".join(cards)}</ol>'
+    return f"""
+    <section class="argument-map-shell" aria-labelledby="argument-map-heading">
+      <header class="argument-map-head">
+        <div>
+          <p class="eyebrow">ARGUMENT PATH</p>
+          <h3 id="argument-map-heading">层层递进</h3>
+        </div>
+        <p>沿着论证路径阅读，先看文章如何展开，再进入逐段精读。</p>
+      </header>
+      <ol class="argument-map">{"".join(cards)}</ol>
+    </section>
+    """
 
 
 def render_paragraph(para: dict, total: int) -> str:
@@ -586,8 +601,9 @@ def render_paragraph(para: dict, total: int) -> str:
     stats_html = "".join(stats) or "<span>仅译文</span>"
     inline_analysis = render_inline_analysis(para)
     inline_toggle = (
-        f'<button type="button" class="text-link" data-inline-analysis-toggle '
-        f'aria-controls="inline-analysis-{esc(idx)}" aria-expanded="false">展开本段解析 →</button>'
+        f'<button type="button" class="paragraph-action-button" data-inline-analysis-toggle '
+        f'aria-controls="inline-analysis-{esc(idx)}" aria-expanded="false">'
+        f'<span>展开本段解析</span><span class="action-arrow" aria-hidden="true">→</span></button>'
         if inline_analysis
         else ""
     )
@@ -603,13 +619,23 @@ def render_paragraph(para: dict, total: int) -> str:
       </header>
       <p class="english-text">{en}</p>
       {f'<p class="reading-note"><strong>阅读抓手：</strong>{note}</p>' if note else ''}
-      <details class="translation-fold">
-        <summary><span>中文译文</span><span class="fold-hint">需要时展开</span><span class="chevron">⌄</span></summary>
+      <div class="translation-fold">
+        <button type="button" class="paragraph-action-button translation-toggle"
+                data-translation-toggle aria-controls="translation-{esc(idx)}"
+                aria-expanded="false">
+          <span>中文译文</span>
+          <span class="fold-hint">需要时展开</span>
+          <span class="chevron" aria-hidden="true">⌄</span>
+        </button>
+        <div class="translation-content" id="translation-{esc(idx)}" hidden>
         <p class="chinese-text">{cn}</p>
-      </details>
+        </div>
+      </div>
       <footer class="paragraph-actions">
         {inline_toggle}
-        <button type="button" class="text-link" data-goto-view="practice" data-paragraph-jump="{esc(idx)}">练本段表达 →</button>
+        <button type="button" class="paragraph-action-button" data-goto-view="practice" data-paragraph-jump="{esc(idx)}">
+          <span>练本段表达</span><span class="action-arrow" aria-hidden="true">→</span>
+        </button>
       </footer>
       {inline_analysis}
     </article>

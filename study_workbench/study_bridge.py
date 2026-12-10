@@ -20,6 +20,7 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
   };
   var pendingSelection = null;
   var selectionTimer = null;
+  var termFocusTimer = null;
 
   var toolbar = document.createElement('div');
   toolbar.className = 'workbench-annotation-toolbar';
@@ -214,7 +215,7 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
       if (!actions) return;
       var button = document.createElement('button');
       button.type = 'button';
-      button.className = 'text-link workbench-ask-paragraph';
+      button.className = 'paragraph-action-button workbench-ask-paragraph';
       button.textContent = '问这一段';
       button.setAttribute('aria-label', '向 AI 询问这一段');
       button.addEventListener('click', function (event) {
@@ -287,6 +288,61 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
     mark.appendChild(range.extractContents());
     range.insertNode(mark);
     return true;
+  }
+
+  function clearTemporaryTermFocus() {
+    window.clearTimeout(termFocusTimer);
+    termFocusTimer = null;
+    document.querySelectorAll('mark.workbench-term-focus').forEach(function (mark) {
+      var parent = mark.parentNode;
+      if (!parent) return;
+      while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+      parent.removeChild(mark);
+      parent.normalize();
+    });
+  }
+
+  function highlightTemporaryTerm(card, rawTerm) {
+    clearTemporaryTermFocus();
+    var term = String(rawTerm || '').replace(/\s+/g, ' ').trim();
+    var container = card && card.querySelector('.english-text');
+    if (!term || !container) return null;
+    var nodes = textNodes(container);
+    var fullText = nodes.map(function (node) { return node.data; }).join('');
+    var start = fullText.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
+    if (start < 0) return null;
+    var end = start + term.length;
+    var position = 0;
+    var startNode = null;
+    var startOffset = 0;
+    var endNode = null;
+    var endOffset = 0;
+    for (var index = 0; index < nodes.length; index++) {
+      var node = nodes[index];
+      var next = position + node.data.length;
+      if (!startNode && start >= position && start <= next) {
+        startNode = node;
+        startOffset = start - position;
+      }
+      if (end >= position && end <= next) {
+        endNode = node;
+        endOffset = end - position;
+        break;
+      }
+      position = next;
+    }
+    if (!startNode || !endNode) return null;
+    var range = document.createRange();
+    range.setStart(startNode, startOffset);
+    range.setEnd(endNode, endOffset);
+    if (range.collapsed) return null;
+    var mark = document.createElement('mark');
+    mark.className = 'workbench-term-focus';
+    mark.title = '词汇定位：' + term;
+    mark.appendChild(range.extractContents());
+    range.insertNode(mark);
+    termFocusTimer = window.setTimeout(clearTemporaryTermFocus, 3200);
+    return mark;
   }
 
   function renderAnnotations(annotations, visible) {
@@ -366,7 +422,9 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
       );
       var targetCard = cards[Math.max(0, Number(message.paragraph_index) || 0)];
       if (targetCard) {
-        targetCard.scrollIntoView({
+        var termMark = highlightTemporaryTerm(targetCard, message.term);
+        var scrollTarget = termMark || targetCard;
+        scrollTarget.scrollIntoView({
           block: 'center',
           behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
             ? 'auto'
@@ -441,6 +499,16 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
 .workbench-ask-paragraph:focus-visible {
   background: var(--teal-soft, #e7f3ef);
   text-decoration: underline;
+}
+.workbench-term-focus {
+  padding: 1px 4px;
+  border: 2px solid var(--accent, #c34d38);
+  border-radius: 5px;
+  background: var(--accent-soft, #f9e5df);
+  color: inherit !important;
+  font-weight: 800;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 .workbench-annotation-status {
   position: fixed;

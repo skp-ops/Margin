@@ -48,6 +48,7 @@ from llm import (
     analyze_article,
     assign_exercise_paragraphs,
     estimate_article_request,
+    judge_free_answer,
     normalize_model_chain,
     test_model,
 )

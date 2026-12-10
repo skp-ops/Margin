@@ -259,14 +259,6 @@
             : "已关闭吸附，可像素级移动"
           : "切换到自由贴纸后可调整吸附";
     }
-    const hint = $("#statsLayoutHint");
-    if (hint) {
-      hint.textContent = compact
-        ? "单列模式 · 小屏自动保持可读宽度，拖动卡片手柄可换位"
-        : layout.mode === "free"
-          ? "自由贴纸 · 拖标题区任意移动，拖右下角自由缩放；边缘自动吸附"
-          : "智能排布 · 拖卡片手柄换位，拖右下角调整宽度";
-    }
     if (grid) grid.dataset.layoutMode = layout.mode;
   }
 
@@ -1191,7 +1183,7 @@
           <article class="stats-pattern-card ${pattern.mastered ? "is-mastered" : ""}">
             <header>
               <code>${escapeHTML(pattern.pattern || "")}</code>
-              <span class="stats-chip ${pattern.mastered ? "is-mastered" : ""}">复习 ${formatNumber(pattern.reviews || 0)} 次</span>
+              ${pattern.mastered ? '<span class="stats-chip is-mastered">已掌握</span>' : ""}
             </header>
             ${pattern.source_sentence ? `<blockquote>${escapeHTML(pattern.source_sentence)}</blockquote>` : ""}
             ${pattern.usage ? `<p>${escapeHTML(pattern.usage)}</p>` : ""}
@@ -1535,17 +1527,6 @@
       announceStatsLayout(wasCollapsed ? "卡片已展开" : "卡片已折叠");
       return;
     }
-    const vocabNotebook = event.target.closest("[data-stats-vocab-notebook]");
-    if (vocabNotebook) {
-      closeVocabularyAlternative();
-      const term = vocabNotebook.dataset.statsVocabNotebook;
-      if (vocabNotebook.dataset.vocabSaved === "true") {
-        void focusNotebookTerm(term);
-      } else {
-        showNotebookView();
-      }
-      return;
-    }
     const expression = event.target.closest("[data-vocab-expression]");
     if (expression) {
       toggleVocabularyAlternative(expression);
@@ -1725,6 +1706,16 @@
     }
     event.preventDefault();
     undoStatsCardLayout();
+  });
+
+  $("#statsOpenNotebook")?.addEventListener("click", () => {
+    closeVocabularyAlternative();
+    state.notebook.scope = "all";
+    state.notebook.status = "all";
+    state.notebook.tier = "all";
+    state.notebook.query = "";
+    state.notebook.page = 1;
+    showNotebookView();
   });
 
   $("#statsVocabularyReview")?.addEventListener("click", () => {

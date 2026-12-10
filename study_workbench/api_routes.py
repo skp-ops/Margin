@@ -283,6 +283,11 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: Any) -> b
         state_payload = ctx.LEARNING_STATE.learning_payload({})
         handler._send_json(200, {"stats": library.learning_stats(state_payload)})
         return True
+    if path == "/api/vocabulary/catalog":
+        library, _ = ctx._get_library()
+        items = library.vocabulary_entries()
+        handler._send_json(200, {"items": items, "total": len(items)})
+        return True
     if path == "/api/state/bootstrap":
         query_values = urllib.parse.parse_qs(parsed.query)
         article_uid = (query_values.get("article_uid") or [""])[0]
@@ -1366,8 +1371,78 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: Any) -
         pattern_id = path[len("/api/notebook/patterns/") : -len("/attempts")].strip("/")
         if not pattern_id or "/" in pattern_id:
             raise ctx.LibraryError("无效的句型 ID。", 400)
-        attempt = ctx.NOTEBOOK.create_pattern_attempt(pattern_id, body)
+        user_sentence = " ".join(str(body.get("user_sentence") or "").split())
+        if not user_sentence:
+            raise ctx.NotebookError("请先写出仿写句子。", 400)
+        pattern = next(
+            (
+                item
+                for item in ctx.NOTEBOOK.patterns()
+                if str(item.get("id") or "") == pattern_id
+            ),
+            None,
+        )
+        if not pattern:
+            raise ctx.NotebookError("句型收藏中没有这个条目。", 404)
+        raw_chain = body.get("models") or body.get("model_chain") or body.get("api")
+        attempt_body = dict(body)
+        if raw_chain:
+            chain = ctx.normalize_model_chain(
+                raw_chain,
+                fallback_limit=0,
+                max_attempts=1,
+            )
+            if not chain:
+                raise ctx.ModelError(
+                    "请先在设置中配置可用于评分的模型。",
+                    400,
+                    kind="config",
+                )
+            slots = [
+                str(slot.get("name") if isinstance(slot, dict) else slot)
+                for slot in (pattern.get("slots") or [])
+                if str(slot.get("name") if isinstance(slot, dict) else slot).strip()
+            ]
+            verdict = ctx.judge_free_answer(
+                {
+                    "type": "pattern_imitation",
+                    "prompt_cn": "使用给定句型模板写出一个新句子。",
+                    "prompt_en": (
+                        f"Write one original, grammatical sentence using this pattern: "
+                        f"{pattern.get('pattern')}. Replace these slots naturally: "
+                        f"{', '.join(slots) or 'all placeholders'}."
+                    ),
+                    "answer_en": str(pattern.get("source_sentence") or ""),
+                    "rubric": (
+                        "1. 保留模板的核心句法结构；"
+                        "2. 替换内容语义自然，不照抄原文；"
+                        "3. 语法、搭配和标点正确；"
+                        "4. 表达完整且可以独立理解。"
+                    ),
+                },
+                user_sentence,
+                chain[0],
+                fallback_limit=0,
+            )
+            attempt_body["ai_review"] = {
+                "score": verdict.get("score", 0),
+                "feedback": verdict.get("feedback", ""),
+                "correct": verdict.get("correct") is True,
+                "model": chain[0].get("model_id") or chain[0].get("model") or "",
+                "usage": verdict.get("usage") or {},
+                "calls": verdict.get("calls") or 1,
+            }
+        attempt = ctx.NOTEBOOK.create_pattern_attempt(pattern_id, attempt_body)
         ctx.STATS.record_activity({"pattern_reviewed": 1})
+        if attempt.get("ai_review"):
+            ctx.PROFILE.record_evidence(
+                {
+                    "pattern_reviewed": 1,
+                    "pattern_review_success": (
+                        1 if attempt["ai_review"].get("correct") else 0
+                    ),
+                }
+            )
         handler._send_json(201, {"attempt": attempt})
         return True
     if path == "/api/notebook/patterns/remove-batch":

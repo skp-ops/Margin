@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 import zipfile
+from unittest.mock import patch
 
 import contract_support
 
@@ -22,20 +23,38 @@ class PatternProductionContracts(contract_support.PendingRequirementTestCase):
         )
         self.assert_status(pattern, 201)
         pattern_id = pattern.payload["pattern"]["id"]
-        created = self.workbench.request(
-            "POST",
-            f"/api/notebook/patterns/{pattern_id}/attempts",
-            {
-                "user_sentence": (
-                    "The campaign was designed to reduce costs, but it delayed delivery."
-                ),
-                "blanks": {
-                    "X": "reduce costs",
-                    "Y": "it delayed delivery",
-                },
-                "self_rating": 3,
+        with patch.object(
+            contract_support.workbench_server,
+            "judge_free_answer",
+            return_value={
+                "score": 0.84,
+                "feedback": "句型结构保持完整，替换内容自然；可把 delivery 写得更具体。",
+                "correct": True,
+                "usage": {"total_tokens": 120},
+                "calls": 1,
             },
-        )
+        ):
+            created = self.workbench.request(
+                "POST",
+                f"/api/notebook/patterns/{pattern_id}/attempts",
+                {
+                    "user_sentence": (
+                        "The campaign was designed to reduce costs, but it delayed delivery."
+                    ),
+                    "blanks": {
+                        "X": "reduce costs",
+                        "Y": "it delayed delivery",
+                    },
+                    "self_rating": 3,
+                    "models": [
+                        {
+                            "base_url": "https://example.invalid/v1",
+                            "api_key": "test-key",
+                            "model": "judge-model",
+                        }
+                    ],
+                },
+            )
         self.assert_status(created, 201)
         self.assert_keys(created.payload, "attempt")
         attempt = created.payload["attempt"]
@@ -47,7 +66,11 @@ class PatternProductionContracts(contract_support.PendingRequirementTestCase):
             "blanks",
             "rubric",
             "created_at",
+            "ai_review",
         )
+        self.assertEqual(attempt["ai_review"]["score"], 0.84)
+        self.assertTrue(attempt["ai_review"]["correct"])
+        self.assertIn("句型结构", attempt["ai_review"]["feedback"])
         history = self.workbench.request(
             "GET",
             f"/api/notebook/patterns/{pattern_id}/history",
@@ -56,6 +79,21 @@ class PatternProductionContracts(contract_support.PendingRequirementTestCase):
         self.assertEqual(
             history.payload["attempts"][0]["user_sentence"],
             "The campaign was designed to reduce costs, but it delayed delivery.",
+        )
+        self.assertEqual(
+            history.payload["attempts"][0]["ai_review"]["score"],
+            0.84,
+        )
+        patterns = self.workbench.request("GET", "/api/notebook/patterns")
+        self.assert_status(patterns, 200)
+        saved_pattern = next(
+            item
+            for item in patterns.payload["patterns"]
+            if item["id"] == pattern_id
+        )
+        self.assertEqual(
+            saved_pattern["last_attempt"]["ai_review"]["score"],
+            0.84,
         )
 
     def test_pattern_production_schedules_one_three_and_seven_day_reviews(self):

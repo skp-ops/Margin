@@ -313,17 +313,6 @@
           <header class="library-view-header">
             <div>
               <h1>文章管理</h1>
-              <p>浏览、收藏和批量整理全部精读文章。</p>
-            </div>
-            <div class="library-view-actions">
-              <button class="secondary-button" id="libraryImportButton" type="button">
-                <svg><use href="#i-upload"/></svg>
-                导入管理
-              </button>
-              <button class="primary-button" id="libraryNewStudyButton" type="button">
-                <svg><use href="#i-plus"/></svg>
-                新建精读
-              </button>
             </div>
           </header>
 
@@ -665,7 +654,6 @@
                 <button type="button" data-stats-filter="assets">词汇与句型</button>
                 <button type="button" data-stats-filter="insights">问答与批注</button>
               </div>
-              <p class="stats-layout-hint" id="statsLayoutHint">智能排布 · 拖动卡片手柄换位，拖右下角调整宽度</p>
             </div>
             <div class="stats-toolbar-actions">
               <div class="stats-toolbar-utility-actions">
@@ -680,7 +668,7 @@
                   刷新全部
                 </button>
               </div>
-              <div class="stats-layout-switch" role="group" aria-label="学习地图布局模式" aria-describedby="statsLayoutHint">
+              <div class="stats-layout-switch" role="group" aria-label="学习地图布局模式">
                 <button type="button" data-stats-layout-mode="smart" aria-pressed="true">
                   <svg aria-hidden="true"><use href="#i-layout-grid"/></svg>
                   智能排布
@@ -858,6 +846,7 @@
                       </label>
                     </div>
                     <div class="vocabulary-action-group">
+                      <button class="secondary-button" id="statsOpenNotebook" type="button">词汇本</button>
                       <button class="secondary-button" id="statsVocabularyReview" type="button">开始复习</button>
                       <button class="secondary-button" id="exportVocabulary" type="button">
                         <svg><use href="#i-download"/></svg>
@@ -1104,7 +1093,7 @@
             <div>
               <span class="section-kicker">VOCABULARY NOTEBOOK</span>
               <h2>词汇本</h2>
-              <p>跨文章统一收藏的表达；同一条目保留多个语境，按间隔重复生成每日复习队列。</p>
+              <p>汇总全部外刊词汇与短语；默认展示所有表达，也可以只看自己的收藏并继续做笔记和间隔复习。</p>
             </div>
             <div class="notebook-actions">
               <button class="secondary-button" id="notebookExportTsv" type="button">导出 TSV</button>
@@ -1125,7 +1114,11 @@
           </aside>
           <div class="notebook-summary" id="notebookSummary"></div>
           <div class="notebook-toolbar">
-            <input id="notebookSearch" type="search" placeholder="搜索词汇或释义…" autocomplete="off">
+            <input id="notebookSearch" type="search" placeholder="搜索全部词汇、短语或释义…" autocomplete="off">
+            <div class="notebook-scope-switch" role="group" aria-label="筛选收藏范围">
+              <button class="active" type="button" data-notebook-scope="all" aria-pressed="true">全部表达</button>
+              <button type="button" data-notebook-scope="saved" aria-pressed="false">我的收藏</button>
+            </div>
             <select id="notebookTierFilter" aria-label="按分级筛选">
               <option value="all">全部分级</option>
               <option value="must_master">must_master · 必掌握</option>
@@ -1149,9 +1142,10 @@
             </div>
           </div>
           <div class="notebook-list" id="notebookList"></div>
+          <nav class="vocabulary-pagination notebook-pagination" id="notebookPagination" aria-label="词汇本分页" hidden></nav>
           <div class="jobs-empty" id="notebookEmpty" hidden>
-            <strong>词汇本还是空的</strong>
-            <p>在精读页选中或右键任意英文单词即可收藏，中文释义与例句由柯林斯词典自动填写。</p>
+            <strong id="notebookEmptyTitle">还没有可展示的词汇</strong>
+            <p id="notebookEmptyText">导入并完成一篇精读后，文章里的词汇与短语会出现在这里。</p>
           </div>
         </div>
       </section>
@@ -1945,7 +1939,6 @@
         <div class="form-error" id="planPromptError" role="alert" hidden></div>
       </div>
       <footer class="dialog-footer">
-        <p class="footer-hint">目标只用于安排节奏，偏差过大时只给调整建议。</p>
         <div>
           <button class="secondary-button" type="button" data-close-dialog>取消</button>
           <button class="primary-button" id="planPromptSubmit" type="submit">确认</button>

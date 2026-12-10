@@ -17,8 +17,6 @@
     $("#openLibraryManager").addEventListener("click", () => showLibraryManager());
     $("#openLibraryManagerText").addEventListener("click", () => showLibraryManager());
     $("#openFavorites").addEventListener("click", () => showLibraryManager({ favoritesOnly: true }));
-    $("#libraryNewStudyButton").addEventListener("click", openAnalysisDialog);
-    $("#libraryImportButton").addEventListener("click", () => showImportManager());
     $("#learningStatsButton").addEventListener("click", () => showLearningView());
     $("#refreshLearningStats").addEventListener("click", () =>
       void window.refreshLearningCenter?.()
@@ -781,6 +779,11 @@
         toggleVocabularyAlternative(expression);
         return;
       }
+      const collect = event.target.closest("[data-notebook-collect]");
+      if (collect) {
+        void collectNotebookCatalogItem(collect.dataset.notebookCollect, collect);
+        return;
+      }
       const toggle = event.target.closest("[data-notebook-toggle]");
       if (toggle) {
         state.notebook.expanded =
@@ -809,7 +812,9 @@
     });
     $("#notebookSelectionBar").addEventListener("click", (event) => {
       if (event.target.closest("[data-notebook-select-all]")) {
-        for (const item of notebookFiltered()) state.notebook.selected.add(item.lemma);
+        for (const item of notebookPageItems().items) {
+          if (item.isSaved) state.notebook.selected.add(item.lemma);
+        }
         renderNotebook();
       } else if (event.target.closest("[data-notebook-select-clear]")) {
         state.notebook.selected.clear();
@@ -832,15 +837,40 @@
     }, true);
     $("#notebookSearch").addEventListener("input", () => {
       state.notebook.query = $("#notebookSearch").value;
+      state.notebook.page = 1;
       renderNotebook();
+    });
+    $$("[data-notebook-scope]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.notebook.scope = button.dataset.notebookScope === "saved" ? "saved" : "all";
+        state.notebook.page = 1;
+        state.notebook.selectionMode = false;
+        state.notebook.selected.clear();
+        $("#notebookSelectMode").textContent = "批量删除";
+        renderNotebook();
+      });
     });
     $("#notebookTierFilter").addEventListener("change", (event) => {
       state.notebook.tier = event.target.value;
+      state.notebook.page = 1;
       renderNotebook();
     });
     $("#notebookStatusFilter").addEventListener("change", (event) => {
       state.notebook.status = event.target.value;
+      state.notebook.page = 1;
       renderNotebook();
+    });
+    $("#notebookPagination").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-notebook-page]");
+      if (!button || button.disabled) return;
+      state.notebook.page = Math.max(1, Number(button.dataset.notebookPage) || 1);
+      renderNotebook();
+      $("#notebookList").scrollIntoView({
+        block: "start",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+      });
     });
     $("#notebookReviewButton").addEventListener("click", openNotebookReview);
     $("#manualVocabForm").addEventListener("submit", (event) => {
@@ -854,8 +884,20 @@
       window.location.href = "/api/notebook/export?format=anki";
     });
     $("#patternGrid").addEventListener("click", (event) => {
+      const score = event.target.closest("[data-pattern-score]");
+      if (score) {
+        void scorePatternImitation(score.dataset.patternScore, score);
+        return;
+      }
       const remove = event.target.closest("[data-pattern-remove]");
       if (remove) void removePattern(remove.dataset.patternRemove);
+    });
+    $("#patternGrid").addEventListener("input", (event) => {
+      if (!event.target.closest("[data-pattern-imitation]")) return;
+      const card = event.target.closest(".pattern-card");
+      const error = card?.querySelector("[data-pattern-error]");
+      if (error) error.hidden = true;
+      event.target.removeAttribute("aria-invalid");
     });
     $("#patternGrid").addEventListener("change", (event) => {
       const mastered = event.target.closest("[data-pattern-mastered]");

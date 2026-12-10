@@ -450,6 +450,42 @@ class WorkbenchSystemTests(unittest.TestCase):
         status, payload = self.request("GET", "/api/articles")
         self.assertEqual(payload["articles"], [])
 
+    def test_vocabulary_catalog_exposes_article_words_without_saving_them(self):
+        data = _study_payload()
+        data["paragraphs"][0]["vocab"].extend(
+            [
+            {
+                "term": "mitigate",
+                "meaning": "缓解",
+                "pos": "verb",
+                "tier": "must_master",
+            },
+            {
+                "term": "make room for",
+                "meaning": "为……腾出空间",
+                "pos": "phrase",
+                "tier": "writing_upgrade",
+            },
+            ]
+        )
+        status, _payload = self.request(
+            "POST",
+            "/api/articles",
+            {"data": data, "filename": "catalog-article.json"},
+        )
+        self.assertEqual(status, 201)
+
+        status, catalog = self.request("GET", "/api/vocabulary/catalog")
+        self.assertEqual(status, 200)
+        terms = {item["term"] for item in catalog["items"]}
+        self.assertIn("mitigate", terms)
+        self.assertIn("make room for", terms)
+        self.assertEqual(catalog["total"], len(catalog["items"]))
+
+        status, notebook = self.request("GET", "/api/notebook/items")
+        self.assertEqual(status, 200)
+        self.assertEqual(notebook["items"], [])
+
     def test_article_identity_survives_http_rename_and_resolves_uid_alias(self):
         status, payload = self.request(
             "POST",

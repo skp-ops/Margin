@@ -1030,6 +1030,81 @@ test("question drawer shows the exact selected paragraph before asking", async (
   await expect(secondCard).toHaveClass(/focus-flash/);
 });
 
+test("reading paragraph actions are buttons and the translation button toggles content", async ({
+  page,
+}) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  const card = studyFrame
+    .locator(".reading-card")
+    .filter({ has: studyFrame.locator("[data-inline-analysis-toggle]") })
+    .first();
+  await card.scrollIntoViewIfNeeded();
+  const translation = card.getByRole("button", { name: /中文译文/ });
+  await expect(translation).toBeVisible();
+  await expect(card.getByRole("button", { name: /展开本段解析/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: /练本段表达/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: "问这一段" })).toBeVisible();
+  expect(await translation.evaluate((element) => element.tagName)).toBe("BUTTON");
+
+  const contentId = await translation.getAttribute("aria-controls");
+  const translationContent = studyFrame.locator(`#${contentId}`);
+  await expect(translation).toHaveAttribute("aria-expanded", "false");
+  await expect(translationContent).toBeHidden();
+  await translation.click();
+  await expect(translation).toHaveAttribute("aria-expanded", "true");
+  await expect(translationContent).toBeVisible();
+  await expect(translationContent.locator(".chinese-text")).not.toHaveText("");
+});
+
+test("vocabulary paragraph focus temporarily boxes and bolds the source phrase", async ({
+  page,
+}) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  const term = (
+    await studyFrame.locator(".reading-card .inline-term").first().textContent()
+  ).trim();
+  expect(term).not.toBe("");
+  await page.evaluate(
+    ({ paragraphIndex, phrase }) => {
+      document.querySelector("#studyFrame").contentWindow.postMessage(
+        {
+          type: "periodical-focus-paragraph",
+          paragraph_index: paragraphIndex,
+          term: phrase,
+        },
+        window.location.origin
+      );
+    },
+    { paragraphIndex: 0, phrase: term }
+  );
+  const highlighted = studyFrame.locator("mark.workbench-term-focus");
+  await expect(highlighted).toBeVisible();
+  await expect(highlighted).toContainText(term);
+  const styles = await highlighted.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { fontWeight: style.fontWeight, borderStyle: style.borderStyle };
+  });
+  expect(Number(styles.fontWeight)).toBeGreaterThanOrEqual(700);
+  expect(styles.borderStyle).toBe("solid");
+  await expect(highlighted).toHaveCount(0, { timeout: 5000 });
+});
+
 test("selected sentence question sends the exact quote and stays focused on that passage", async ({ page }) => {
   await configureBrowserModel(page);
   let estimatedSelection = null;
@@ -1340,6 +1415,35 @@ test("single sidebar entry opens the import manager with JSON, batch, and source
 });
 
 test("vocabulary notebook exposes expandable writing and spoken alternatives", async ({ page }) => {
+  await page.route("**/api/vocabulary/catalog", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [
+          {
+            normalized: "hold the line",
+            term: "hold the line",
+            article_count: 2,
+            paragraph_count: 3,
+            meanings: ["守住立场"],
+            pos: ["phrase"],
+            tiers: ["writing_upgrade"],
+            occurrences: [
+              {
+                article_id: "catalog-article",
+                article_title: "Catalog article",
+                paragraph_index: 2,
+              },
+            ],
+            writing_alternatives: [],
+            spoken_alternatives: [],
+          },
+        ],
+        total: 1,
+      }),
+    });
+  });
   await page.route("**/api/notebook/items", async (route) => {
     await route.fulfill({
       status: 200,
@@ -1352,7 +1456,10 @@ test("vocabulary notebook exposes expandable writing and spoken alternatives", a
             meaning: "作出让步",
             pos: "phrase",
             tier: "must_master",
-            mastered: false,
+            mastered: true,
+            notes: "常见于谈判和论证语境。",
+            custom_example:
+              "We made a concession on the deadline to keep the talks moving.",
             contexts: [],
             writing_alt: {
               expr: "concede a point",
@@ -1366,13 +1473,29 @@ test("vocabulary notebook exposes expandable writing and spoken alternatives", a
             },
           },
         ],
-        summary: { items: 1, mastered: 0, due_today: 0, patterns: 0 },
+        summary: { items: 1, mastered: 1, due_today: 0, patterns: 0 },
       }),
     });
   });
   await waitForStartup(page);
   await page.evaluate(() => window.showNotebookView());
+  await expect(page.locator(".notebook-item", { hasText: "hold the line" })).toBeVisible();
   const item = page.locator(".notebook-item", { hasText: "make a concession" });
+  await expect(item).toBeVisible();
+  await expect(
+    item.locator('[data-notebook-mastered="make a concession"]')
+  ).toBeChecked();
+  await expect(item.locator(".notebook-saved-details")).toContainText(
+    "常见于谈判和论证语境"
+  );
+  await expect(item.locator(".notebook-saved-details")).toContainText(
+    "We made a concession"
+  );
+  await page.locator('[data-notebook-scope="saved"]').click();
+  await expect(page.locator(".notebook-item", { hasText: "hold the line" })).toHaveCount(0);
+  await expect(item).toBeVisible();
+  await page.locator('[data-notebook-scope="all"]').click();
+  await expect(page.locator(".notebook-item", { hasText: "hold the line" })).toBeVisible();
   const writingButton = item.getByRole("button", { name: "书面表达" });
   const spokenButton = item.getByRole("button", { name: "口语表达" });
   const beforeHeight = (await item.boundingBox()).height;
@@ -1400,6 +1523,7 @@ test("vocabulary notebook exposes expandable writing and spoken alternatives", a
 });
 
 test("pattern page removes read-along and uses the shared mastery checkbox without incrementing reviews", async ({ page }) => {
+  await configureBrowserModel(page);
   const pattern = {
     id: "pattern-browser",
     pattern: "The policy was designed to __X__, but __Y__.",
@@ -1408,6 +1532,26 @@ test("pattern page removes read-along and uses the shared mastery checkbox witho
     mastered: false,
     reviews: 2,
   };
+  await page.route("**/api/notebook/patterns/pattern-browser/attempts", async (route) => {
+    const body = route.request().postDataJSON();
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        attempt: {
+          attempt_id: "pattern-browser-attempt",
+          pattern_id: pattern.id,
+          user_sentence: body.user_sentence,
+          ai_review: {
+            score: 0.86,
+            feedback: "句型结构完整，替换自然；第二个分句可以再具体一些。",
+            correct: true,
+            model: "QA Browser Model",
+          },
+        },
+      }),
+    });
+  });
   await page.route("**/api/notebook/patterns", async (route) => {
     if (route.request().method() === "POST") {
       const body = route.request().postDataJSON();
@@ -1436,9 +1580,22 @@ test("pattern page removes read-along and uses the shared mastery checkbox witho
   await waitForStartup(page);
   await page.evaluate(() => window.showPatternsView());
   await expect(page.locator(".pattern-card")).toContainText("SLOT PRACTICE");
-  await expect(page.locator(".pattern-card")).toContainText("复习 2 次");
+  await expect(page.locator(".pattern-card")).not.toContainText("复习 2 次");
+  await expect(page.locator("[data-pattern-imitation]")).toBeVisible();
+  await expect(page.locator('[data-pattern-score="pattern-browser"]')).toBeVisible();
   await expect(page.locator(".pattern-speech-row, [data-pattern-rate], [data-pattern-speak]")).toHaveCount(0);
   expect(await page.evaluate(() => typeof window.speakPattern)).toBe("undefined");
+  await page.locator('[data-pattern-score="pattern-browser"]').click();
+  await expect(page.locator('[data-pattern-error="pattern-browser"]')).toContainText(
+    "请先写一句完整英文"
+  );
+  await page.locator("[data-pattern-imitation]").fill(
+    "The campaign was designed to reduce costs, but it delayed delivery."
+  );
+  await page.locator('[data-pattern-score="pattern-browser"]').click();
+  await expect(page.locator("[data-pattern-review]")).toBeVisible();
+  await expect(page.locator("[data-pattern-review]")).toContainText("86");
+  await expect(page.locator("[data-pattern-review]")).toContainText("句型结构完整");
   const masteryRequest = page.waitForRequest(
     (request) => request.method() === "POST" && request.url().endsWith("/api/notebook/patterns")
   );
@@ -1450,8 +1607,7 @@ test("pattern page removes read-along and uses the shared mastery checkbox witho
     mastered: true,
   });
   await expect(page.locator('[data-pattern-mastered="pattern-browser"]')).toBeChecked();
-  await expect(page.locator(".pattern-card")).toContainText("复习 2 次");
-  await expect(page.locator("[data-pattern-check]")).toHaveCount(0);
+  await expect(page.locator(".pattern-card")).not.toContainText("复习 2 次");
   await expect(page.locator("[data-pattern-history]")).toHaveCount(0);
 });
 
@@ -2069,12 +2225,23 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
   );
   await expect(page.locator("#learningView table")).toHaveCount(0);
   const sageCard = page.locator("#vocabularyCardGrid .vocab-card", { hasText: "sage" });
-  await expect(sageCard.getByRole("button", { name: "词汇本" })).toBeVisible();
-  await sageCard.getByRole("button", { name: "词汇本" }).click();
+  await expect(sageCard).toBeVisible();
+  await expect(page.locator("[data-stats-vocab-notebook]")).toHaveCount(0);
+  await expect(page.locator("#statsOpenNotebook")).toHaveAccessibleName("词汇本");
+  await page.locator("#statsOpenNotebook").click();
   await expect(page.locator("#notebookView")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("#/notebook");
-  await expect(page.locator("#notebookSearch")).toHaveValue("sage");
-  await expect(page.locator(".notebook-item", { hasText: "sage" })).toBeVisible();
+  await expect(page.locator("#notebookSearch")).toHaveValue("");
+  await expect(page.locator('[data-notebook-scope="all"]')).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await page.locator("#notebookSearch").fill("sage");
+  await expect(
+    page
+      .locator(".notebook-item.is-saved .notebook-term strong")
+      .filter({ hasText: /^sage$/ })
+  ).toBeVisible();
 });
 
 test("learning map paginates conversations and annotations while leading with annotation text", async ({
@@ -2578,7 +2745,7 @@ test("learning map uses the homepage-style rank showcase and makes the vocabular
   expect(dimensions.assessmentCards).toBe(0);
   await expect(page.locator("#learningView > .learning-scroll > h1")).toHaveClass(/sr-only/);
   await expect(page.locator(".learning-header p")).toHaveCount(0);
-  await expect(page.locator(".stats-layout-hint")).toContainText("智能排布");
+  await expect(page.locator(".stats-layout-hint, #statsLayoutHint")).toHaveCount(0);
   expect(dimensions.searchHeight).toBeGreaterThanOrEqual(36);
   expect(dimensions.searchWidth).toBeGreaterThan(300);
   await expect(page.locator(".vocabulary-search-label")).toHaveText("搜索词汇与语境");
@@ -2606,6 +2773,12 @@ test("sidebar prioritizes article management and learning map under the Margin b
   expect(order.slice(0, 2)).toEqual(["openLibraryManager", "learningStatsButton"]);
   await expect(page.locator("#newStudyButton")).toHaveCount(0);
   await expect(page.locator("#landingView .theme-option")).toHaveCount(0);
+  await page.click("#openLibraryManager");
+  await expect(page.locator("#libraryView")).toBeVisible();
+  await expect(
+    page.locator("#libraryImportButton, #libraryNewStudyButton")
+  ).toHaveCount(0);
+  await expect(page.locator("#topbarNewStudy")).toBeVisible();
   await page.click("#openSettings");
   await expect(page.locator("#settingsDialog .theme-option")).toHaveCount(4);
 });

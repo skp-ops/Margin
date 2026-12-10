@@ -1262,14 +1262,6 @@
   opacity: 0.45;
 }
 
-.stats-layout-hint {
-  min-height: 14px;
-  margin: 0 2px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.45;
-}
-
 .stats-grid {
   position: relative;
   display: block;
@@ -2311,10 +2303,6 @@ body.stats-card-resizing * {
 
   .stats-toolbar-utility-actions {
     flex: 0 1 auto;
-  }
-
-  .stats-layout-hint {
-    white-space: normal;
   }
 
   .stats-resize-handle {

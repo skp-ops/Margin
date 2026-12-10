@@ -366,17 +366,6 @@
   line-height: 1;
 }
 
-.library-view-header p {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: var(--font-body);
-}
-
-.library-view-actions {
-  display: flex;
-  gap: 8px;
-}
-
 .library-overview {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

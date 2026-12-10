@@ -82,9 +82,23 @@
   window.addEventListener("resize", updateReadingProgress);
   updateReadingProgress();
 
+  function setTranslationOpen(toggle, open) {
+    const content = document.getElementById(toggle.getAttribute("aria-controls"));
+    if (!content) return;
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.classList.toggle("is-open", open);
+    content.hidden = !open;
+  }
+
+  $$("[data-translation-toggle]").forEach((toggle) => {
+    toggle.addEventListener("click", () => {
+      setTranslationOpen(toggle, toggle.getAttribute("aria-expanded") !== "true");
+    });
+  });
+
   function setAllTranslations(open) {
-    $$(".translation-fold").forEach((fold) => {
-      fold.open = open;
+    $$("[data-translation-toggle]").forEach((toggle) => {
+      setTranslationOpen(toggle, open);
     });
   }
   $("#open-all-translations")?.addEventListener("click", () => setAllTranslations(true));
@@ -694,7 +708,6 @@
         ${offlineView ? `<div class="dict-senses">${offlineView.senses}</div>` : ""}
         <div class="dict-actions">
           <button type="button" data-copy-word="${escapeHTML(headword)}">复制单词</button>
-          <button type="button" data-lookup="${escapeHTML(headword)}">再次查询</button>
         </div>`;
       return;
     }
