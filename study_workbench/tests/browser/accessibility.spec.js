@@ -66,17 +66,25 @@ test("settings dialog passes WCAG A/AA automated checks", async ({ page }) => {
   }
 });
 
-test("customizable learning dashboard passes WCAG A/AA automated checks", async ({ page }) => {
+test("learning map overview and knowledge library pass WCAG A/AA automated checks", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
   await openWorkbench(page);
   await page.click("#learningStatsButton");
-  await expect(page.locator("#statsGrid .stats-card").first()).toBeVisible();
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
   await page.waitForTimeout(500);
-  expect(await runAxe(page), "learning dashboard smart layout").toEqual([]);
-  await page.locator('[data-stats-layout-mode="free"]').click();
-  await expect(page.locator("#statsGrid")).toHaveClass(/is-free/);
-  await page.waitForTimeout(350);
-  expect(await runAxe(page), "learning dashboard free layout").toEqual([]);
+  expect(await runAxe(page), "learning map overview").toEqual([]);
+  await page.locator("#learningLibraryTab").click();
+  await expect(page.locator("#learningPanelVocabulary")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await runAxe(page), "learning map vocabulary").toEqual([]);
+  for (const tab of ["patterns", "conversations", "annotations"]) {
+    await page.locator(`[data-learning-library-tab="${tab}"]`).click();
+    await expect(
+      page.locator(`[data-learning-library-panel="${tab}"]`)
+    ).toBeVisible();
+    await page.waitForTimeout(180);
+    expect(await runAxe(page), `learning map ${tab}`).toEqual([]);
+  }
 });
 
 test("vocabulary expression popover passes automated checks and closes with Escape", async ({
@@ -84,6 +92,8 @@ test("vocabulary expression popover passes automated checks and closes with Esca
 }) => {
   await openWorkbench(page);
   await page.click("#learningStatsButton");
+  await page.locator("#learningLibraryTab").click();
+  await page.locator('[data-learning-library-tab="vocabulary"]').click();
   const trigger = page.locator(".vocab-expression-button").first();
   await expect(trigger).toBeVisible();
   await trigger.click();

@@ -113,7 +113,7 @@
         <div class="sidebar-workflows">
           <button id="learningStatsButton" type="button">
             <svg><use href="#i-map"/></svg>
-            <span><strong>学习地图</strong><small>可编排卡片中心</small></span>
+            <span><strong>学习地图</strong><small>今日路线与学习资产</small></span>
           </button>
           <button id="openImportManager" type="button">
             <svg><use href="#i-upload"/></svg>
@@ -664,202 +664,308 @@
       </section>
 
       <section class="learning-view" id="learningView" hidden>
-        <div class="learning-scroll">
-          <h1 class="sr-only" data-view-heading>学习地图</h1>
-
-          <div class="stats-toolbar" role="toolbar" aria-label="学习地图卡片筛选与布局">
-            <div class="stats-toolbar-main">
-              <div class="stats-filter-chips">
-                <button type="button" class="active" data-stats-filter="all">全部</button>
-                <button type="button" data-stats-filter="progress">学习进度</button>
-                <button type="button" data-stats-filter="assets">词汇与句型</button>
-                <button type="button" data-stats-filter="insights">问答与批注</button>
-              </div>
+        <div class="learning-scroll learning-map-canvas" id="learningMapCanvas">
+          <header class="learning-map-header">
+            <div class="learning-map-heading">
+              <span class="learning-map-kicker">
+                <svg aria-hidden="true"><use href="#i-map"/></svg>
+                YOUR LEARNING TRAIL
+              </span>
+              <h1 data-view-heading>学习地图</h1>
+              <p>先走好下一步，再回看自己如何积累。进度、判断与学习材料都在这里连成一条线。</p>
             </div>
-            <div class="stats-toolbar-actions">
-              <div class="stats-toolbar-utility-actions">
-                <button class="secondary-button stats-toolbar-utility" id="resetStatsLayout" type="button">
-                  恢复默认布局
-                </button>
-                <button class="secondary-button stats-toolbar-utility" id="statsUndoLayout" type="button" hidden>
-                  撤销布局
-                </button>
-                <button class="secondary-button stats-toolbar-utility" id="refreshLearningStats" type="button">
-                  <svg aria-hidden="true"><use href="#i-refresh"/></svg>
-                  刷新全部
-                </button>
-              </div>
-              <div class="stats-layout-switch" role="group" aria-label="学习地图布局模式">
-                <button type="button" data-stats-layout-mode="smart" aria-pressed="true">
-                  <svg aria-hidden="true"><use href="#i-layout-grid"/></svg>
-                  智能排布
-                </button>
-                <button type="button" data-stats-layout-mode="free" aria-pressed="false">
-                  <svg aria-hidden="true"><use href="#i-sticker"/></svg>
-                  自由贴纸
-                </button>
-              </div>
-              <button class="stats-snap-toggle" type="button" data-stats-snap aria-pressed="true" title="自由贴纸模式下自动对齐其他卡片">
-                吸附
+            <div class="learning-map-header-actions">
+              <span class="learning-local-badge">
+                <svg aria-hidden="true"><use href="#i-shield"/></svg>
+                本机学习档案
+              </span>
+              <button class="secondary-button learning-refresh-button" id="refreshLearningStats" type="button">
+                <svg aria-hidden="true"><use href="#i-refresh"/></svg>
+                刷新数据
               </button>
             </div>
-            <span class="sr-only" id="statsLayoutStatus" role="status" aria-live="polite"></span>
+          </header>
+
+          <div class="learning-map-switch" role="tablist" aria-label="学习地图主视图">
+            <button class="active" id="learningOverviewTab" type="button" role="tab"
+                    aria-controls="learningOverviewPanel" aria-selected="true"
+                    data-learning-surface="overview">
+              学习全貌
+            </button>
+            <button id="learningLibraryTab" type="button" role="tab"
+                    aria-controls="learningLibraryPanel" aria-selected="false" tabindex="-1"
+                    data-learning-surface="library">
+              知识库
+              <span id="learningLibraryTotal">0</span>
+            </button>
           </div>
+          <span class="sr-only" id="learningSurfaceStatus" role="status" aria-live="polite"></span>
 
-          <div class="stats-grid" id="statsGrid" data-layout-mode="smart">
-            <span class="stats-snap-guide is-vertical" data-stats-snap-guide="x" aria-hidden="true"></span>
-            <span class="stats-snap-guide is-horizontal" data-stats-snap-guide="y" aria-hidden="true"></span>
-            <section class="stats-card" data-stats-card="overview" data-category="progress" data-size="lg">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整学习总览的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>OVERVIEW</span><h2>学习总览</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body" id="learningSummary"></div>
-            </section>
-
-            <section class="stats-card" data-stats-card="level" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整等级与经验的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>LEVEL &amp; XP</span><h2>等级与经验</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <div class="level-overview-row" id="learningLevelRow"></div>
-              </div>
-            </section>
-
-            <section class="stats-card" data-stats-card="achievements" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整成就的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>ACHIEVEMENTS</span><h2>成就</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <div class="achievement-grid" id="achievementsPanel"></div>
-              </div>
-            </section>
-
-            <section class="stats-card" data-stats-card="retest" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整记忆复测的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>SPACED RE-TEST</span><h2>记忆复测</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <div class="retest-panel" id="retestPanel"></div>
-              </div>
-            </section>
-
-            <section class="stats-card" data-stats-card="weekly" data-category="progress" data-size="lg">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整本周学习报告的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>WEEKLY REPORT</span><h2>本周学习报告</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <div class="weekly-goals">
-                  <label class="weekly-goal">
-                    <span>精读次数<small>次 / 周</small></span>
-                    <input id="weeklyGoalSessions" type="number" min="0" max="99" value="3">
-                  </label>
-                  <label class="weekly-goal">
-                    <span>学习时间<small>分钟 / 周</small></span>
-                    <input id="weeklyGoalMinutes" type="number" min="0" max="999" value="120">
-                  </label>
-                  <label class="weekly-goal">
-                    <span>词汇复习<small>个 / 周</small></span>
-                    <input id="weeklyGoalVocab" type="number" min="0" max="999" value="40">
-                  </label>
-                  <button class="primary-button" id="saveWeeklyGoals" type="button">保存目标</button>
+          <section class="learning-map-panel learning-overview-panel" id="learningOverviewPanel"
+                   role="tabpanel" aria-labelledby="learningOverviewTab"
+                   data-learning-surface-panel="overview">
+            <section class="learning-command" aria-labelledby="learningNextHeading">
+              <div class="learning-command-main">
+                <div class="learning-command-meta">
+                  <span>TODAY'S ROUTE</span>
+                  <span id="learningPlanProgress">正在读取今日路线</span>
                 </div>
+                <div class="learning-next-step" id="learningNextStep" aria-live="polite">
+                  <span class="learning-next-label">下一步</span>
+                  <h2 id="learningNextHeading">正在安排今日学习…</h2>
+                  <p>学习计划会根据到期复习、未完成精读和错题自动生成。</p>
+                </div>
+                <div class="learning-route-track" id="learningRouteTrack" aria-label="今日学习路线"></div>
+              </div>
+
+              <aside class="learning-level-stage" aria-label="等级与经验">
+                <div class="learning-stage-heading">
+                  <div>
+                    <span>GROWTH COORDINATE</span>
+                    <h2>成长坐标</h2>
+                  </div>
+                  <small>会随每次有效学习前进</small>
+                </div>
+                <div class="level-overview-row" id="learningLevelRow"></div>
+              </aside>
+            </section>
+
+            <section class="learning-progress-section" aria-labelledby="learningProgressHeading">
+              <header class="learning-section-heading">
+                <span class="learning-section-number" aria-hidden="true">01</span>
+                <div>
+                  <span>PROGRESS PULSE</span>
+                  <h2 id="learningProgressHeading">进度脉搏</h2>
+                  <p>四个信号足够判断当前学习是否在前进。</p>
+                </div>
+                <p class="learning-generated-at" id="learningGeneratedAt"></p>
+              </header>
+              <div class="learning-summary-grid" id="learningSummary">
+                <div class="learning-summary-skeleton">正在汇总学习进度…</div>
+              </div>
+            </section>
+
+            <div class="learning-momentum-grid">
+              <section class="learning-surface learning-rhythm" aria-labelledby="learningRhythmHeading">
+                <header class="learning-surface-heading">
+                  <div>
+                    <span>RECENT RHYTHM</span>
+                    <h2 id="learningRhythmHeading">最近 30 天学习节奏</h2>
+                  </div>
+                  <small>按每天有学习记录的篇目统计</small>
+                </header>
+                <div class="learning-trail-chart" id="learningTrend"></div>
+              </section>
+
+              <section class="learning-surface learning-weekly" aria-labelledby="learningWeeklyHeading">
+                <header class="learning-surface-heading">
+                  <div>
+                    <span>WEEKLY COMPASS</span>
+                    <h2 id="learningWeeklyHeading">本周学习报告</h2>
+                  </div>
+                </header>
                 <div class="weekly-report" id="weeklyReport"></div>
+                <details class="weekly-goal-editor">
+                  <summary>调整本周目标</summary>
+                  <div class="weekly-goals">
+                    <label class="weekly-goal">
+                      <span>精读次数<small>次 / 周</small></span>
+                      <input id="weeklyGoalSessions" type="number" min="0" max="99" value="3">
+                    </label>
+                    <label class="weekly-goal">
+                      <span>学习分钟<small>分钟 / 周</small></span>
+                      <input id="weeklyGoalMinutes" type="number" min="0" max="999" value="120">
+                    </label>
+                    <label class="weekly-goal">
+                      <span>词汇复习<small>个 / 周</small></span>
+                      <input id="weeklyGoalVocab" type="number" min="0" max="999" value="40">
+                    </label>
+                    <button class="primary-button" id="saveWeeklyGoals" type="button">保存目标</button>
+                  </div>
+                </details>
                 <div class="weekly-guidance" id="weeklyGuidance"></div>
+              </section>
+            </div>
+
+            <section class="learning-diagnosis-section" aria-labelledby="learningDiagnosisHeading">
+              <header class="learning-section-heading">
+                <span class="learning-section-number" aria-hidden="true">02</span>
+                <div>
+                  <span>LEARNING DIAGNOSIS</span>
+                  <h2 id="learningDiagnosisHeading">学习诊断</h2>
+                  <p>把错题、正确率和语言盲点放在一起，决定下一步练什么。</p>
+                </div>
+              </header>
+
+              <div class="learning-diagnosis-grid">
+                <article class="learning-surface learning-accuracy">
+                  <header class="learning-surface-heading">
+                    <div>
+                      <span>ACCURACY BY TYPE</span>
+                      <h3>题型正确率 · 近 7 天</h3>
+                    </div>
+                    <small>点击原文可继续练习</small>
+                  </header>
+                  <div class="type-accuracy-chart" id="typeAccuracyChart"></div>
+                  <div class="learning-inline-heading">
+                    <h4>练习构成</h4>
+                    <span>总量与当前正确率</span>
+                  </div>
+                  <div class="practice-chart" id="learningPracticeChart"></div>
+                </article>
+
+                <article class="learning-surface learning-mistakes">
+                  <header class="learning-surface-heading">
+                    <div>
+                      <span>REPEATED MISTAKES</span>
+                      <h3>反复练错</h3>
+                    </div>
+                    <small>优先处理跨文章重复出现的问题</small>
+                  </header>
+                  <div class="insight-list" id="repeatedMistakes"></div>
+                </article>
+              </div>
+
+              <details class="learning-signal-drawer">
+                <summary>
+                  <span>
+                    <strong>展开更多学习信号</strong>
+                    <small>文章完成结构、高频未掌握、写作升级与低复现表达</small>
+                  </span>
+                  <svg aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                </summary>
+                <div class="learning-signal-grid">
+                  <article>
+                    <header>
+                      <span>READING DISTRIBUTION</span>
+                      <h3>文章完成分布</h3>
+                    </header>
+                    <div class="completion-chart" id="learningCompletionChart"></div>
+                  </article>
+                  <article>
+                    <header>
+                      <span>REPEATED, NOT YET MASTERED</span>
+                      <h3>高频但未掌握</h3>
+                    </header>
+                    <div class="insight-list" id="highFrequencyUnmastered"></div>
+                  </article>
+                  <article>
+                    <header>
+                      <span>WRITING UPGRADES</span>
+                      <h3>跨文章写作表达</h3>
+                    </header>
+                    <div class="insight-list" id="writingExpressions"></div>
+                  </article>
+                  <article>
+                    <header>
+                      <span>RARE REPETITION</span>
+                      <h3>已掌握但复现少</h3>
+                    </header>
+                    <div class="insight-list" id="masteredRare"></div>
+                  </article>
+                </div>
+              </details>
+            </section>
+
+            <section class="learning-growth-section" aria-labelledby="learningGrowthHeading">
+              <header class="learning-section-heading">
+                <span class="learning-section-number" aria-hidden="true">03</span>
+                <div>
+                  <span>LONG GAME</span>
+                  <h2 id="learningGrowthHeading">成长与复查</h2>
+                  <p>成就是里程碑，记忆复测负责把已经学过的内容留下来。</p>
+                </div>
+              </header>
+              <div class="learning-growth-grid">
+                <article class="learning-surface learning-achievements">
+                  <header class="learning-surface-heading">
+                    <div>
+                      <span>ACHIEVEMENTS</span>
+                      <h3>成长里程碑</h3>
+                    </div>
+                  </header>
+                  <div class="achievement-grid" id="achievementsPanel"></div>
+                </article>
+                <article class="learning-surface learning-retest">
+                  <header class="learning-surface-heading">
+                    <div>
+                      <span>SPACED RE-TEST</span>
+                      <h3>记忆复测</h3>
+                    </div>
+                  </header>
+                  <div class="retest-panel" id="retestPanel"></div>
+                </article>
               </div>
             </section>
 
-            <section class="stats-card" data-stats-card="trend" data-category="progress" data-size="lg">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整最近 30 天趋势的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>RECENT RHYTHM</span><h2>最近 30 天学习节奏</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <p class="stats-card-note" id="learningGeneratedAt"></p>
-                <div class="trend-chart" id="learningTrend"></div>
+            <p class="learning-privacy">
+              <strong>本机统计</strong>
+              浏览器进度摘要只发送给 127.0.0.1 服务参与聚合，不上传到任何第三方。
+            </p>
+          </section>
+
+          <section class="learning-map-panel learning-library-panel" id="learningLibraryPanel"
+                   role="tabpanel" aria-labelledby="learningLibraryTab" hidden
+                   data-learning-surface-panel="library">
+            <header class="learning-library-header">
+              <div>
+                <span>LEARNING ASSETS</span>
+                <h2>学过的，都留在这里。</h2>
+                <p>词汇、句型、问答和批注按用途分开。需要时再展开，主视图不再同时争抢注意力。</p>
               </div>
-            </section>
+              <button class="secondary-button" type="button" id="learningLibraryRefresh">
+                <svg aria-hidden="true"><use href="#i-refresh"/></svg>
+                同步知识库
+              </button>
+            </header>
 
-            <section class="stats-card" data-stats-card="accuracy" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整题型正确率的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>ACCURACY BY TYPE</span><h2>题型正确率 · 近 7 天</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body"><div class="type-accuracy-chart" id="typeAccuracyChart"></div></div>
-            </section>
+            <div class="learning-library-tabs" role="tablist" aria-label="知识库分类">
+              <button class="active" id="learningTabVocabulary" type="button" role="tab"
+                      aria-selected="true" aria-controls="learningPanelVocabulary" tabindex="0"
+                      data-learning-library-tab="vocabulary">
+                <svg aria-hidden="true"><use href="#i-book"/></svg>
+                词汇
+                <span id="learningVocabCount">0</span>
+              </button>
+              <button id="learningTabPatterns" type="button" role="tab"
+                      aria-selected="false" aria-controls="learningPanelPatterns" tabindex="-1"
+                      data-learning-library-tab="patterns">
+                <svg aria-hidden="true"><use href="#i-layers"/></svg>
+                句型
+                <span id="learningPatternCount">0</span>
+              </button>
+              <button id="learningTabConversations" type="button" role="tab"
+                      aria-selected="false" aria-controls="learningPanelConversations" tabindex="-1"
+                      data-learning-library-tab="conversations">
+                <svg aria-hidden="true"><use href="#i-spark"/></svg>
+                对话
+                <span id="learningConversationCount">0</span>
+              </button>
+              <button id="learningTabAnnotations" type="button" role="tab"
+                      aria-selected="false" aria-controls="learningPanelAnnotations" tabindex="-1"
+                      data-learning-library-tab="annotations">
+                <svg aria-hidden="true"><use href="#i-pen"/></svg>
+                批注
+                <span id="learningAnnotationCount">0</span>
+              </button>
+            </div>
 
-            <section class="stats-card" data-stats-card="practice" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整练习类型的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>PRACTICE MIX</span><h2>练习类型分布</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body"><div class="practice-chart" id="learningPracticeChart"></div></div>
-            </section>
+            <div class="learning-library-panels">
+              <section class="learning-library-panel-content" id="learningPanelVocabulary"
+                       role="tabpanel" aria-labelledby="learningTabVocabulary" tabindex="0"
+                       data-learning-library-panel="vocabulary">
+                <header class="learning-library-panel-heading">
+                  <div>
+                    <span>VOCABULARY CARDS</span>
+                    <h3>词汇本</h3>
+                    <p>从跨文章复现的语境开始，找到最值得优先掌握的表达。</p>
+                  </div>
+                  <div class="learning-library-primary-actions">
+                    <button class="secondary-button" id="statsOpenNotebook" type="button">打开完整词汇本</button>
+                    <button class="primary-button" id="statsVocabularyReview" type="button">开始复习</button>
+                  </div>
+                </header>
 
-            <section class="stats-card" data-stats-card="completion" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整文章完成分布的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>READING DISTRIBUTION</span><h2>文章完成分布</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body"><div class="completion-chart" id="learningCompletionChart"></div></div>
-            </section>
-
-            <section class="stats-card" data-stats-card="highFrequency" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整高频但未掌握的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>REPEATED, NOT YET MASTERED</span><h2>高频但未掌握</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body"><div class="insight-list" id="highFrequencyUnmastered"></div></div>
-            </section>
-
-            <section class="stats-card" data-stats-card="writing" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整写作升级表达的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>WRITING UPGRADES</span><h2>跨文章写作表达</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body"><div class="insight-list" id="writingExpressions"></div></div>
-            </section>
-
-            <section class="stats-card" data-stats-card="mastered" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整已掌握但复现少的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>RARE REPETITION</span><h2>已掌握但复现少</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body"><div class="insight-list" id="masteredRare"></div></div>
-            </section>
-
-            <section class="stats-card" data-stats-card="mistakes" data-category="progress" data-size="md">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整反复练错的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>REPEATED MISTAKES</span><h2>反复练错</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body"><div class="insight-list" id="repeatedMistakes"></div></div>
-            </section>
-
-            <section class="stats-card" data-stats-card="vocabulary" data-category="assets" data-size="lg">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整词汇本的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>VOCABULARY CARDS</span><h2>词汇本</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
                 <div class="vocabulary-tools">
                   <div class="vocabulary-search-block">
                     <span class="vocabulary-search-label">搜索词汇与语境</span>
@@ -888,90 +994,90 @@
                         </select>
                       </label>
                     </div>
-                    <div class="vocabulary-action-group">
-                      <button class="secondary-button" id="statsOpenNotebook" type="button">词汇本</button>
-                      <button class="secondary-button" id="statsVocabularyReview" type="button">开始复习</button>
-                      <button class="secondary-button" id="exportVocabulary" type="button">
-                        <svg><use href="#i-download"/></svg>
-                        导出 TSV
-                      </button>
-                    </div>
+                    <button class="secondary-button" id="exportVocabulary" type="button">
+                      <svg aria-hidden="true"><use href="#i-download"/></svg>
+                      导出 TSV
+                    </button>
                   </div>
                 </div>
-                <div class="stats-nested-grid" id="vocabularyCardGrid"></div>
+                <div class="learning-asset-grid stats-nested-grid" id="vocabularyCardGrid"></div>
                 <div class="jobs-empty" id="vocabularyEmpty" hidden>
                   <span class="empty-illus illus-vocab illus-sm" aria-hidden="true"></span>
                   <strong>还没有可展示的词汇</strong>
                   <p>在精读页收藏表达，或完成几篇精读后回来查看跨文章词汇卡片。</p>
                 </div>
                 <div class="vocabulary-pagination" id="vocabularyPagination" hidden></div>
-              </div>
-            </section>
+              </section>
 
-            <section class="stats-card" data-stats-card="patterns" data-category="assets" data-size="lg">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整句型收藏的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>PATTERN COLLECTION</span><h2>句型收藏</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <div class="stats-nested-grid" id="statsPatternGrid"></div>
+              <section class="learning-library-panel-content" id="learningPanelPatterns"
+                       role="tabpanel" aria-labelledby="learningTabPatterns" tabindex="0" hidden
+                       data-learning-library-panel="patterns">
+                <header class="learning-library-panel-heading">
+                  <div>
+                    <span>PATTERN COLLECTION</span>
+                    <h3>句型收藏</h3>
+                    <p>把值得迁移的句式练到能独立仿写。</p>
+                  </div>
+                  <button class="secondary-button" type="button" data-stats-open-patterns>
+                    管理全部句型
+                    <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+                  </button>
+                </header>
+                <div class="learning-asset-grid stats-nested-grid" id="statsPatternGrid"></div>
                 <div class="jobs-empty" id="statsPatternEmpty" hidden>
                   <span class="empty-illus illus-patterns illus-sm" aria-hidden="true"></span>
                   <strong>还没有收藏的句型</strong>
                   <p>在精读页语法卡片上点击“收藏句式”，这里会显示可仿写的模板。</p>
                 </div>
-              </div>
-            </section>
+              </section>
 
-            <section class="stats-card" data-stats-card="qa" data-category="insights" data-size="lg">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整 AI 对话历史的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>AI CONVERSATIONS</span><h2>AI 对话历史</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <div class="stats-nested-grid" id="statsQaList"></div>
+              <section class="learning-library-panel-content" id="learningPanelConversations"
+                       role="tabpanel" aria-labelledby="learningTabConversations" tabindex="0" hidden
+                       data-learning-library-panel="conversations">
+                <header class="learning-library-panel-heading">
+                  <div>
+                    <span>AI CONVERSATIONS</span>
+                    <h3>AI 对话</h3>
+                    <p>把曾经追问过的论证、语境和表达重新接上。</p>
+                  </div>
+                  <button class="secondary-button" type="button" data-stats-open-conversations>
+                    打开完整对话
+                    <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+                  </button>
+                </header>
+                <div class="learning-asset-grid stats-nested-grid" id="statsQaList"></div>
                 <div class="vocabulary-pagination stats-feed-pagination" id="statsQaPagination" hidden></div>
                 <div class="jobs-empty" id="statsQaEmpty" hidden>
                   <span class="empty-illus illus-chat illus-sm" aria-hidden="true"></span>
                   <strong>还没有 AI 问答</strong>
                   <p>在精读页点击“AI 问答”，对话会自动保存在这里。</p>
                 </div>
-                <div class="stats-card-footer-actions">
-                  <button class="secondary-button" type="button" data-stats-open-conversations>
-                    <svg aria-hidden="true"><use href="#i-arrow"/></svg>
-                    打开完整 AI 对话
-                  </button>
-                </div>
-              </div>
-            </section>
+              </section>
 
-            <section class="stats-card" data-stats-card="annotations" data-category="insights" data-size="lg">
-              <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整批注的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
-                <div class="stats-card-heading"><span>ANNOTATIONS</span><h2>批注</h2></div>
-                <div class="stats-card-tools"></div>
-              </header>
-              <div class="stats-card-body">
-                <div class="stats-nested-grid" id="statsAnnotationList"></div>
+              <section class="learning-library-panel-content" id="learningPanelAnnotations"
+                       role="tabpanel" aria-labelledby="learningTabAnnotations" tabindex="0" hidden
+                       data-learning-library-panel="annotations">
+                <header class="learning-library-panel-heading">
+                  <div>
+                    <span>ANNOTATIONS</span>
+                    <h3>批注</h3>
+                    <p>回看证据、转折和疑问，把阅读痕迹变成自己的判断。</p>
+                  </div>
+                  <button class="secondary-button" type="button" data-stats-open-insights>
+                    查看全部批注
+                    <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+                  </button>
+                </header>
+                <div class="learning-asset-grid stats-nested-grid" id="statsAnnotationList"></div>
                 <div class="vocabulary-pagination stats-feed-pagination" id="statsAnnotationPagination" hidden></div>
                 <div class="jobs-empty" id="statsAnnotationEmpty" hidden>
                   <span class="empty-illus illus-notes illus-sm" aria-hidden="true"></span>
                   <strong>还没有批注</strong>
                   <p>在精读页选中原文写笔记，批注会汇总到这里。</p>
                 </div>
-                <div class="stats-card-footer-actions">
-                  <button class="secondary-button" type="button" data-stats-open-insights>
-                    <svg aria-hidden="true"><use href="#i-arrow"/></svg>
-                    查看全部批注
-                  </button>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <p class="learning-privacy"><strong>本机统计</strong> · 浏览器进度摘要只发送给 127.0.0.1 服务参与聚合，不上传到任何第三方。</p>
+              </section>
+            </div>
+          </section>
         </div>
       </section>
 
@@ -1471,7 +1577,7 @@
               <div class="settings-field-grid">
                 <div class="field">
                   <span>默认解析程度</span>
-                  <select id="defaultAnalysisDepth">
+                  <select id="defaultAnalysisDepth" aria-label="默认解析程度">
                     <option value="basic">基础 · 逐句讲透，补充基础用法与背景</option>
                     <option value="standard">标准 · 精讲重点，讲清用法与迁移</option>
                     <option value="advanced">高阶 · 深讲论证、语域与语境延伸</option>

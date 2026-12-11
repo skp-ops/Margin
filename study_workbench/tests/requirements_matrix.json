@@ -89,23 +89,23 @@
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning dashboard cards can be moved and collapsed and persist after reload",
+          "id": "tests/browser/workbench.spec.js::learning map keeps its fixed information order after reload",
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning dashboard packs cards tightly without overlaps and keeps scroll position when adjusting",
+          "id": "tests/browser/workbench.spec.js::learning map sections remain in normal flow without overlap or horizontal overflow",
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning dashboard cards can be freely resized by dragging the corner handle",
+          "id": "tests/browser/workbench.spec.js::learning map keeps the daily route and knowledge library on mobile without horizontal overflow",
           "state": "passing"
         },
         {
-          "id": "tests/browser/workbench.spec.js::learning map uses the level showcase and keeps compact vocabulary and weekly toolbars",
+          "id": "tests/browser/workbench.spec.js::learning map keeps the level showcase, vocabulary search, and weekly goals focused",
           "state": "passing"
         },
         {
-          "id": "tests/browser/accessibility.spec.js::customizable learning dashboard passes WCAG A/AA automated checks",
+          "id": "tests/browser/accessibility.spec.js::learning map overview and knowledge library pass WCAG A/AA automated checks",
           "state": "passing"
         }
       ]

@@ -177,7 +177,7 @@ test("tablet landing keeps the hero compact and exposes today's plan", async ({ 
   expect(metrics.todayTop).toBeLessThan(metrics.viewportHeight);
 });
 
-test("learning map supports fluid freeform drag, resize, keyboard movement, and undo", async ({
+test("learning map presents a fixed daily route and separates knowledge by task", async ({
   page,
 }) => {
   const errors = [];
@@ -185,71 +185,32 @@ test("learning map supports fluid freeform drag, resize, keyboard movement, and 
   await page.setViewportSize({ width: 1440, height: 1100 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
-  await expect(page.locator("#statsGrid")).toHaveClass(/is-ready/);
-  await page.locator('[data-stats-layout-mode="free"]').click();
-  await expect(page.locator("#statsGrid")).toHaveClass(/is-free/);
-
-  const card = page.locator('[data-stats-card="level"]');
-  const header = card.locator(".stats-card-heading");
-  const before = {
-    x: Number(await card.getAttribute("data-layout-x")),
-    y: Number(await card.getAttribute("data-layout-y")),
-    width: Number(await card.getAttribute("data-layout-w")),
-    height: Number(await card.getAttribute("data-layout-h")),
-  };
-  const headerBox = await header.boundingBox();
-  await page.mouse.move(headerBox.x + 36, headerBox.y + 18);
-  await page.mouse.down();
-  await page.mouse.move(headerBox.x + 116, headerBox.y + 86, { steps: 10 });
-  await page.mouse.up();
-
-  await expect
-    .poll(async () => Number(await card.getAttribute("data-layout-x")))
-    .toBeGreaterThan(before.x);
-  await expect
-    .poll(async () => Number(await card.getAttribute("data-layout-y")))
-    .toBeGreaterThan(before.y);
-
-  const handle = card.locator("[data-stats-resize]");
-  const resizedBefore = {
-    width: Number(await card.getAttribute("data-layout-w")),
-    height: Number(await card.getAttribute("data-layout-h")),
-  };
-  const handleBox = await handle.boundingBox();
-  await page.mouse.move(
-    handleBox.x + handleBox.width / 2,
-    handleBox.y + handleBox.height / 2
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  await expect(page.locator("#learningOverviewTab")).toHaveAttribute(
+    "aria-selected",
+    "true"
   );
-  await page.mouse.down();
-  await page.mouse.move(
-    handleBox.x + handleBox.width / 2 + 72,
-    handleBox.y + handleBox.height / 2 + 48,
-    { steps: 10 }
+  await expect(page.locator("#learningNextHeading")).not.toHaveText(
+    "正在安排今日学习…"
   );
-  await page.mouse.up();
-  await expect
-    .poll(async () => Number(await card.getAttribute("data-layout-w")))
-    .toBeGreaterThan(resizedBefore.width);
-  await expect
-    .poll(async () => Number(await card.getAttribute("data-layout-h")))
-    .toBeGreaterThan(resizedBefore.height);
+  await expect(page.locator("#learningRouteTrack .learning-route-stop").first()).toBeVisible();
+  await expect(page.locator("#statsGrid")).toHaveCount(0);
+  await expect(page.locator("[data-stats-layout-mode]")).toHaveCount(0);
+  await expect(page.locator(".stats-drag-handle")).toHaveCount(0);
 
-  const resizedAfter = Number(await card.getAttribute("data-layout-w"));
-  const keyboardStart = Number(await card.getAttribute("data-layout-x"));
-  await card.locator("[data-stats-drag]").focus();
+  await page.locator("#learningLibraryTab").click();
+  await expect(page.locator("#learningLibraryPanel")).toBeVisible();
+  await expect(page.locator("#learningPanelVocabulary")).toBeVisible();
+  await expect(page.locator("#statsQaList")).toBeHidden();
+  await page.locator("#learningTabVocabulary").focus();
   await page.keyboard.press("ArrowRight");
-  await expect
-    .poll(async () => Number(await card.getAttribute("data-layout-x")))
-    .toBeGreaterThan(keyboardStart);
+  await expect(page.locator("#learningTabPatterns")).toBeFocused();
+  await expect(page.locator("#learningPanelPatterns")).toBeVisible();
+  await expect(page.locator("#learningPanelVocabulary")).toBeHidden();
 
-  await expect(page.locator("#statsUndoLayout")).toBeVisible();
-  await page.locator("#statsUndoLayout").click();
-  await expect
-    .poll(async () => Number(await card.getAttribute("data-layout-w")))
-    .toBe(resizedAfter);
-
-  await page.locator('[data-stats-layout-mode="smart"]').click();
-  await expect(page.locator("#statsGrid")).not.toHaveClass(/is-free/);
+  await page.locator("#learningOverviewTab").click();
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  await expect(page.locator("#learningLibraryPanel")).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -1268,6 +1229,7 @@ test("mobile command palette uses the full viewport without horizontal overflow"
   await waitForStartup(page);
   await page.click("#openCommandPalette");
   await expect(page.locator("#commandPaletteDialog")).toBeVisible();
+  await page.waitForTimeout(220);
   const dimensions = await page.evaluate(() => {
     const dialog = document.querySelector("#commandPaletteDialog").getBoundingClientRect();
     return {
@@ -1586,6 +1548,7 @@ test("weekly goals save and render the local guidance report", async ({ page }) 
   });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
+  await page.locator(".weekly-goal-editor summary").click();
   await expect(page.locator("#weeklyGoalSessions")).toBeVisible();
   await page.fill("#weeklyGoalSessions", "5");
   const requestPromise = page.waitForRequest(
@@ -1595,7 +1558,7 @@ test("weekly goals save and render the local guidance report", async ({ page }) 
   );
   await page.click("#saveWeeklyGoals");
   await requestPromise;
-  await expect(page.locator("#weeklyGuidance")).toContainText("1/3");
+  await expect(page.locator("#weeklyReport")).toContainText("1 / 3 篇");
 });
 
 test("data center shows diagnostics and migration controls", async ({ page }) => {
@@ -2115,38 +2078,32 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
   });
   await page.click("#learningStatsButton");
   await expect(page.locator("#learningView")).toBeVisible();
-  const toolbarOrder = await page.evaluate(() => {
-    const toolbar = document.querySelector(".stats-toolbar-actions");
-    return [...toolbar.children].map((element) => element.className);
-  });
-  expect(toolbarOrder[0]).toContain("stats-toolbar-utility-actions");
-  expect(toolbarOrder[1]).toContain("stats-layout-switch");
-  const toolbarPositions = await page.evaluate(() => {
-    const reset = document.querySelector("#resetStatsLayout").getBoundingClientRect();
-    const refresh = document.querySelector("#refreshLearningStats").getBoundingClientRect();
-    const layout = document.querySelector(".stats-layout-switch").getBoundingClientRect();
-    return {
-      resetRight: reset.right,
-      refreshRight: refresh.right,
-      layoutLeft: layout.left,
-    };
-  });
-  expect(toolbarPositions.resetRight).toBeLessThanOrEqual(toolbarPositions.layoutLeft);
-  expect(toolbarPositions.refreshRight).toBeLessThanOrEqual(toolbarPositions.layoutLeft);
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  await expect(page.locator("#learningSummary .learning-summary-card")).toHaveCount(4);
+  await expect(page.locator("#learningNextHeading")).toContainText("复习");
   await expect(
     page.locator("#openNotebook, #openPatterns, #openInsightsBoard")
   ).toHaveCount(0);
-  await expect(page.locator("#statsGrid .stats-card")).toHaveCount(17);
   await expect(page.locator("#vocabularyCardGrid .vocab-card")).toHaveCount(2);
   await expect(page.locator("#statsPatternGrid .stats-pattern-card")).toHaveCount(1);
   await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(1);
   await expect(page.locator("#statsAnnotationList .stats-annotation-card")).toHaveCount(1);
+  await page.locator("#learningLibraryTab").click();
+  await expect(page.locator("#learningPanelVocabulary")).toBeVisible();
   const statsLocateAnnotation = page.locator(
     "#statsAnnotationList [data-stats-annotation-open]"
   );
-  await expect(statsLocateAnnotation).toHaveAccessibleName("打开并定位批注");
+  await expect(statsLocateAnnotation).toHaveAttribute(
+    "aria-label",
+    "打开并定位批注"
+  );
   await expect(statsLocateAnnotation).toHaveText("");
+  await page.locator('[data-learning-library-tab="annotations"]').click();
+  await expect(page.locator("#learningPanelAnnotations")).toBeVisible();
+  await expect(statsLocateAnnotation).toHaveAccessibleName("打开并定位批注");
   await expect(statsLocateAnnotation.locator("svg")).toBeVisible();
+  await page.locator('[data-learning-library-tab="vocabulary"]').click();
+  await expect(page.locator("#learningPanelVocabulary")).toBeVisible();
   const mitigateCard = page.locator("#vocabularyCardGrid .vocab-card", { hasText: "mitigate" });
   await expect(mitigateCard.getByRole("button", { name: "书面表达" })).toBeVisible();
   await expect(mitigateCard.getByRole("button", { name: "口语表达" })).toBeVisible();
@@ -2175,7 +2132,9 @@ test("learning dashboard consolidates vocabulary cards, patterns, conversations,
   const sageCard = page.locator("#vocabularyCardGrid .vocab-card", { hasText: "sage" });
   await expect(sageCard).toBeVisible();
   await expect(page.locator("[data-stats-vocab-notebook]")).toHaveCount(0);
-  await expect(page.locator("#statsOpenNotebook")).toHaveAccessibleName("词汇本");
+  await expect(page.locator("#statsOpenNotebook")).toHaveAccessibleName(
+    "打开完整词汇本"
+  );
   await page.locator("#statsOpenNotebook").click();
   await expect(page.locator("#notebookView")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("#/notebook");
@@ -2260,6 +2219,7 @@ test("learning map paginates conversations and annotations while leading with an
   });
 
   await page.click("#learningStatsButton");
+  await page.locator("#learningLibraryTab").click();
   await expect(page.locator("#statsQaList .stats-qa-card")).toHaveCount(12);
   await expect(
     page.locator("#statsAnnotationList .stats-annotation-card")
@@ -2269,9 +2229,11 @@ test("learning map paginates conversations and annotations while leading with an
     "1–12 / 共 13 条"
   );
   await expect(
-    page.locator('[data-stats-card="qa"] [data-stats-open-conversations]')
-  ).toHaveText(/打开完整 AI 对话/);
+    page.locator('#learningPanelConversations [data-stats-open-conversations]')
+  ).toHaveText(/打开完整对话/);
 
+  await page.locator('[data-learning-library-tab="annotations"]').click();
+  await expect(page.locator("#learningPanelAnnotations")).toBeVisible();
   const firstAnnotation = page
     .locator("#statsAnnotationList .stats-annotation-card")
     .first();
@@ -2281,6 +2243,8 @@ test("learning map paginates conversations and annotations while leading with an
     firstAnnotationText.indexOf("Annotation evidence 0")
   );
 
+  await page.locator('[data-learning-library-tab="conversations"]').click();
+  await expect(page.locator("#learningPanelConversations")).toBeVisible();
   await page
     .locator('#statsQaPagination [data-stats-feed-page="2"]')
     .click();
@@ -2288,6 +2252,8 @@ test("learning map paginates conversations and annotations while leading with an
   await expect(page.locator("#statsQaList")).toContainText("分页问题 12");
   expect(offsets.conversations).toContain(12);
 
+  await page.locator('[data-learning-library-tab="annotations"]').click();
+  await expect(page.locator("#learningPanelAnnotations")).toBeVisible();
   await page
     .locator('#statsAnnotationPagination [data-stats-feed-page="2"]')
     .click();
@@ -2300,157 +2266,103 @@ test("learning map paginates conversations and annotations while leading with an
   expect(offsets.annotations).toContain(12);
 });
 
-test("learning dashboard cards can be moved and collapsed and persist after reload", async ({ page }) => {
+test("learning map keeps its fixed information order after reload", async ({ page }) => {
   await waitForStartup(page);
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid");
-  const overview = page.locator('[data-stats-card="overview"]');
-  await overview.locator('[data-stats-move="1"]').click();
-  await overview.locator("[data-stats-collapse]").click();
-  await expect(overview).toHaveAttribute("data-span", "12");
-  await expect(overview).toHaveClass(/is-collapsed/);
-  await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
-    "data-stats-card",
-    "level"
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  const overviewOrder = await page.evaluate(() =>
+    [...document.querySelector("#learningOverviewPanel").children]
+      .filter((element) => !element.hidden)
+      .map((element) => element.className)
   );
+  expect(overviewOrder[0]).toContain("learning-command");
+  expect(overviewOrder[1]).toContain("learning-progress-section");
+  expect(overviewOrder[2]).toContain("learning-momentum-grid");
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator("#articleList .article-item").first()).toBeVisible();
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid");
-  const restored = page.locator('[data-stats-card="overview"]');
-  await expect(restored).toHaveAttribute("data-span", "12");
-  await expect(restored).toHaveClass(/is-collapsed/);
-  await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
-    "data-stats-card",
-    "level"
-  );
-  await page.click("#resetStatsLayout");
-  await expect(page.locator("#statsGrid .stats-card").nth(0)).toHaveAttribute(
-    "data-stats-card",
-    "overview"
-  );
-  await expect(restored).toHaveAttribute("data-span", "12");
-  await expect(restored).not.toHaveClass(/is-collapsed/);
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  await expect(page.locator("#learningSummary .learning-summary-card")).toHaveCount(4);
+  await expect(page.locator(".stats-drag-handle, [data-stats-resize]")).toHaveCount(0);
 });
 
-test("learning dashboard packs cards tightly without overlaps and keeps scroll position when adjusting", async ({ page }) => {
+test("learning map sections remain in normal flow without overlap or horizontal overflow", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 1000 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid.is-ready");
-  await page.waitForTimeout(600);
+  await expect(page.locator("#learningSummary .learning-summary-card")).toHaveCount(4);
+  await page.waitForTimeout(300);
   const layout = await page.evaluate(() => {
-    const grid = document.querySelector("#statsGrid");
-    const gridRect = grid.getBoundingClientRect();
-    const cards = [...grid.querySelectorAll(".stats-card:not(.is-filtered-out)")].map(
-      (card) => {
-        const rect = card.getBoundingClientRect();
-        return {
-          id: card.dataset.statsCard,
-          left: rect.left - gridRect.left,
-          right: rect.right - gridRect.left,
-          top: rect.top - gridRect.top,
-          bottom: rect.bottom - gridRect.top,
-        };
-      }
-    );
+    const overview = document.querySelector("#learningOverviewPanel");
+    const sections = [...overview.children]
+      .filter((element) => !element.hidden && element.getBoundingClientRect().height)
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom };
+      });
     let overlaps = 0;
-    for (let left = 0; left < cards.length; left += 1) {
-      for (let right = left + 1; right < cards.length; right += 1) {
-        const a = cards[left];
-        const b = cards[right];
-        const horizontal = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-        const vertical = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-        if (horizontal > 1 && vertical > 1) overlaps += 1;
+    for (let left = 0; left < sections.length; left += 1) {
+      for (let right = left + 1; right < sections.length; right += 1) {
+        const vertical =
+          Math.min(sections[left].bottom, sections[right].bottom) -
+          Math.max(sections[left].top, sections[right].top);
+        if (vertical > 2) overlaps += 1;
       }
     }
     return {
       overlaps,
-      gridHeight: gridRect.height,
-      maxBottom: Math.max(...cards.map((card) => card.bottom)),
-      gridPosition: getComputedStyle(grid).position,
-      cardPosition: getComputedStyle(grid.querySelector(".stats-card")).position,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: document.documentElement.clientWidth,
+      canvasWidth: document.querySelector("#learningMapCanvas").scrollWidth,
+      canvasClientWidth: document.querySelector("#learningMapCanvas").clientWidth,
     };
   });
-  expect(layout.gridPosition).toBe("relative");
-  expect(layout.cardPosition).toBe("absolute");
   expect(layout.overlaps).toBe(0);
-  expect(Math.abs(layout.gridHeight - layout.maxBottom)).toBeLessThanOrEqual(3);
+  expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+  expect(layout.canvasWidth).toBeLessThanOrEqual(layout.canvasClientWidth + 1);
 
-  await page.evaluate(() =>
-    document.querySelector('[data-stats-card="trend"]').scrollIntoView({ block: "center" })
-  );
-  await page.waitForTimeout(250);
-  const before = await page.evaluate(
-    () => document.querySelector("#learningView").scrollTop
-  );
-  expect(before).toBeGreaterThan(100);
-  await page.evaluate(() => {
-    document.querySelector('[data-stats-card="overview"] [data-stats-size]').click();
-  });
-  await page.waitForTimeout(250);
-  const afterSize = await page.evaluate(
-    () => document.querySelector("#learningView").scrollTop
-  );
-  expect(Math.abs(afterSize - before)).toBeLessThanOrEqual(2);
-  await page.evaluate(() => {
-    document.querySelector('[data-stats-card="overview"] [data-stats-collapse]').click();
-  });
-  await page.waitForTimeout(250);
-  const afterCollapse = await page.evaluate(
-    () => document.querySelector("#learningView").scrollTop
-  );
-  expect(Math.abs(afterCollapse - before)).toBeLessThanOrEqual(2);
-  await page.evaluate(() => {
-    document.querySelector('[data-stats-card="overview"] [data-stats-move="1"]').click();
-  });
-  await page.waitForTimeout(250);
-  const afterMove = await page.evaluate(
-    () => document.querySelector("#learningView").scrollTop
-  );
-  expect(Math.abs(afterMove - before)).toBeLessThanOrEqual(2);
+  const drawer = page.locator(".learning-signal-drawer");
+  await drawer.scrollIntoViewIfNeeded();
+  await drawer.locator("summary").click();
+  await expect(drawer).toHaveAttribute("open", "");
+  await expect(drawer.locator(".learning-signal-grid article")).toHaveCount(4);
 });
 
-test("learning dashboard cards can be freely resized by dragging the corner handle", async ({ page }) => {
+test("learning map keeps the daily route and knowledge library on mobile without horizontal overflow", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 1000 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid.is-ready");
-  await page.waitForTimeout(400);
-  const overview = page.locator('[data-stats-card="overview"]');
-  await expect(overview).toHaveAttribute("data-span", "12");
-  await overview.scrollIntoViewIfNeeded();
-  const handle = overview.locator("[data-stats-resize]");
-  await expect(handle).toBeVisible();
-  const box = await handle.boundingBox();
-  expect(box).not.toBeNull();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x - 130, box.y + box.height / 2, { steps: 8 });
-  await page.mouse.up();
-  await expect(overview).toHaveAttribute("data-span", /^(7|8|9|10|11)$/);
-  const persistedSpan = await overview.getAttribute("data-span");
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.locator("#articleList .article-item").first()).toBeVisible();
-  await page.click("#learningStatsButton");
-  await expect(
-    page.locator('[data-stats-card="overview"]')
-  ).toHaveAttribute("data-span", persistedSpan);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("#learningNextHeading")).toBeVisible();
+  await page.locator("#learningLibraryTab").click();
+  await expect(page.locator("#learningPanelVocabulary")).toBeVisible();
+  const dimensions = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    viewportWidth: document.documentElement.clientWidth,
+    canvasWidth: document.querySelector("#learningMapCanvas").scrollWidth,
+    canvasClientWidth: document.querySelector("#learningMapCanvas").clientWidth,
+  }));
+  expect(dimensions.documentWidth).toBeLessThanOrEqual(
+    dimensions.viewportWidth + 1
+  );
+  expect(dimensions.canvasWidth).toBeLessThanOrEqual(
+    dimensions.canvasClientWidth + 1
+  );
 });
 
-test("learning dashboard filters cards and keeps the level card", async ({ page }) => {
+test("learning map switches between overview and task-oriented library tabs", async ({ page }) => {
   await waitForStartup(page);
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid");
-  await page.click('[data-stats-filter="assets"]');
-  const visibleAssets = await page.evaluate(() =>
-    [...document.querySelectorAll("#statsGrid .stats-card")]
-      .filter((card) => !card.classList.contains("is-filtered-out"))
-      .map((card) => card.dataset.statsCard)
-  );
-  expect(visibleAssets).toEqual(["vocabulary", "patterns"]);
-  await page.click('[data-stats-filter="all"]');
   await expect(page.locator("#learningLevelRow .level-card")).toHaveCount(1);
+  await page.locator("#learningLibraryTab").click();
+  await expect(page.locator("#learningPanelVocabulary")).toBeVisible();
+  await page.locator('[data-learning-library-tab="patterns"]').click();
+  await expect(page.locator("#learningPanelPatterns")).toBeVisible();
+  await expect(page.locator("#learningPanelVocabulary")).toBeHidden();
+  await page.locator("#learningOverviewTab").click();
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  await expect(page.locator("#learningLibraryPanel")).toBeHidden();
+  await expect(page.locator('[data-stats-filter]')).toHaveCount(0);
 });
 
 test("data center migration preview calls the preview endpoint without the old missing-route error", async ({ page }) => {
@@ -2513,16 +2425,19 @@ test("data center migration preview calls the preview endpoint without the old m
   await expect(page.locator(".toast.is-error, .toast.error")).toHaveCount(0);
 });
 
-test("learning map uses the level showcase and keeps compact vocabulary and weekly toolbars", async ({ page }) => {
+test("learning map keeps the level showcase, vocabulary search, and weekly goals focused", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 1000 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid.is-ready");
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
   await expect(page.locator("#learningLevelRow .level-card")).toHaveCount(1);
+  await page.locator("#learningLibraryTab").click();
   await expect(page.locator(".vocabulary-tools .vocabulary-search")).toBeVisible();
   await expect(page.locator(".vocabulary-filter-group .vocabulary-select")).toHaveCount(2);
-  await expect(page.locator(".vocabulary-action-group #statsVocabularyReview")).toBeVisible();
-  await expect(page.locator(".vocabulary-action-group #exportVocabulary")).toBeVisible();
+  await expect(page.locator("#statsVocabularyReview")).toBeVisible();
+  await expect(page.locator("#exportVocabulary")).toBeVisible();
+  await page.locator("#learningOverviewTab").click();
+  await page.locator(".weekly-goal-editor summary").click();
   await expect(page.locator(".weekly-goals .weekly-goal")).toHaveCount(3);
   const inputTops = await page.evaluate(() =>
     [...document.querySelectorAll(".weekly-goals .weekly-goal input")].map(
@@ -2877,8 +2792,9 @@ test("learning map uses the homepage-style level showcase and makes the vocabula
   await page.setViewportSize({ width: 1400, height: 1000 });
   await waitForStartup(page);
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid.is-ready");
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
   await page.waitForTimeout(500);
+  await page.locator("#learningLibraryTab").click();
   const dimensions = await page.evaluate(() => {
     const search = document.querySelector("#vocabularySearch").getBoundingClientRect();
     return {
@@ -2888,8 +2804,12 @@ test("learning map uses the homepage-style level showcase and makes the vocabula
     };
   });
   expect(dimensions.particles).toBe(8);
-  await expect(page.locator("#learningView > .learning-scroll > h1")).toHaveClass(/sr-only/);
-  await expect(page.locator(".learning-header p")).toHaveCount(0);
+  await expect(
+    page.locator("#learningMapCanvas > .learning-map-header h1")
+  ).toBeVisible();
+  await expect(
+    page.locator("#learningMapCanvas > .learning-map-header h1")
+  ).toHaveText("学习地图");
   await expect(page.locator(".stats-layout-hint, #statsLayoutHint")).toHaveCount(0);
   expect(dimensions.searchHeight).toBeGreaterThanOrEqual(36);
   expect(dimensions.searchWidth).toBeGreaterThan(300);
@@ -3025,7 +2945,7 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
   });
 
   await page.click("#learningStatsButton");
-  await page.waitForSelector("#statsGrid");
+  await page.waitForSelector("#learningLevelRow .level-card");
   await expect(page.locator("#learningLevelRow .level-card")).toContainText("Lv.12");
   // The achievements card is a compact summary, not the full 19-item list.
   await expect(page.locator("#achievementsPanel .achievement-summary")).toContainText(

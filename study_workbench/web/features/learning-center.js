@@ -1,4 +1,142 @@
-/** Customizable learning dashboard: cards, vocabulary, patterns, QA, annotations. */
+/** Learning map knowledge library: vocabulary, patterns, QA, and annotations. */
+  const LEARNING_LIBRARY_TABS = [
+    "vocabulary",
+    "patterns",
+    "conversations",
+    "annotations",
+  ];
+
+  function setRovingTabState(buttons, activeButton) {
+    buttons.forEach((button) => {
+      const active = button === activeButton;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
+  }
+
+  window.setLearningMapSurface = function setLearningMapSurface(
+    surface,
+    { announce = false, focus = false } = {}
+  ) {
+    const next = surface === "library" ? "library" : "overview";
+    state.learningCenter.surface = next;
+    const tabs = $$("[data-learning-surface]");
+    const activeTab = tabs.find((button) => button.dataset.learningSurface === next);
+    setRovingTabState(tabs, activeTab);
+    for (const panel of $$("[data-learning-surface-panel]")) {
+      panel.hidden = panel.dataset.learningSurfacePanel !== next;
+    }
+    $("#learningOverviewPanel").hidden = next !== "overview";
+    $("#learningLibraryPanel").hidden = next !== "library";
+    if (focus && activeTab) activeTab.focus();
+    if (announce) {
+      $("#learningSurfaceStatus").textContent =
+        next === "library" ? "已打开知识库" : "已打开学习全貌";
+    }
+  };
+
+  window.setLearningLibraryTab = function setLearningLibraryTab(
+    tab,
+    { announce = false, focus = false } = {}
+  ) {
+    const next = LEARNING_LIBRARY_TABS.includes(tab) ? tab : "vocabulary";
+    state.learningCenter.libraryTab = next;
+    const tabs = $$("[data-learning-library-tab]");
+    const activeTab = tabs.find(
+      (button) => button.dataset.learningLibraryTab === next
+    );
+    setRovingTabState(tabs, activeTab);
+    for (const panel of $$("[data-learning-library-panel]")) {
+      panel.hidden = panel.dataset.learningLibraryPanel !== next;
+    }
+    if (focus && activeTab) activeTab.focus();
+    if (announce) {
+      const label = activeTab?.textContent?.trim().split(/\s+/)[0] || "知识库";
+      $("#learningSurfaceStatus").textContent = `已打开${label}`;
+    }
+  };
+
+  function bindLearningMapTabs() {
+    const surfaceTabs = $$("[data-learning-surface]");
+    surfaceTabs.forEach((button) => {
+      button.addEventListener("click", () => {
+        window.setLearningMapSurface(button.dataset.learningSurface, {
+          announce: true,
+        });
+      });
+      button.addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const index = surfaceTabs.indexOf(button);
+        const nextIndex =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? surfaceTabs.length - 1
+              : (index + (event.key === "ArrowRight" ? 1 : -1) + surfaceTabs.length) %
+                surfaceTabs.length;
+        const next = surfaceTabs[nextIndex];
+        window.setLearningMapSurface(next.dataset.learningSurface, {
+          announce: true,
+          focus: true,
+        });
+      });
+    });
+
+    const libraryTabs = $$("[data-learning-library-tab]");
+    libraryTabs.forEach((button) => {
+      button.addEventListener("click", () => {
+        window.setLearningLibraryTab(button.dataset.learningLibraryTab, {
+          announce: true,
+        });
+      });
+      button.addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const index = libraryTabs.indexOf(button);
+        const nextIndex =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? libraryTabs.length - 1
+              : (index + (event.key === "ArrowRight" ? 1 : -1) + libraryTabs.length) %
+                libraryTabs.length;
+        const next = libraryTabs[nextIndex];
+        window.setLearningLibraryTab(next.dataset.learningLibraryTab, {
+          announce: true,
+          focus: true,
+        });
+      });
+    });
+  }
+
+  function updateLearningLibraryCounts() {
+    const center = state.learningCenter;
+    const counts = {
+      vocabulary: Array.isArray(center.notebookItems) ? center.notebookItems.length : 0,
+      patterns: Array.isArray(center.patterns) ? center.patterns.length : 0,
+      conversations: Math.max(0, Number(center.conversationTotal) || 0),
+      annotations: Math.max(0, Number(center.annotationTotal) || 0),
+    };
+    const labels = {
+      vocabulary: "#learningVocabCount",
+      patterns: "#learningPatternCount",
+      conversations: "#learningConversationCount",
+      annotations: "#learningAnnotationCount",
+    };
+    for (const [key, selector] of Object.entries(labels)) {
+      const element = $(selector);
+      if (element) element.textContent = String(counts[key]);
+    }
+    const total = $("#learningLibraryTotal");
+    if (total) {
+      total.textContent = String(
+        counts.vocabulary + counts.patterns + counts.conversations + counts.annotations
+      );
+    }
+  }
+
   const STATS_LAYOUT_KEY = "periodical_workbench_stats_layout_v1";
   const STATS_GAP = 10;
   const STATS_MIN_SPAN = 3;
@@ -1196,10 +1334,13 @@
       loadLearningStats(),
       loadExtendedStats(),
       loadLearningCenter(),
+      loadTodayPlan({ quiet: false }),
+      loadProfile({ silent: true }),
+      loadRetest(),
     ]);
     showToast(
       "学习地图已刷新",
-      state.learningCenter.error || "卡片内容和布局都已同步到本机。",
+      state.learningCenter.error || "今日路线、学习进度和知识库都已同步到本机。",
       state.learningCenter.error ? "error" : "success",
       2600
     );
@@ -1208,6 +1349,7 @@
   function renderLearningCenterCards() {
     const center = state.learningCenter;
     const loading = center.loading;
+    updateLearningLibraryCounts();
     const patternEmpty = $("#statsPatternEmpty");
     if (patternEmpty) patternEmpty.hidden = loading || center.patterns.length > 0;
     const qaEmpty = $("#statsQaEmpty");
@@ -1545,7 +1687,30 @@
     });
   }
 
-  $("#statsGrid")?.addEventListener("click", (event) => {
+  $("#learningMapCanvas")?.addEventListener("click", (event) => {
+    const planOpen = event.target.closest("[data-learning-plan-open]");
+    if (planOpen) {
+      void window.openPlanTask?.(planOpen.dataset.learningPlanOpen);
+      return;
+    }
+    if (event.target.closest("[data-learning-plan-adjust]")) {
+      window.openPlanAdjustmentDialog?.();
+      return;
+    }
+    if (event.target.closest("[data-learning-new-study]")) {
+      window.openAnalysisDialog?.();
+      return;
+    }
+    if (event.target.closest("[data-learning-review]")) {
+      showNotebookView();
+      window.setTimeout(() => window.openNotebookReview?.(), 320);
+      return;
+    }
+    const learningArticle = event.target.closest("[data-learning-article]");
+    if (learningArticle) {
+      selectArticle(learningArticle.dataset.learningArticle);
+      return;
+    }
     const move = event.target.closest("[data-stats-move]");
     if (move) {
       moveStatsCard(
@@ -1621,7 +1786,7 @@
     }
   });
 
-  $("#statsGrid")?.addEventListener("pointerdown", (event) => {
+  $("#learningMapCanvas")?.addEventListener("pointerdown", (event) => {
     if (window.innerWidth <= 860) return;
     const resizeHandle = event.target.closest("[data-stats-resize]");
     const card = resizeHandle?.closest(".stats-card");
@@ -1650,7 +1815,7 @@
     startStatsDrag(event, cardFromTarget);
   });
 
-  $("#statsGrid")?.addEventListener("keydown", (event) => {
+  $("#learningMapCanvas")?.addEventListener("keydown", (event) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
       return;
     }
@@ -1704,7 +1869,7 @@
     );
   });
 
-  $("#statsGrid")?.addEventListener("change", (event) => {
+  $("#learningMapCanvas")?.addEventListener("change", (event) => {
     const patternMastered = event.target.closest("[data-pattern-mastered]");
     if (patternMastered) {
       void setPatternMastered(patternMastered.dataset.patternMastered, patternMastered.checked);
@@ -1779,7 +1944,11 @@
     window.setTimeout(() => window.openNotebookReview?.(), 320);
   });
 
-  document.addEventListener("DOMContentLoaded", () => {
-    window.restoreStatsCardLayout({ preserveScroll: false });
+  $("#learningLibraryRefresh")?.addEventListener("click", () => {
+    void window.loadLearningCenter?.();
   });
-  window.restoreStatsCardLayout({ preserveScroll: false });
+
+  bindLearningMapTabs();
+  window.setLearningMapSurface(state.learningCenter.surface || "overview");
+  window.setLearningLibraryTab(state.learningCenter.libraryTab || "vocabulary");
+  updateLearningLibraryCounts();

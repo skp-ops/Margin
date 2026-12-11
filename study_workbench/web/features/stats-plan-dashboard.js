@@ -49,48 +49,117 @@
   }
 
   window.renderLearningSummary = function renderLearningSummary(summary) {
+    const articleCount = Math.max(0, Number(summary.article_count) || 0);
+    const learnedArticles = Math.max(0, Number(summary.learned_article_count) || 0);
+    const exerciseProgress = Math.min(
+      100,
+      Math.max(0, Number(summary.exercise_completion_rate) || 0)
+    );
+    const vocabularyProgress = Math.min(
+      100,
+      Math.max(0, Number(summary.vocab_mastery_rate) || 0)
+    );
     const cards = [
-      ["学习文章", formatNumber(summary.learned_article_count), `共 ${formatNumber(summary.article_count)} 篇`, "篇"],
-      ["阅读平均进度", Number(summary.reading_average || 0).toFixed(0), "当前文章库", "%"],
-      ["练习完成率", Number(summary.exercise_completion_rate || 0).toFixed(0), `${formatNumber(summary.exercise_completed)} / ${formatNumber(summary.exercise_total)} 道`, "%"],
-      ["词汇掌握率", Number(summary.vocab_mastery_rate || 0).toFixed(0), `${formatNumber(summary.vocab_mastered)} / ${formatNumber(summary.vocab_total)} 条`, "%"],
-      ["连续学习", formatNumber(summary.streak_days), `近 7 天 ${formatNumber(summary.active_last_7_days || 0)} 次活动`, "天"],
-      ["有错题的文章", formatNumber(summary.articles_with_wrong_answers), "来自练习点击记录", "篇"],
+      {
+        label: "已进入学习",
+        value: formatNumber(learnedArticles),
+        unit: "篇",
+        note: `文章库共 ${formatNumber(articleCount)} 篇`,
+        progress: articleCount ? (learnedArticles / articleCount) * 100 : 0,
+        tone: "accent",
+      },
+      {
+        label: "练习完成",
+        value: formatNumber(summary.exercise_completed),
+        unit: "道",
+        note: `共 ${formatNumber(summary.exercise_total)} 道 · ${exerciseProgress.toFixed(0)}%`,
+        progress: exerciseProgress,
+        tone: "teal",
+      },
+      {
+        label: "词汇掌握",
+        value: formatNumber(summary.vocab_mastered),
+        unit: "条",
+        note: `共 ${formatNumber(summary.vocab_total)} 条 · ${vocabularyProgress.toFixed(0)}%`,
+        progress: vocabularyProgress,
+        tone: "gold",
+      },
+      {
+        label: "连续学习",
+        value: formatNumber(summary.streak_days),
+        unit: "天",
+        note: `近 7 天 ${formatNumber(summary.active_last_7_days || 0)} 次活动`,
+        progress: Math.min(100, (Number(summary.streak_days) || 0) / 7 * 100),
+        tone: "navy",
+      },
     ];
     $("#learningSummary").innerHTML = `
-      <div class="stats-metrics">
-        ${cards
-          .map(
-            ([label, value, note, unit]) => `
-              <div class="stats-metric">
-                <span>${escapeHTML(label)}</span>
-                <strong>${escapeHTML(value)}<small>${escapeHTML(unit)}</small></strong>
-                <em>${escapeHTML(note)}</em>
-              </div>`
-          )
-          .join("")}
-      </div>`;
+      ${cards
+        .map(
+          (card) => `
+            <article class="learning-summary-card tone-${card.tone}">
+              <div class="learning-summary-card-topline">
+                <span>${escapeHTML(card.label)}</span>
+                <i aria-hidden="true"></i>
+              </div>
+              <strong>${escapeHTML(card.value)}<small>${escapeHTML(card.unit)}</small></strong>
+              <p>${escapeHTML(card.note)}</p>
+              <span class="learning-summary-meter" aria-hidden="true">
+                <i style="width:${Math.max(0, Math.min(100, card.progress)).toFixed(1)}%"></i>
+              </span>
+            </article>`
+        )
+        .join("")}`;
   }
 
   window.renderLearningTrend = function renderLearningTrend(rows) {
     const container = $("#learningTrend");
+    if (!container) return;
     const trend = Array.isArray(rows) ? rows : [];
     const maximum = Math.max(1, ...trend.map((row) => Number(row.article_count) || 0));
-    container.innerHTML = trend
-      .map(
-        (row) => `
-          <span class="trend-bar-wrap" title="${escapeHTML(row.date)} · ${formatNumber(row.article_count)} 篇">
-            <i style="height:${Math.max(4, ((Number(row.article_count) || 0) / maximum) * 100)}%"></i>
-            <small>${escapeHTML(row.date.slice(5))}</small>
-          </span>`
-      )
-      .join("");
+    const total = trend.reduce(
+      (sum, row) => sum + (Number(row.article_count) || 0),
+      0
+    );
+    const activeDays = trend.filter((row) => Number(row.article_count) > 0).length;
+    const firstDate = trend[0]?.date ? trend[0].date.slice(5).replace("-", "/") : "";
+    const middleDate = trend[Math.floor(trend.length / 2)]?.date
+      ? trend[Math.floor(trend.length / 2)].date.slice(5).replace("-", "/")
+      : "";
+    container.innerHTML = `
+      <div class="learning-trail-summary">
+        <div>
+          <strong>${formatNumber(total)}</strong>
+          <span>次学习活动</span>
+        </div>
+        <p>${formatNumber(activeDays)} 天留下记录${activeDays ? "。稳定出现，比偶尔冲刺更接近长期进步。" : "。开始一次精读后，这里会形成你的学习节奏。"}</p>
+      </div>
+      <div class="learning-trail-bars" role="img"
+           aria-label="最近 30 天共 ${formatNumber(total)} 次学习活动，${formatNumber(activeDays)} 天有记录">
+        ${trend
+          .map((row) => {
+            const value = Number(row.article_count) || 0;
+            const height = value ? Math.max(8, (value / maximum) * 100) : 3;
+            return `<i class="${value ? "has-activity" : ""}"
+                       style="height:${height}%"
+                       title="${escapeHTML(row.date)} · ${formatNumber(value)} 篇"
+                       aria-hidden="true"></i>`;
+          })
+          .join("")}
+      </div>
+      <div class="learning-trail-axis" aria-hidden="true">
+        <span>${escapeHTML(firstDate)}</span>
+        <span>${escapeHTML(middleDate)}</span>
+        <span>今天</span>
+      </div>`;
   }
 
   window.renderLearningPractice = function renderLearningPractice(rows) {
+    const container = $("#learningPracticeChart");
+    if (!container) return;
     const types = Array.isArray(rows) ? rows : [];
     const maximum = Math.max(1, ...types.map((row) => Number(row.total) || 0));
-    $("#learningPracticeChart").innerHTML = types.length
+    container.innerHTML = types.length
       ? types
           .map(
             (row) => `
@@ -106,17 +175,45 @@
 
   window.renderLearningCompletion = function renderLearningCompletion(distribution) {
     const rows = Object.entries(distribution || {});
-    const maximum = Math.max(1, ...rows.map(([, value]) => Number(value) || 0));
-    $("#learningCompletionChart").innerHTML = rows
-      .map(
-        ([label, value]) => `
-          <div class="completion-row">
-            <span>${escapeHTML(label)}%</span>
-            <div><i style="width:${((Number(value) || 0) / maximum) * 100}%"></i></div>
-            <strong>${formatNumber(value)} 篇</strong>
-          </div>`
-      )
-      .join("");
+    const total = rows.reduce((sum, [, value]) => sum + (Number(value) || 0), 0);
+    const labels = {
+      "0": "未开始",
+      "1-49": "1–49%",
+      "50-79": "50–79%",
+      "80-99": "80–99%",
+      "100": "已完成",
+    };
+    const tones = {
+      "0": "zero",
+      "1-49": "1",
+      "50-79": "5",
+      "80-99": "8",
+      "100": "100",
+    };
+    $("#learningCompletionChart").innerHTML = total
+      ? `
+        <div class="completion-stack" role="img" aria-label="文章完成度分布">
+          ${rows
+            .map(
+              ([label, value]) => `
+                <i class="completion-segment completion-${tones[label] || "zero"}"
+                   style="width:${((Number(value) || 0) / total) * 100}%"
+                   title="${escapeHTML(labels[label] || `${label}%`)} · ${formatNumber(value)} 篇"></i>`
+            )
+            .join("")}
+        </div>
+        <div class="completion-legend">
+          ${rows
+            .map(
+              ([label, value]) => `
+                <span><i class="completion-${tones[label] || "zero"}" aria-hidden="true"></i>
+                  ${escapeHTML(labels[label] || `${label}%`)}
+                  <strong>${formatNumber(value)}</strong>
+                </span>`
+            )
+            .join("")}
+        </div>`
+      : '<div class="chart-empty">还没有文章学习记录。</div>';
   }
 
   window.renderInsightList = function renderInsightList(selector, rows, emptyText) {
@@ -641,7 +738,12 @@
     renderInsightList("#masteredRare", stats.mastered_but_rare, "暂无已掌握但很少复现的表达");
     renderRepeatedMistakes(stats.repeated_mistakes);
     renderVocabularyTable();
-    $("#learningGeneratedAt").textContent = stats.generated_at ? formatDate(stats.generated_at) : "";
+    const generatedAt = $("#learningGeneratedAt");
+    if (generatedAt) {
+      generatedAt.textContent = stats.generated_at
+        ? `更新于 ${formatDate(stats.generated_at)}`
+        : "本机实时汇总";
+    }
   }
 
   window.exportVocabularyTSV = function exportVocabularyTSV() {
@@ -690,11 +792,13 @@
     document.title = "学习地图 · Margin";
     if (updateHistory && window.location.hash !== "#/stats") history.pushState({}, "", "#/stats");
     closeMobileSidebar();
-    window.restoreStatsCardLayout?.();
+    window.setLearningMapSurface?.(state.learningCenter.surface || "overview");
+    window.setLearningLibraryTab?.(state.learningCenter.libraryTab || "vocabulary");
     void loadLearningStats();
     void loadExtendedStats();
     void loadProfile({ silent: true });
     void loadRetest();
+    void loadTodayPlan({ quiet: true });
     void window.loadLearningCenter?.();
   }
 
@@ -999,6 +1103,167 @@
     }
   }
 
+  window.renderLearningMapPlan = function renderLearningMapPlan() {
+    const nextStep = $("#learningNextStep");
+    const route = $("#learningRouteTrack");
+    const progress = $("#learningPlanProgress");
+    if (!nextStep || !route) return;
+
+    const plan = state.todayPlan;
+    const tasks = Array.isArray(plan?.tasks) ? plan.tasks : [];
+    const completedStatuses = new Set(["completed", "skipped"]);
+    const nextTask = tasks.find((task) => !completedStatuses.has(task.status));
+    const completedTasks = tasks.filter((task) =>
+      completedStatuses.has(task.status)
+    ).length;
+    const pendingMinutes = tasks
+      .filter((task) => !completedStatuses.has(task.status))
+      .reduce(
+        (sum, task) => sum + (Number(task.estimated_minutes) || 0),
+        0
+      );
+
+    if (!plan && !state.todayPlanError) {
+      nextStep.innerHTML = `
+        <span class="learning-next-label">下一步</span>
+        <h2 id="learningNextHeading">正在安排今日学习…</h2>
+        <p>计划会结合到期复习、未完成精读和错题自动生成。</p>
+        <div class="learning-next-actions">
+          <span class="learning-loading-line" aria-hidden="true"></span>
+        </div>`;
+      route.innerHTML = "";
+      progress.textContent = "正在读取今日路线";
+      return;
+    }
+
+    if (plan && tasks.length) {
+      const taskCount = Math.max(tasks.length, Number(plan.task_count) || 0);
+      const rawCompletion = Number(plan.completion_rate);
+      const progressValue = Math.round(
+        (Number.isFinite(rawCompletion)
+          ? rawCompletion <= 1
+            ? rawCompletion * 100
+            : rawCompletion
+          : taskCount
+            ? (completedTasks / taskCount) * 100
+            : 0)
+      );
+      progress.textContent = nextTask
+        ? `已完成 ${completedTasks} / ${taskCount} 项 · 还需约 ${pendingMinutes} 分钟`
+        : "今日路线已完成";
+
+      if (nextTask) {
+        const actionLabel = nextTask.action?.label || "开始这一步";
+        nextStep.innerHTML = `
+          <span class="learning-next-label">下一步 · ${formatNumber(nextTask.estimated_minutes)} 分钟</span>
+          <h2 id="learningNextHeading">${escapeHTML(nextTask.title)}</h2>
+          <p>${escapeHTML(nextTask.reason || "按当前学习节奏推进。")}</p>
+          <div class="learning-next-actions">
+            <button class="learning-route-primary" type="button"
+                    data-learning-plan-open="${escapeHTML(nextTask.id)}">
+              ${escapeHTML(actionLabel)}
+              <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+            </button>
+            <button class="learning-route-secondary" type="button" data-learning-plan-adjust>
+              调整今日时长
+            </button>
+          </div>`;
+      } else {
+        nextStep.innerHTML = `
+          <span class="learning-next-label">今日路线 · ${progressValue}%</span>
+          <h2 id="learningNextHeading">今天的计划已经走完。</h2>
+          <p>保留这份节奏。也可以再读一篇，但不把额外投入变成新的压力。</p>
+          <div class="learning-next-actions">
+            <button class="learning-route-primary" type="button" data-learning-new-study>
+              再读一篇
+              <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+            </button>
+            <button class="learning-route-secondary" type="button" data-learning-plan-adjust>
+              调整今日目标
+            </button>
+          </div>`;
+      }
+
+      route.innerHTML = tasks
+        .map((task, index) => {
+          const status = completedStatuses.has(task.status)
+            ? task.status
+            : task.id === nextTask?.id
+              ? "next"
+              : "pending";
+          const statusLabel =
+            status === "completed"
+              ? "已完成"
+              : status === "skipped"
+                ? "已跳过"
+                : status === "next"
+                  ? "下一步"
+                  : `${formatNumber(task.estimated_minutes)} 分钟`;
+          return `
+            <button class="learning-route-stop is-${status}" type="button"
+                    data-learning-plan-open="${escapeHTML(task.id)}">
+              <span class="learning-route-index">${String(index + 1).padStart(2, "0")}</span>
+              <span class="learning-route-copy">
+                <strong>${escapeHTML(task.title)}</strong>
+                <small>${escapeHTML(statusLabel)}</small>
+              </span>
+            </button>`;
+        })
+        .join("");
+      return;
+    }
+
+    const actions = state.dashboard?.actions || {};
+    const dueVocab = Number(actions.review_vocab?.length) || 0;
+    const article = Array.isArray(actions.recommended_articles)
+      ? actions.recommended_articles[0]
+      : null;
+    progress.textContent = state.todayPlanError
+      ? "今日计划暂不可用，已切换为自由学习"
+      : "按当前学习档案给出下一步";
+    nextStep.innerHTML = `
+      <span class="learning-next-label">下一步</span>
+      <h2 id="learningNextHeading">${
+        dueVocab
+          ? `先复习 ${formatNumber(dueVocab)} 个到期表达`
+          : article
+            ? "继续一篇适合当前水平的精读"
+            : "开始今天的一次精读"
+      }</h2>
+      <p>${
+        dueVocab
+          ? "短时回顾能先清空记忆负担，再进入新的阅读。"
+          : article
+            ? `推荐文章难度 ${Math.round(Number(article.difficulty_score) || 0)}，${escapeHTML(difficultyFitLabel(article))}。`
+            : "从一篇完整精读开始，进度和诊断会自动更新。"
+      }</p>
+      <div class="learning-next-actions">
+        <button class="learning-route-primary" type="button" ${
+          dueVocab
+            ? 'data-learning-review'
+            : article
+              ? `data-learning-article="${escapeHTML(article.id)}"`
+              : "data-learning-new-study"
+        }>
+          ${dueVocab ? "开始复习" : article ? "打开文章" : "开始精读"}
+          <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+        </button>
+      </div>`;
+    route.innerHTML = `
+      <span class="learning-route-stop is-next">
+        <span class="learning-route-index">01</span>
+        <span class="learning-route-copy"><strong>校准</strong><small>先看到期内容</small></span>
+      </span>
+      <span class="learning-route-stop is-pending">
+        <span class="learning-route-index">02</span>
+        <span class="learning-route-copy"><strong>输入</strong><small>完成一段精读</small></span>
+      </span>
+      <span class="learning-route-stop is-pending">
+        <span class="learning-route-index">03</span>
+        <span class="learning-route-copy"><strong>输出</strong><small>用练习验证理解</small></span>
+      </span>`;
+  };
+
   window.planTaskStatus = function planTaskStatus(task) {
     if (task.status === "completed") return "已完成";
     if (task.status === "skipped") return "已跳过";
@@ -1006,6 +1271,7 @@
   }
 
   window.renderTodayPlan = function renderTodayPlan() {
+    window.renderLearningMapPlan?.();
     const container = $("#todayPlanPanel");
     if (!container) return;
     const plan = state.todayPlan;
@@ -1265,6 +1531,7 @@
   }
 
   window.renderDashboard = function renderDashboard() {
+    window.renderLearningMapPlan?.();
     const data = state.dashboard;
     const container = $("#dashboardCards");
     if (!container) return;
@@ -1340,9 +1607,9 @@
     const completion = report.completion || {};
     const goals = report.goals || {};
     const rows = [
-      ["精读次数", completion.sessions || 0, goals.sessions || 0],
-      ["学习分钟", completion.minutes || 0, goals.minutes || 0],
-      ["复习词汇", completion.vocab_reviews || 0, goals.vocab_reviews || 0],
+      ["精读", completion.sessions || 0, goals.sessions || 0, "篇"],
+      ["投入", completion.minutes || 0, goals.minutes || 0, "分钟"],
+      ["复习", completion.vocab_reviews || 0, goals.vocab_reviews || 0, "词"],
     ];
     const suggestions = (report.suggestions || []).map((suggestion) => `
       <div class="weekly-suggestion" data-weekly-route="${escapeHTML(suggestion.action?.route || "")}">
@@ -1352,10 +1619,25 @@
     const declining = (report.declining_question_types || []).map((row) => row.type).join("、");
     const forgotten = (report.repeatedly_forgotten_words || []).map((row) => row.term).join("、");
     const reread = (report.reread_candidates || []).map((row) => row.title).join("、");
+    $("#weeklyReport").innerHTML = `
+      <div class="weekly-goal-progress">
+        ${rows
+          .map(([label, value, goal, unit]) => {
+            const numericGoal = Math.max(0, Number(goal) || 0);
+            const numericValue = Math.max(0, Number(value) || 0);
+            const percent = numericGoal
+              ? Math.min(100, (numericValue / numericGoal) * 100)
+              : 0;
+            return `
+              <div class="weekly-goal-progress-row">
+                <span>${escapeHTML(label)}</span>
+                <strong>${formatNumber(numericValue)}<small> / ${formatNumber(numericGoal)} ${escapeHTML(unit)}</small></strong>
+                <i aria-hidden="true"><b style="width:${percent.toFixed(1)}%"></b></i>
+              </div>`;
+          })
+          .join("")}
+      </div>`;
     $("#weeklyGuidance").innerHTML = `
-      <div class="weekly-completion">
-        ${rows.map(([label, value, goal]) => `<span><strong>${value}/${goal}</strong>${escapeHTML(label)}</span>`).join("")}
-      </div>
       ${declining ? `<p class="weekly-guidance-line"><strong>题型下滑：</strong>${escapeHTML(declining)}</p>` : ""}
       ${forgotten ? `<p class="weekly-guidance-line"><strong>反复遗忘：</strong>${escapeHTML(forgotten)}</p>` : ""}
       ${reread ? `<p class="weekly-guidance-line"><strong>值得重读：</strong>${escapeHTML(reread)}</p>` : ""}
@@ -1408,15 +1690,19 @@
       const total = Math.max(1, weekly.exercises || 0);
       const accuracy = Math.round((weekly.correct / total) * 100);
       report.innerHTML = `
-        <div class="report-metrics">
+        <div class="weekly-overview-values">
           <div><strong>${weekly.articles || 0}</strong><span>精读篇数</span></div>
           <div><strong>${weekly.exercises || 0}</strong><span>练习道数</span></div>
-          <div><strong>${accuracy}%</strong><span>正确率</span></div>
+          <div><strong>${weekly.exercises ? `${accuracy}%` : "—"}</strong><span>本周正确率</span></div>
           <div><strong>${weekly.vocab_reviewed || 0}</strong><span>复习词汇</span></div>
           <div><strong>${weekly.reading_minutes || 0}</strong><span>阅读分钟</span></div>
         </div>
-        <p>${weekly.exercises
-          ? `本周完成 ${weekly.exercises} 道练习，正确率 ${accuracy}%。${accuracy >= 80 ? "保持节奏，可以尝试更高难度的文章。" : accuracy >= 60 ? "正确率稳步提升，注意复习错题。" : "建议放慢节奏，先巩固本周出现的表达。"}`
-          : "本周还没有练习记录。打开一篇精读，从段落练习开始。"}</p>`;
+        <p class="weekly-overview-note">${weekly.exercises
+          ? accuracy >= 80
+            ? "正确率稳定，可以在下一篇里增加输出练习。"
+            : accuracy >= 60
+              ? "基础有效，优先回看本周反复做错的题型。"
+              : "先放慢速度，用错题和到期词汇巩固本周输入。"
+          : "本周还没有练习记录。下一步从一篇精读开始。"}</p>`;
     }
   }

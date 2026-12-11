@@ -122,6 +122,9 @@ class AchievementSurfaceStaticTests(unittest.TestCase):
         self.center_js = (
             APP_DIR / "web" / "features" / "learning-center.js"
         ).read_text(encoding="utf-8")
+        self.index_html = (APP_DIR / "web" / "index.html").read_text(
+            encoding="utf-8"
+        )
 
     def test_achievements_card_renders_summary_and_dialog_trigger(self):
         self.assertIn("data-open-achievements", self.levels_js)
@@ -129,10 +132,15 @@ class AchievementSurfaceStaticTests(unittest.TestCase):
         self.assertIn("achievementsDialog", self.levels_js)
         self.assertIn("role=\"progressbar\"", self.levels_js)
 
-    def test_learning_map_uses_compact_layout_version(self):
-        self.assertIn("version: 4", self.center_js)
-        self.assertIn("STATS_GAP = 10", self.center_js)
-        self.assertIn("STATS_V3_DEFAULT_SPANS", self.center_js)
+    def test_learning_map_uses_fixed_narrative_and_separate_library_surfaces(self):
+        self.assertIn("setLearningMapSurface", self.center_js)
+        self.assertIn("setLearningLibraryTab", self.center_js)
+        self.assertIn('data-learning-surface="overview"', self.index_html)
+        self.assertIn('data-learning-library-tab="vocabulary"', self.index_html)
+        self.assertIn("learning-command", self.index_html)
+        self.assertIn("learning-diagnosis-section", self.index_html)
+        self.assertNotIn("data-stats-layout-mode", self.index_html)
+        self.assertNotIn("stats-drag-handle", self.index_html)
 
 
 if __name__ == "__main__":

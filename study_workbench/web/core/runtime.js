@@ -288,6 +288,8 @@
     learningCenter: {
       loading: false,
       loadedAt: "",
+      surface: "overview",
+      libraryTab: "vocabulary",
       notebookItems: [],
       notebookSummary: {},
       patterns: [],
@@ -302,16 +304,6 @@
         annotations: 0,
       },
       error: "",
-    },
-    statsLayout: {
-      order: [],
-      spans: {},
-      collapsed: {},
-      filter: "all",
-      mode: "smart",
-      snap: true,
-      positions: {},
-      z: {},
     },
     learningSync: {
       initialized: false,
