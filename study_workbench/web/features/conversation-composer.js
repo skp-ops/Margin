@@ -108,6 +108,13 @@
         session.error = `无法打开历史对话：${error.message}`;
       }
     }
+    // The chat pane renders the conversation selected on the board; keep the
+    // selection in sync so an opened/migrated thread is visible immediately
+    // instead of the "选择一段对话" placeholder.
+    if (session.threadId) {
+      state.insights.conversationSelected = session.threadId;
+      window.renderConversationView?.();
+    }
     renderConversationComposer();
     renderConversationSource();
   }
@@ -373,7 +380,22 @@
       session.estimate = null;
       session.question = "";
       $("#conversationQuestionInput").value = "";
+      // Optimistically append the new turn so the learner sees their message
+      // immediately, without waiting for the history refresh.
+      const chat = $("#conversationChat");
+      const chatFollowsSession =
+        !state.insights.conversationSelected ||
+        state.insights.conversationSelected === session.threadId;
       state.insights.conversationSelected = session.threadId;
+      const markup = window.conversationChatTurnMarkup?.(
+        payload,
+        session.turns.length - 1
+      );
+      if (chat && markup && chatFollowsSession) {
+        const placeholder = chat.querySelector(".conversation-chat-placeholder");
+        if (placeholder) chat.innerHTML = "";
+        chat.insertAdjacentHTML("beforeend", markup);
+      }
       renderConversationComposer();
       void window.refreshConversationBoard?.();
       window.setTimeout(() => {

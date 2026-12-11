@@ -84,11 +84,16 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
     var card = container.closest('.reading-card');
     if (!card) return null;
     var cards = Array.prototype.slice.call(document.querySelectorAll('.reading-card'));
-    // Prefer the explicit data-paragraph index: DOM order only matches the
-    // article paragraph order while the reading view is intact.
+    // Prefer the explicit data-paragraph index (0-based array position in the
+    // article JSON); DOM order is only a fallback for old cached pages. Values
+    // outside the card range are ignored so stale one-based markup can never
+    // shift every selection by one paragraph.
     var dataIndex = card.getAttribute('data-paragraph');
     var parsedIndex = dataIndex === null || dataIndex === '' ? NaN : Number(dataIndex);
-    var paragraphIndex = Number.isFinite(parsedIndex) ? parsedIndex : cards.indexOf(card);
+    var paragraphIndex =
+      Number.isFinite(parsedIndex) && parsedIndex >= 0 && parsedIndex < cards.length
+        ? parsedIndex
+        : cards.indexOf(card);
     if (paragraphIndex < 0) return null;
     var prefix = document.createRange();
     prefix.selectNodeContents(container);

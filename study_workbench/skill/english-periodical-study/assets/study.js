@@ -72,6 +72,27 @@
     });
   });
 
+  // Novel-style chapter selector: each block jumps to its chapter's first
+  // paragraph in the reading view.
+  document.addEventListener("click", (event) => {
+    const block = event.target.closest(".chapter-block");
+    if (!block) return;
+    const start = Number(block.dataset.chapterStart);
+    switchView("reading", { keepScroll: true });
+    requestAnimationFrame(() => {
+      const card = document.querySelector(
+        `.reading-card[data-paragraph="${CSS.escape(String(start))}"]`
+      );
+      if (!card) return;
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+      card.classList.remove("focus-flash");
+      requestAnimationFrame(() => {
+        card.classList.add("focus-flash");
+        setTimeout(() => card.classList.remove("focus-flash"), 900);
+      });
+    });
+  });
+
   const progressBar = $("#reading-progress-bar");
   function updateReadingProgress() {
     const scrollable = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);

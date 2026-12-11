@@ -177,6 +177,42 @@
           .filter(Number.isFinite);
         const resumeFrom = segmentCompleted + 1;
         const jobTitle = job.title_hint || article?.title || "未命名精读";
+        const segmentGridMarkup =
+          segmented && segmentTotal
+            ? `<div class="segment-grid" role="list" aria-label="分段进度详情">${Array.from(
+                { length: segmentTotal },
+                (_, index) => {
+                  const row = segmentStates.find(
+                    (item) => item && Number(item.index) === index
+                  );
+                  const statusClass = row?.status === "failed"
+                    ? "is-failed"
+                    : row?.reused
+                      ? "is-reused"
+                      : row
+                        ? "is-completed"
+                        : "is-pending";
+                  const paragraphs =
+                    row && Number.isFinite(Number(row.paragraphs))
+                      ? Number(row.paragraphs)
+                      : null;
+                  const title = `第 ${index + 1} 段${
+                    paragraphs !== null ? ` · ${paragraphs} 个段落` : ""
+                  }${
+                    row?.status === "failed"
+                      ? " · 解析失败"
+                      : row?.reused
+                        ? " · 已复用"
+                        : row
+                          ? " · 已完成"
+                          : " · 待解析"
+                  }`;
+                  return `<span class="segment-block ${statusClass}" title="${escapeHTML(title)}">${index + 1}${
+                    paragraphs !== null ? `<i>${paragraphs}</i>` : ""
+                  }</span>`;
+                }
+              ).join("")}</div>`
+            : "";
         return `
           <article class="job-card ${escapeHTML(job.status)}">
             <header>
@@ -189,7 +225,7 @@
             <p class="job-depth-line">解析程度：${escapeHTML(depthLabel(job.analysis_depth))}</p>
             ${
               segmented && segmentTotal
-                ? `<div class="segment-progress-line"><span>分段 ${formatNumber(segmentCompleted)}/${formatNumber(segmentTotal)}</span>${segmentReused ? `<span>复用 ${formatNumber(segmentReused)} 段</span>` : ""}${segmentFailed ? `<span class="is-failed">失败 ${formatNumber(segmentFailed)} 段</span>` : ""}</div>`
+                ? `<div class="segment-progress-line"><span>分段 ${formatNumber(segmentCompleted)}/${formatNumber(segmentTotal)}</span>${segmentReused ? `<span>复用 ${formatNumber(segmentReused)} 段</span>` : ""}${segmentFailed ? `<span class="is-failed">失败 ${formatNumber(segmentFailed)} 段</span>` : ""}</div>${segmentGridMarkup}`
                 : ""
             }
             ${

@@ -580,8 +580,90 @@ def render_topic_map(data: dict) -> str:
     """
 
 
-def render_paragraph(para: dict, total: int) -> str:
-    idx = para.get("index", 1)
+_ROMAN_VALUES = [
+    (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+    (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+    (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+]
+
+
+def _roman_to_int(value: str) -> int | None:
+    text = str(value or "").strip().upper()
+    if not text:
+        return None
+    total = 0
+    offset = 0
+    for amount, numeral in _ROMAN_VALUES:
+        while text.startswith(numeral, offset):
+            total += amount
+            offset += len(numeral)
+    return total if offset == len(text) else None
+
+
+def _chinese_number(value: int) -> str:
+    """1-9999 → 中文数字（一二三四…），用于章节标题。"""
+    digits = "零一二三四五六七八九"
+    units = ["", "十", "百", "千"]
+    if value <= 0:
+        return str(value)
+    parts = []
+    number = value
+    for unit in units:
+        digit = number % 10
+        number //= 10
+        if digit:
+            parts.append((digits[digit] if not (unit == "十" and digit == 1) else "") + unit)
+    if number:
+        parts.append(digits[number] + "万" if number < 10 else _chinese_number(number) + "万")
+    return "".join(reversed(parts))
+
+
+def chapter_label(title: str) -> str:
+    """Turn a detected section heading into a novel-like chapter label.
+
+    ``Chapter 2`` / ``Part IV`` / ``第3章`` keep their identity but get a
+    Chinese numeral; anything else is shown verbatim.
+    """
+    text = str(title or "").strip()
+    if not text:
+        return "正文"
+    match = re.match(r"^(chapter|part|book|section)\s+([\dIVXLCDM]+)", text, re.IGNORECASE)
+    if match:
+        number = int(match.group(2)) if match.group(2).isdigit() else _roman_to_int(match.group(2))
+        kind = {"chapter": "章", "part": "部", "book": "卷", "section": "节"}[match.group(1).lower()]
+        if number:
+            return f"第{_chinese_number(number)}{kind}"
+    match = re.match(r"^第\s*([一二三四五六七八九十百零\d]+)\s*([章节篇回部卷])", text)
+    if match:
+        raw = match.group(1)
+        number = int(raw) if raw.isdigit() else next(
+            (index for index, char in enumerate("一二三四五六七八九十百零") if char == raw),
+            None,
+        )
+        if number is None:
+            chinese = raw
+        else:
+            chinese = raw if "百" in raw or "十" in raw else "一二三四五六七八九十百"[number]
+        return f"第{chinese}{match.group(2)}"
+    return text
+
+
+def render_chapter_nav(sections: list[dict]) -> str:
+    """A novel-like chapter selector: one small block per section."""
+    rows = [row for row in sections if isinstance(row, dict)]
+    if not rows:
+        return ""
+    buttons = "".join(
+        f'<button type="button" class="chapter-block" data-chapter-start="{esc(int(row.get("start") or 0))}">'
+        f"<b>{esc(chapter_label(row.get('title')))}</b>"
+        f"<small>第 {int(row.get('start') or 0) + 1}–{int(row.get('end') or 0) + 1} 段</small></button>"
+        for row in rows
+    )
+    return f'<nav class="chapter-nav" aria-label="章节导航">{buttons}</nav>'
+
+
+def render_paragraph(para: dict, total: int, position: int) -> str:
+    idx = para.get("index", position + 1)
     topic = esc(para.get("topic", f"段落 {idx}"))
     en = highlight_terms(para.get("en", ""), as_list(para.get("vocab")))
     cn = esc(para.get("cn", ""))
@@ -602,7 +684,7 @@ def render_paragraph(para: dict, total: int) -> str:
     stats_html = "".join(stats) or "<span>仅译文</span>"
     inline_analysis = render_inline_analysis(para)
     return f"""
-    <article class="reading-card" id="para-{esc(idx)}" data-paragraph="{esc(idx)}">
+    <article class="reading-card" id="para-{esc(idx)}" data-paragraph="{esc(position)}">
       <header class="reading-head">
         <div class="paragraph-index"><span>{idx:02d}</span><small>/ {max(total, 1):02d}</small></div>
         <div class="paragraph-title-wrap">
@@ -1050,7 +1132,11 @@ def build_html(
     storage_key = "periodical_study_v2_" + re.sub(
         r"[^a-zA-Z0-9]+", "_", meta.get("title_en", "article")
     )[:56]
-    reading_html = "".join(render_paragraph(para, len(paragraphs)) for para in paragraphs)
+    reading_html = "".join(
+        render_paragraph(para, len(paragraphs), position)
+        for position, para in enumerate(paragraphs)
+    )
+    chapter_nav = render_chapter_nav(as_list(data.get("sections")))
     glossary = build_glossary(vocab)
     payload = {
         "storageKey": storage_key,
@@ -1131,6 +1217,7 @@ def build_html(
             </div>
           </div>
           {render_topic_map(data)}
+          {chapter_nav}
           <div class="reading-list">{reading_html}</div>
         </section>
 

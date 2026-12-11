@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import time
 from typing import Any
 
@@ -200,6 +201,30 @@ def _run_local_field_repairs(
 
 
 OUTPUT_LIMIT_ESCALATION_FLOOR = 32_000
+SOURCE_COVERAGE_FALLBACK = 0.85
+SOURCE_COVERAGE_MIN_WORDS = 500
+
+
+def _source_coverage(text: str, data: dict) -> float:
+    """Share of the source text reproduced in the model's paragraphs.
+
+    A single-call answer that silently drops the tail of a long article is
+    otherwise invisible: the contract allows removing furniture, so a small
+    shortfall is normal, but anything under the threshold means the model did
+    not analyze the whole input. Only long inputs are guarded so short
+    articles (and the compact fixtures used in tests) keep the fast path.
+    """
+    word_pattern = r"[A-Za-z]+(?:['’-][A-Za-z]+)*"
+    source_words = re.findall(word_pattern, text.lower())
+    if len(source_words) < SOURCE_COVERAGE_MIN_WORDS:
+        return 1.0
+    produced = " ".join(
+        _text(paragraph.get("en"))
+        for paragraph in (data.get("paragraphs") or [])
+        if isinstance(paragraph, dict)
+    ).lower()
+    produced_words = re.findall(word_pattern, produced)
+    return len(produced_words) / len(source_words)
 
 
 def _output_limit_retry_target(config: dict) -> int:
@@ -633,6 +658,37 @@ def _analyze_single(
             attempts.append(
                 _attempt_record(index, config, success=True, started=started, meta=meta)
             )
+            coverage = _source_coverage(text, data)
+            if coverage < SOURCE_COVERAGE_FALLBACK:
+                # The model finished without truncating, but silently covered
+                # only part of the source (spec 2.4 runtime fallback). Re-run
+                # segmented so the whole article makes it into the study.
+                fallback_warning = (
+                    f"单次解析只覆盖了原文约 {round(coverage * 100)}%，"
+                    "已自动改用分段解析补全全文。"
+                )
+                return run_segmented_analysis(
+                    text,
+                    chain,
+                    call_budget=plan.call_budget,
+                    title_hint=title_hint,
+                    source_hint=source_hint,
+                    focus=focus,
+                    exercise_count=exercise_count,
+                    exercise_level=exercise_level,
+                    focus_ids=focus_ids,
+                    depth=depth,
+                    learner_description=learner_description,
+                    normalize_level=normalize_level,
+                    public_chain=public_chain,
+                    prior_attempts=attempts,
+                    extra_warnings=[fallback_warning],
+                    run_with_model=_analyze_with_model,
+                    progress_callback=progress_callback,
+                    checkpoint_dir=checkpoint_dir,
+                    cancel_check=cancel_check,
+                    max_parallel_segments=max_parallel_segments,
+                )
             if index > 0:
                 failed_names = "、".join(
                     attempt.get("model_name") or attempt.get("model", "")

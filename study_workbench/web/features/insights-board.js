@@ -313,6 +313,9 @@
       </section>`;
   }
 
+  window.conversationChatTurnMarkup = conversationChatTurnMarkup;
+  window.renderConversationView = renderConversationView;
+
   function renderConversationView() {
     const panel = insightsState();
     const list = $("#conversationList");

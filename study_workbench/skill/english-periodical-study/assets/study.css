@@ -564,6 +564,54 @@ p {
   gap: 16px;
 }
 
+/* Novel-style chapter selector: a wrap of small blocks, one per chapter. */
+.chapter-nav {
+  position: sticky;
+  top: 68px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-sm);
+}
+
+.chapter-block {
+  display: grid;
+  min-width: 96px;
+  gap: 2px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.chapter-block:hover {
+  border-color: var(--accent);
+  box-shadow: 0 6px 16px rgba(35, 38, 45, 0.08);
+  transform: translateY(-1px);
+}
+
+.chapter-block b {
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.chapter-block small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .reading-card {
   position: relative;
   padding: clamp(20px, 3.3vw, 34px);

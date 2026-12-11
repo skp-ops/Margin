@@ -701,6 +701,7 @@ class AnalysisJobManager:
         except AnalysisCancelled as exc:
             total = max(1, int(exc.total or 1))
             completed = max(0, int(exc.completed or 0))
+            segment_states = getattr(exc, "segment_states", None)
             self._update(
                 job_id,
                 status="canceled",
@@ -714,10 +715,12 @@ class AnalysisJobManager:
                     "failed": 0,
                     "running": 0,
                 },
+                segment_states=list(segment_states) if segment_states else [],
             )
             self._record_usage(job_id)
             self._notify("精读解析已取消", f"任务已取消，已完成 {completed}/{total} 段。")
         except ModelError as exc:
+            segment_states = getattr(exc, "segment_states", None)
             self._update(
                 job_id,
                 status="failed",
@@ -730,6 +733,7 @@ class AnalysisJobManager:
                 attempt_count=len(exc.model_attempts),
                 usage=exc.usage,
                 calls=exc.calls,
+                segment_states=list(segment_states) if segment_states else [],
                 estimated_cost=round(
                     sum(float(item.get("estimated_cost") or 0) for item in exc.model_attempts),
                     8,

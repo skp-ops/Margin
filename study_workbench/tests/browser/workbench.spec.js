@@ -1107,6 +1107,128 @@ test("selected sentence question sends the exact quote and stays focused on that
   await expect(page.locator("#qaQuestionInput")).toHaveValue("");
 });
 
+test("first and last paragraph selections carry zero-based indexes into questions and highlights", async ({ page }) => {
+  await configureBrowserModel(page);
+  const estimatePayloads = [];
+  let highlightPayload = null;
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    estimatePayloads.push(body);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        cache_hit: false,
+        scope: body.selection ? "selected_passage" : "whole_paragraph",
+        selected_passage: body.selection || null,
+        estimated_input_tokens: 210,
+        estimated_output_tokens: 1200,
+        estimated_cost: 0.002,
+        currency: "USD",
+        models: [{ name: "QA Browser Model" }],
+      }),
+    });
+  });
+  await page.route("**/api/annotations", async (route) => {
+    if (route.request().method() === "POST") {
+      highlightPayload = route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ annotation: { id: "ann-browser" }, count: 1 }),
+      });
+      return;
+    }
+    const annotations = highlightPayload
+      ? [
+          {
+            annotation_id: "ann-browser",
+            article_uid: highlightPayload.article_uid,
+            paragraph_index: highlightPayload.paragraph_index,
+            text_kind: highlightPayload.text_kind,
+            quote: highlightPayload.quote,
+            start_offset: highlightPayload.start_offset,
+            end_offset: highlightPayload.end_offset,
+            color: highlightPayload.color,
+            color_label: highlightPayload.color,
+            note: "",
+            tags: [],
+            anchor_status: "active",
+            created_at: "2026-12-11T09:00:00+00:00",
+            updated_at: "2026-12-11T09:00:00+00:00",
+          },
+        ]
+      : [];
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ annotations, count: annotations.length }),
+    });
+  });
+
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  const cards = studyFrame.locator(".reading-card");
+  const cardCount = await cards.count();
+  const selectText = (card) =>
+    card.locator(".english-text").evaluate((element) => {
+      const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+      if (!node) throw new Error("no text node");
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, Math.min(52, node.data.length));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      return range.toString().replace(/\s+/g, " ").trim();
+    });
+
+  // First paragraph: the estimate must address paragraph index 0, not 1.
+  await cards.first().scrollIntoViewIfNeeded();
+  await selectText(cards.first());
+  const askButton = studyFrame.getByRole("button", { name: "提问", exact: true });
+  await expect(askButton).toBeVisible();
+  await askButton.click();
+  await expect(page.locator("#qaSelectedPassage")).toBeVisible();
+  await page.locator("#qaQuestionInput").fill("这句话在说什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await expect.poll(() => estimatePayloads.at(-1)?.paragraph_index).toBe(0);
+  await page.click("#closeQaDrawer");
+
+  // Last paragraph: index cardCount - 1, never out of range.
+  await cards.nth(cardCount - 1).scrollIntoViewIfNeeded();
+  await selectText(cards.nth(cardCount - 1));
+  await expect(askButton).toBeVisible();
+  await askButton.click();
+  await expect(page.locator("#qaSelectedPassage")).toBeVisible();
+  await page.locator("#qaQuestionInput").fill("这句话在说什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await expect.poll(() => estimatePayloads.at(-1)?.paragraph_index).toBe(cardCount - 1);
+  await page.click("#closeQaDrawer");
+
+  // Quick highlight in the first paragraph: anchored to index 0 and the
+  // annotation count badge reflects the saved highlight.
+  await cards.first().scrollIntoViewIfNeeded();
+  await selectText(cards.first());
+  const highlightButton = studyFrame.locator(
+    '.workbench-annotation-toolbar [data-annotation-action="highlight"]'
+  );
+  await expect(highlightButton).toBeVisible();
+  await highlightButton.click();
+  await expect(page.locator("#toastRegion")).toContainText("高亮已保存");
+  await expect.poll(() => highlightPayload?.paragraph_index).toBe(0);
+  await expect(page.locator("#annotationCount")).toBeVisible();
+  await expect(page.locator("#annotationCount")).toHaveText("1");
+});
+
 test("cached paragraph context is replaced when the selection moves to another paragraph", async ({ page }) => {
   await waitForStartup(page);
   const framePromise = page.waitForEvent("framenavigated", {
@@ -3798,6 +3920,139 @@ test("expanded conversation page keeps a composer, quotes paragraphs, and shows 
   await expect(page.locator("#conversationQuoteBar")).toBeHidden();
 });
 
+test("conversation composer sends a question and the answer stays visible in the chat pane", async ({ page }) => {
+  await configureBrowserModel(page);
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  const threadTurns = [
+    {
+      turn_id: "composer-turn-1",
+      question: "第一段的主要观点是什么？",
+      answer: "第一段提出目标。[P1]",
+      evidence_paragraphs: [1],
+      confidence: "high",
+      scope: "whole_paragraph",
+      selected_passage: null,
+      cache_hit: false,
+      model: "qa-browser-v1",
+    },
+  ];
+  const answer = (body) => ({
+    thread_id: body.thread_id || "composer_thread",
+    turn_id: `composer-turn-${threadTurns.length + 1}`,
+    question: body.question,
+    scope: body.selection ? "selected_passage" : "whole_paragraph",
+    selected_passage: body.selection || null,
+    answer: "第二段用转折展开论证。[P2]",
+    evidence_paragraphs: [2],
+    confidence: "high",
+    external_context_needed: false,
+    reliable: true,
+    warning: "",
+    cache_hit: false,
+    model: "qa-browser-v1",
+    usage: { total_tokens: 300 },
+    calls: 1,
+    estimated_cost: 0.0004,
+    currency: "USD",
+    conversation_memory: null,
+  });
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: [
+          {
+            thread_id: "composer_thread",
+            article_uid: uid,
+            paragraph_index: 0,
+            created_at: "2026-12-09T08:00:00+00:00",
+            turns: threadTurns,
+            memory: null,
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/qa/thread**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread: {
+          thread_id: "composer_thread",
+          article_uid: uid,
+          paragraph_index: 0,
+          selected_passage: null,
+          created_at: "2026-12-09T08:00:00+00:00",
+          turns: threadTurns,
+          memory: null,
+        },
+      }),
+    });
+  });
+  let submitted = null;
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          scope: "whole_paragraph",
+          selected_passage: null,
+          estimated_input_tokens: 300,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.002,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+          history_compression: null,
+        }),
+      });
+      return;
+    }
+    submitted = body;
+    threadTurns.push(answer(body));
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify(answer(body)),
+    });
+  });
+
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await page.locator("#qaQuestionInput").fill("第一段的主要观点是什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await page.click("#expandQaConversation");
+  await expect(page.locator("#conversationView")).toBeVisible();
+  // The opened thread must be selected on the board, otherwise the chat pane
+  // shows the "选择一段对话" placeholder and the composer looks broken.
+  await expect(page.locator("#conversationChat .conversation-chat-turn")).toHaveCount(1);
+  await expect(page.locator("#conversationChat")).toContainText("第一段的主要观点是什么？");
+
+  await page.locator("#conversationQuestionInput").fill("第二段如何展开？");
+  await expect(page.locator("#conversationSend")).toBeEnabled();
+  await page.click("#conversationSend");
+  // The sent turn must appear in the chat pane (not get lost after the
+  // history refresh) and the request must continue the thread.
+  await expect(page.locator("#conversationChat .conversation-chat-turn")).toHaveCount(2);
+  await expect(page.locator("#conversationChat")).toContainText("第二段如何展开？");
+  await expect.poll(() => submitted?.thread_id).toBe("composer_thread");
+});
+
 test("segmented estimate shows the segment notice and auto-selects raw input saving", async ({ page }) => {
   await configureBrowserModel(page);
   await page.route("**/api/estimate", async (route) => {
@@ -3872,10 +4127,10 @@ test("segmented job card shows progress, failed segments, and cancel requests th
     },
     segment_progress: { completed: 12, reused: 2, failed: 1, running: 1 },
     segment_states: [
-      { index: 0, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [] },
-      { index: 1, status: "reused", model: "qa-browser-v1", calls: 0, usage: {}, duration_ms: 0, warnings: [] },
-      { index: 2, status: "failed", model: "qa-browser-v1", calls: 2, usage: {}, duration_ms: 0, warnings: [] },
-      { index: 3, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [] },
+      { index: 0, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [], paragraphs: 4, words: 320 },
+      { index: 1, status: "completed", reused: true, model: "qa-browser-v1", calls: 0, usage: {}, duration_ms: 0, warnings: [], paragraphs: 5, words: 410 },
+      { index: 2, status: "failed", model: "qa-browser-v1", calls: 2, usage: {}, duration_ms: 0, warnings: [], paragraphs: 6, words: 500, error: "模型超时" },
+      { index: 3, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [], paragraphs: 7, words: 610 },
     ],
     title_hint: "Segmented essay",
     model: "qa-browser-v1",
@@ -3928,6 +4183,21 @@ test("segmented job card shows progress, failed segments, and cancel requests th
   await expect(card).toContainText("复用 2 段");
   await expect(card).toContainText("失败 1 段");
   await expect(card).toContainText("失败段：第 3 段");
+  // One small block per segment, each carrying its paragraph count.
+  await expect(card.locator(".segment-grid")).toBeVisible();
+  await expect(card.locator(".segment-block")).toHaveCount(40);
+  await expect(card.locator(".segment-block").first()).toHaveAttribute(
+    "title",
+    "第 1 段 · 4 个段落 · 已完成"
+  );
+  await expect(card.locator(".segment-block.is-reused")).toHaveAttribute(
+    "title",
+    "第 2 段 · 5 个段落 · 已复用"
+  );
+  await expect(card.locator(".segment-block.is-failed")).toHaveAttribute(
+    "title",
+    "第 3 段 · 6 个段落 · 解析失败"
+  );
   const cancelButton = card.getByRole("button", {
     name: "取消任务《Segmented essay》",
   });

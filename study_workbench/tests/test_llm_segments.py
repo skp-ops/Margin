@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -485,6 +486,132 @@ class AutoConversionTests(unittest.TestCase):
         self.assertEqual(meta["analysis_mode"], "segmented")
         self.assertTrue(any("自动转为分段解析" in warning for warning in warnings), warnings)
         self.assertEqual(data["meta"]["title_en"], "A segmented book")
+
+    def test_single_call_with_low_source_coverage_falls_back_to_segmented(self):
+        article = block_text(600)
+        partial = article[: int(len(article) * 0.3)]
+        truncated_payload = json.dumps(
+            {
+                "meta": {"title_en": "Partial", "title_cn": "部分", "source": "Test"},
+                "paragraphs": [
+                    {
+                        "index": 1,
+                        "topic": "部分",
+                        "reading_note": "",
+                        "en": partial,
+                        "cn": "译文",
+                        "vocab": [],
+                        "short_sentences": [],
+                        "grammar": [],
+                        "exercises": [],
+                        "c2e_practice": [],
+                    }
+                ],
+                "exercises": [],
+                "vocab_summary": {"notes": ""},
+            },
+            ensure_ascii=False,
+        )
+        config = {
+            "base_url": "https://example.invalid/v1",
+            "api_key": "fake",
+            "model": "coverage-model",
+            "api_mode": "chat",
+            "max_tokens": 16000,
+            "timeout_seconds": 30,
+            "auto_repair_json": True,
+        }
+        with patch(
+            "workbench.llm.analyze.call_model",
+            side_effect=[truncated_payload, segment_payload([article])],
+        ), patch(
+            "workbench.llm.merge.call_model",
+            side_effect=[META_PAYLOAD],
+        ):
+            data, warnings, meta = analyze_article(article, config)
+        self.assertEqual(meta["analysis_mode"], "segmented")
+        self.assertTrue(any("只覆盖了原文约" in warning for warning in warnings), warnings)
+        self.assertEqual(data["paragraphs"][0]["en"].strip(), article.strip())
+
+    def test_segment_states_record_paragraph_counts(self):
+        from workbench.llm.chain import normalize_model_chain
+        from workbench.llm.merge import run_segmented_analysis
+
+        text = long_text(30, 160)
+        config = normalize_model_chain(
+            [
+                {
+                    "base_url": "https://example.invalid/v1",
+                    "api_key": "fake",
+                    "model": "state-model",
+                    "api_mode": "chat",
+                    "max_tokens": 16000,
+                    "timeout_seconds": 30,
+                }
+            ],
+            fallback_limit=0,
+            max_attempts=1,
+        )
+
+        def fake_run(config, messages, exercise_level=None, preprocess=None):
+            user = messages[1]["content"]
+            blocks = re.findall(r"\[B\d+\]\s*(.*?)(?=\n\[B\d+\]|\n</SEGMENT>|$)", user, re.S)
+            data = {
+                "meta": {"title_en": "x", "title_cn": "x", "source": "x"},
+                "paragraphs": [
+                    {
+                        "index": index + 1,
+                        "topic": "t",
+                        "reading_note": "",
+                        "en": block.strip(),
+                        "cn": "译文",
+                        "vocab": [],
+                        "short_sentences": [],
+                        "grammar": [],
+                        "exercises": [],
+                        "c2e_practice": [],
+                    }
+                    for index, block in enumerate(blocks)
+                ],
+                "exercises": [],
+                "vocab_summary": {"notes": ""},
+            }
+            if preprocess:
+                data = preprocess(data)
+            return data, [], {
+                "model": "state-model",
+                "api_mode": "chat",
+                "currency": "USD",
+                "usage": {"input_tokens": 10, "output_tokens": 20, "total_tokens": 30, "usage_reported": True},
+                "calls": 1,
+                "estimated_cost": 0.0001,
+            }
+
+        with patch("workbench.llm.merge.call_model", side_effect=[META_PAYLOAD]):
+            data, warnings, meta = run_segmented_analysis(
+                text,
+                config,
+                call_budget=16000,
+                title_hint="",
+                source_hint="",
+                focus="",
+                exercise_count=None,
+                exercise_level="medium",
+                focus_ids=[],
+                depth="standard",
+                learner_description="",
+                normalize_level="medium",
+                public_chain=[],
+                prior_attempts=None,
+                extra_warnings=None,
+                run_with_model=fake_run,
+            )
+        states = meta["segment_states"]
+        self.assertGreater(len(states), 1)
+        for state in states:
+            self.assertGreaterEqual(state["paragraphs"], 1)
+            self.assertGreater(state["words"], 0)
+        self.assertEqual(len(data["paragraphs"]), 30)
 
 
 class CheckpointFileTests(unittest.TestCase):

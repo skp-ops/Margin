@@ -137,7 +137,12 @@ def _dedupe_extra_items(items: Any) -> list[dict]:
 
 
 def build_sections(segment_infos: list[dict[str, Any]]) -> list[dict]:
-    """Chapter index from segment titles: ``[{"title", "start", "end"}]``."""
+    """Chapter index from segment titles: ``[{"title", "start", "end"}]``.
+
+    When the model found no real headings at all, a multi-segment study still
+    gets one synthetic chapter per segment (第一章、第二章 …) so the reading
+    view keeps its novel-like chapter selector for long pasted texts.
+    """
     sections: list[dict] = []
     for info in segment_infos:
         title = _text(info.get("section_title") or "").strip()
@@ -153,6 +158,15 @@ def build_sections(segment_infos: list[dict[str, Any]]) -> list[dict]:
                 "end": int(info.get("end") or info.get("start") or 1),
             }
         )
+    if not sections and len(segment_infos) > 1:
+        for number, info in enumerate(segment_infos, start=1):
+            sections.append(
+                {
+                    "title": f"Chapter {number}",
+                    "start": int(info.get("start") or 1),
+                    "end": int(info.get("end") or info.get("start") or 1),
+                }
+            )
     return sections
 
 
@@ -630,6 +644,10 @@ def _merge_half_results(first: dict, second: dict) -> dict:
 
 
 def _segment_state_record(result: dict, index: int) -> dict:
+    paragraphs = list(
+        (result.get("data") or {}).get("paragraphs") or []
+    )
+    words = sum(_word_count(_text(paragraph.get("en"))) for paragraph in paragraphs if isinstance(paragraph, dict))
     record: dict[str, Any] = {
         "index": index,
         "status": "completed",
@@ -638,6 +656,8 @@ def _segment_state_record(result: dict, index: int) -> dict:
         "usage": copy.deepcopy(result.get("usage") or empty_usage()),
         "duration_ms": int(result.get("duration_ms") or 0),
         "warnings": list(result.get("warnings") or []),
+        "paragraphs": len(paragraphs),
+        "words": words,
     }
     if result.get("_reused"):
         record["reused"] = True
@@ -760,7 +780,8 @@ def run_segmented_analysis(
             try:
                 if cancel_check():
                     raise AnalysisCancelled(completed, total)
-            except AnalysisCancelled:
+            except AnalysisCancelled as cancelled:
+                cancelled.segment_states = list(segment_states)
                 raise
             except Exception:
                 pass
@@ -869,7 +890,21 @@ def run_segmented_analysis(
                 message = f"模型认证失败，已停止自动降级以避免继续产生费用。{message}"
             elif len(attempts) > 1 and not last_error.fallback_allowed:
                 message = f"错误类型 {last_error.kind} 不允许自动降级。{message}"
-            raise ModelError(
+            segment_states.append(
+                {
+                    "index": segment.index,
+                    "status": "failed",
+                    "model": "",
+                    "calls": sum(int(item.get("calls", 0)) for item in attempts),
+                    "usage": _aggregate_usage(attempts),
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                    "warnings": [],
+                    "paragraphs": len(segment.blocks),
+                    "words": segment.word_count,
+                    "error": message,
+                }
+            )
+            error = ModelError(
                 f"第 {segment.index + 1} 段解析失败：{message}",
                 last_error.status,
                 _attempt_diagnostics(attempts, last_error),
@@ -877,7 +912,9 @@ def run_segmented_analysis(
                 usage=_aggregate_usage(attempts),
                 calls=sum(int(item.get("calls", 0)) for item in attempts),
                 model_attempts=attempts,
-            ) from last_error
+            )
+            error.segment_states = list(segment_states)
+            raise error from last_error
         duration_ms = int((time.monotonic() - started) * 1000)
         translations: dict[int, str] = {}
         if missing:

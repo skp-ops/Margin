@@ -292,6 +292,55 @@
   font-weight: 700;
 }
 
+.segment-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 2px;
+}
+
+.segment-block {
+  display: inline-grid;
+  min-width: 24px;
+  height: 22px;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas-deep);
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.segment-block i {
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.segment-block.is-completed {
+  border-color: color-mix(in srgb, var(--teal) 40%, var(--line));
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.segment-block.is-reused {
+  border-color: color-mix(in srgb, var(--gold) 45%, var(--line));
+  background: color-mix(in srgb, var(--gold) 16%, var(--paper, #fff));
+  color: var(--gold);
+}
+
+.segment-block.is-failed {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
 .segment-failed-list {
   margin-top: 6px;
   padding: 7px 9px;

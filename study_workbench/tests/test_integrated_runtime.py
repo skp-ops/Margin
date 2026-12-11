@@ -160,6 +160,68 @@ class RetestParityTests(unittest.TestCase):
             self.assertNotIn("answer", retest.public_questions([question])[0])
 
 
+class RendererMarkupTests(unittest.TestCase):
+    """The study page must hand out zero-based paragraph positions and a
+    novel-style chapter selector for sectioned (segmented) studies."""
+
+    def _render(self, study: dict) -> str:
+        module = RetestParityTests._renderer_module()
+        return module.build_html(study, "", "none", "", "")
+
+    @staticmethod
+    def _paragraphs(count: int) -> list[dict]:
+        return [
+            {
+                "index": index,
+                "topic": f"主题 {index}",
+                "en": f"Sentence number {index} continues with more words. " * 3,
+                "cn": f"译文 {index}",
+                "reading_note": "",
+                "vocab": [],
+                "short_sentences": [],
+                "grammar": [],
+                "exercises": [],
+                "c2e_practice": [],
+            }
+            for index in range(1, count + 1)
+        ]
+
+    def test_reading_cards_carry_zero_based_data_paragraph_positions(self):
+        study = {
+            "meta": {"title_en": "Positions", "title_cn": "位置"},
+            "paragraphs": self._paragraphs(3),
+        }
+        html = self._render(study)
+        for position in range(3):
+            self.assertIn(f'data-paragraph="{position}"', html)
+        # The 1-based display index must never leak into the wire position.
+        self.assertNotIn('data-paragraph="3"', html)
+
+    def test_chapter_nav_renders_blocks_for_sectioned_studies(self):
+        study = {
+            "meta": {"title_en": "Sections", "title_cn": "分章"},
+            "paragraphs": self._paragraphs(6),
+            "sections": [
+                {"title": "Chapter 1", "start": 0, "end": 2},
+                {"title": "Part II", "start": 3, "end": 5},
+            ],
+        }
+        html = self._render(study)
+        self.assertIn('class="chapter-nav"', html)
+        self.assertIn("第一章", html)
+        self.assertIn("第二部", html)
+        self.assertIn('data-chapter-start="3"', html)
+        self.assertIn("第 1–3 段", html)
+        self.assertEqual(html.count('class="chapter-block"'), 2)
+
+    def test_chapter_nav_hidden_without_sections(self):
+        study = {
+            "meta": {"title_en": "Plain", "title_cn": "普通"},
+            "paragraphs": self._paragraphs(3),
+        }
+        self.assertNotIn('class="chapter-nav"', self._render(study))
+
+
 class LauncherContractTests(unittest.TestCase):
     def test_launcher_default_port_matches_server_and_documentation(self):
         workspace = APP_DIR.parent
