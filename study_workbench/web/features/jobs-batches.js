@@ -154,6 +154,29 @@
           /输出达到长度上限|精读 JSON 被截断|output_limit/.test(
             String(job.error || "")
           );
+        const segmented = job.analysis_mode === "segmented";
+        const segmentTotal = Math.max(0, Number(job.segment_plan?.total) || 0);
+        const segmentCompleted = Math.max(
+          0,
+          Number(job.segment_progress?.completed) || 0
+        );
+        const segmentFailed = Math.max(
+          0,
+          Number(job.segment_progress?.failed) || 0
+        );
+        const segmentReused = Math.max(
+          0,
+          Number(job.segment_progress?.reused) || 0
+        );
+        const segmentStates = Array.isArray(job.segment_states)
+          ? job.segment_states
+          : [];
+        const failedIndexes = segmentStates
+          .filter((row) => row && row.status === "failed")
+          .map((row) => Number(row.index) + 1)
+          .filter(Number.isFinite);
+        const resumeFrom = segmentCompleted + 1;
+        const jobTitle = job.title_hint || article?.title || "未命名精读";
         return `
           <article class="job-card ${escapeHTML(job.status)}">
             <header>
@@ -164,6 +187,19 @@
             <h3>${escapeHTML(job.title_hint || article?.title || "未命名精读")}</h3>
             <p>${escapeHTML(job.stage || "")}${job.model ? ` · ${escapeHTML(job.model)}` : ""}${job.batch_id ? " · 批次子任务" : ""}</p>
             <p class="job-depth-line">解析程度：${escapeHTML(depthLabel(job.analysis_depth))}</p>
+            ${
+              segmented && segmentTotal
+                ? `<div class="segment-progress-line"><span>分段 ${formatNumber(segmentCompleted)}/${formatNumber(segmentTotal)}</span>${segmentReused ? `<span>复用 ${formatNumber(segmentReused)} 段</span>` : ""}${segmentFailed ? `<span class="is-failed">失败 ${formatNumber(segmentFailed)} 段</span>` : ""}</div>`
+                : ""
+            }
+            ${
+              failedIndexes.length
+                ? `<div class="segment-failed-list">失败段：${failedIndexes
+                    .slice(0, 3)
+                    .map((index) => `第 ${index} 段`)
+                    .join("、")}${failedIndexes.length > 3 ? ` 等 ${failedIndexes.length} 段` : ""}</div>`
+                : ""
+            }
             <div class="job-chain">${modelChainPills(job.model_chain)}</div>
             <div class="job-progress-track"><i style="width:${Math.max(2, Math.min(100, Number(job.progress) || 0))}%"></i></div>
             ${
@@ -197,12 +233,93 @@
               job.status === "completed" && article
                 ? `<footer><span>${formatNumber(article.paragraph_count)} 段 · ${formatNumber(article.exercise_count)} 练习</span><button type="button" class="subtle-button" data-open-job-id="${escapeHTML(job.id)}">打开精读</button></footer>`
                 : ["failed", "interrupted", "canceled"].includes(job.status)
-                  ? `<footer><span>${escapeHTML(jobStatusLabel(job))}</span><button type="button" class="subtle-button" data-retry-job-id="${escapeHTML(job.id)}">单篇重试</button></footer>`
-                  : ""
+                  ? segmented && job.raw_input_saved
+                    ? `<footer><span>已保存 ${formatNumber(segmentCompleted)} 段断点</span><button type="button" class="subtle-button" data-resume-job-id="${escapeHTML(job.id)}" aria-label="从第 ${resumeFrom} 段继续解析《${escapeHTML(jobTitle)}》">从第 ${resumeFrom} 段继续</button></footer>`
+                    : `<footer><span>${escapeHTML(jobStatusLabel(job))}</span><button type="button" class="subtle-button" data-retry-job-id="${escapeHTML(job.id)}">单篇重试</button></footer>`
+                  : job.status === "running" && segmented
+                    ? `<footer><span>分段解析进行中</span><button type="button" class="subtle-button" data-cancel-job-id="${escapeHTML(job.id)}" aria-label="取消任务《${escapeHTML(jobTitle)}》">取消任务</button></footer>`
+                    : ""
             }
           </article>`;
       })
       .join("");
+  }
+
+  window.cancelAnalysisJob = async function cancelAnalysisJob(jobId) {
+    const payload = await requestJSON(
+      `/api/analyze-jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST", body: JSON.stringify({}) }
+    );
+    if (Array.isArray(payload.jobs)) {
+      state.jobs = payload.jobs;
+      state.jobStatuses = Object.fromEntries(
+        payload.jobs.map((job) => [job.id, job.status])
+      );
+    }
+    renderJobs();
+    showToast("任务已取消", "已完成的分段断点会保留，可随时从断点继续。", "success");
+  }
+
+  window.resumeAnalysisJob = async function resumeAnalysisJob(jobId) {
+    const job = state.jobs.find((item) => item.id === jobId);
+    if (!job) throw new ApiError("找不到原任务，无法续跑。");
+    const segmentCompleted = Math.max(
+      0,
+      Number(job.segment_progress?.completed) || 0
+    );
+    const requestBody = {
+      models: modelChainForTask(),
+      article: {
+        // 原文保存在服务端断点目录（raw_input_saved），续跑时由后端恢复。
+        text: "",
+        title_hint: job.title_hint || "",
+        source_hint: "",
+      },
+      options: {
+        analysis_depth: ANALYSIS_DEPTHS.includes(job.analysis_depth)
+          ? job.analysis_depth
+          : DEFAULT_ANALYSIS_DEPTH,
+        exercise_level: normalizeExerciseLevel(job.exercise_level),
+        focus_presets: Array.isArray(job.focus_presets)
+          ? job.focus_presets
+          : [],
+        focus: "",
+        fallback_limit: Math.max(0, Number(job.fallback_limit) || 0),
+        max_attempts: Math.max(1, Number(job.max_attempts) || 3),
+        save_raw_input: true,
+        resume_from: job.id,
+        max_parallel_segments: window.readMaxParallelSegments?.() || 1,
+      },
+    };
+    let result;
+    try {
+      result = await requestJSON("/api/analyze-jobs", {
+        method: "POST",
+        body: JSON.stringify(requestBody),
+      });
+    } catch (error) {
+      const budgetMessage = budgetConfirmationMessage(error);
+      if (
+        !budgetMessage ||
+        !window.confirm(`${budgetMessage}\n\n仍要确认超预算从断点续跑这次任务吗？`)
+      ) throw error;
+      requestBody.options.budget_confirmed = true;
+      result = await requestJSON("/api/analyze-jobs", {
+        method: "POST",
+        body: JSON.stringify(requestBody),
+      });
+    }
+    state.jobs = [
+      result.job,
+      ...state.jobs.filter((item) => item.id !== result.job.id),
+    ];
+    state.jobStatuses[result.job.id] = result.job.status;
+    renderJobs();
+    showToast(
+      "已从断点续跑",
+      `将从第 ${segmentCompleted + 1} 段继续解析，已完成分段会被复用。`,
+      "success"
+    );
   }
 
   window.renderBatchList = function renderBatchList() {
@@ -598,7 +715,7 @@
           title: inferBatchTitle(file, text),
           source: "",
           text,
-          exerciseCount: readExerciseCount("#batchExerciseCount"),
+          exerciseLevel: readExerciseLevel("batch"),
           primaryModelId: state.selectedModelId,
         });
       } catch (error) {
@@ -642,7 +759,9 @@
             </label>
             <label class="field">
               <span>练习</span>
-              <input type="number" min="5" max="40" step="1" data-batch-field="exerciseCount" value="${normalizeExerciseCount(article.exerciseCount)}">
+              <select data-batch-field="exerciseLevel" aria-label="练习档位">
+                ${EXERCISE_LEVELS.map((level) => `<option value="${level}" ${level === article.exerciseLevel ? "selected" : ""}>${EXERCISE_LEVEL_LABELS[level]}</option>`).join("")}
+              </select>
             </label>
             <div class="batch-row-actions">
               <span data-batch-estimate="${escapeHTML(article.clientId)}">等待估算</span>
@@ -681,7 +800,8 @@
               source_hint: article.source,
             },
             options: {
-              exercise_count: normalizeExerciseCount(article.exerciseCount),
+              exercise_level: normalizeExerciseLevel(article.exerciseLevel),
+              focus_presets: readFocusPresets("batch"),
               analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
               fallback_limit: state.route.fallbackLimit,
               max_attempts: state.route.maxAttempts,
@@ -710,11 +830,22 @@
     state.batchEstimateTimer = window.setTimeout(() => void loadBatchEstimates(), delay);
   }
 
+  window.applyBatchExerciseLevel = function applyBatchExerciseLevel(level) {
+    const nextLevel = normalizeExerciseLevel(level);
+    state.batchArticles.forEach((article) => {
+      article.exerciseLevel = nextLevel;
+    });
+    renderBatchArticles();
+    scheduleBatchEstimates();
+  }
+
   window.openBatchDialog = function openBatchDialog() {
     updateApiUI();
     $("#batchError").hidden = true;
     $("#batchSaveRawInput").checked = state.route.saveRawInput;
-    window.setExerciseCountPicker("batch", state.defaultExerciseCount);
+    renderFocusPresetGroups();
+    window.setExerciseLevelPicker("batch", state.defaultExerciseLevel);
+    window.setFocusPresetGroup("batch", state.defaultFocusPresets);
     $("#batchAnalysisDepth").value =
       state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
     state.batchAnalysisDepth = $("#batchAnalysisDepth").value;
@@ -739,14 +870,15 @@
           text: article.text,
           title_hint: article.title,
           source_hint: article.source,
-          exercise_count: normalizeExerciseCount(article.exerciseCount),
+          exercise_level: normalizeExerciseLevel(article.exerciseLevel),
           analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
           api: modelChainForTask(article.primaryModelId),
         })),
         options: {
           fallback_limit: state.route.fallbackLimit,
           max_attempts: state.route.maxAttempts,
-          exercise_count: readExerciseCount("#batchExerciseCount"),
+          exercise_level: readExerciseLevel("batch"),
+          focus_presets: readFocusPresets("batch"),
           analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
         },
         save_raw_input: $("#batchSaveRawInput").checked,

@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import math
+import random
 import re
 from typing import Any
 
 from workbench.core.common import list_value as _as_list, strict_text_value as _text
 from workbench.llm.errors import ModelError
+from workbench.llm.prompts import (
+    EXERCISE_LEVEL_LABELS,
+    exercise_bounds,
+    normalize_exercise_level,
+)
 from workbench.llm.units import _number
 
 
@@ -150,6 +158,11 @@ def _normalize_exercise(raw: Any, paragraph_index: int | None = None) -> dict | 
         answer = _normalize_choice_answer(exercise, normalized_options)
         if answer:
             exercise["answer"] = answer
+        # The renderer trusts only the letter answer. Numeric aliases use
+        # different bases here (one-based) and in the renderer (zero-based),
+        # so keeping them would produce two data-correct options (spec 4.5).
+        exercise.pop("answer_index", None)
+        exercise.pop("correct", None)
         if len(normalized_options) not in {3, 4} or not answer:
             raise ModelError(
                 f"第 {paragraph_index or '文章级'} 段的选择题格式不完整：需要 3-4 个选项且恰好一个有效答案。",
@@ -163,7 +176,76 @@ def _normalize_exercise(raw: Any, paragraph_index: int | None = None) -> dict | 
     return exercise
 
 
-def normalize_study(raw: Any) -> tuple[dict, list[str]]:
+def _choice_exercises(data: dict):
+    """Yield every choice exercise: paragraph-local first, then top-level."""
+    for paragraph in _as_list(data.get("paragraphs")):
+        for exercise in _as_list(paragraph.get("exercises")):
+            if isinstance(exercise, dict) and exercise.get("type") == "choice":
+                yield exercise
+    for exercise in _as_list(data.get("exercises")):
+        if isinstance(exercise, dict) and exercise.get("type") == "choice":
+            yield exercise
+
+
+def _balance_seed(data: dict) -> str:
+    """Deterministic seed from the normalized paragraph text (spec 4.4)."""
+    parts = []
+    for paragraph in _as_list(data.get("paragraphs")):
+        text = re.sub(r"\s+", " ", _text(paragraph.get("en"))).strip()
+        parts.append(text)
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def balance_choice_answers(data: dict, seed: str) -> dict:
+    """Rebalance choice answers locally so A/B/C/D are used evenly.
+
+    Implements the shuffled-bag algorithm from spec 4.4: only the option order
+    changes, the correct option and every option's content stay identical, and
+    the numeric aliases ``answer_index`` / ``correct`` are dropped so the
+    renderer's letter-based single-correct marking cannot double-count.
+    """
+    rng = random.Random(seed)
+    bag: list[str] = []
+    last_target = ""
+    for exercise in _choice_exercises(data):
+        if exercise.get("_balanced"):
+            continue
+        options = list(exercise.get("options") or [])
+        letters = [chr(65 + index) for index in range(len(options))]
+        answer = _text(exercise.get("answer")).upper()
+        if len(letters) < 2 or answer not in letters:
+            continue
+        while bag and bag[-1] not in letters:
+            bag.pop()
+        if not bag:
+            bag = letters[:]
+            rng.shuffle(bag)
+            if bag[-1] == last_target and len(bag) > 1:
+                bag[0], bag[-1] = bag[-1], bag[0]
+        target = bag.pop()
+        last_target = target
+        correct_index = letters.index(answer)
+        correct = options[correct_index]
+        others = [
+            option
+            for index, option in enumerate(options)
+            if index != correct_index
+        ]
+        rng.shuffle(others)
+        position = letters.index(target)
+        exercise["options"] = others[:position] + [correct] + others[position:]
+        exercise["answer"] = target
+        exercise.pop("answer_index", None)
+        exercise.pop("correct", None)
+        exercise["_balanced"] = True
+    return data
+
+
+def normalize_study(
+    raw: Any,
+    *,
+    exercise_level: str | None = None,
+) -> tuple[dict, list[str]]:
     """Normalize tolerant model output into the skill's JSON contract."""
     if not isinstance(raw, dict):
         raise ModelError("模型返回的顶层内容不是 JSON 对象。", 422, kind="validation")
@@ -298,16 +380,32 @@ def normalize_study(raw: Any) -> tuple[dict, list[str]]:
     summary["extra_items"] = _dict_list(summary.get("extra_items"))
     data["vocab_summary"] = summary
 
-    total_exercises = len(top_exercises) + sum(
-        len(para["exercises"]) + len(para["c2e_practice"]) for para in normalized_paragraphs
+    balance_choice_answers(data, _balance_seed(data))
+
+    all_exercises = top_exercises + [
+        exercise for para in normalized_paragraphs for exercise in para["exercises"]
+    ]
+    total_exercises = len(all_exercises) + sum(
+        len(para["c2e_practice"]) for para in normalized_paragraphs
     )
-    if total_exercises < 10:
-        warnings.append(f"本次仅生成 {total_exercises} 道练习，低于建议的 10-18 道。")
-    types = {
-        item.get("type")
-        for item in top_exercises
-        + [exercise for para in normalized_paragraphs for exercise in para["exercises"]]
-    }
+    if exercise_level is not None:
+        level = normalize_exercise_level(exercise_level)
+        word_count = sum(
+            len(re.findall(r"[A-Za-z]+(?:['’-][A-Za-z]+)*", para["en"]))
+            for para in normalized_paragraphs
+        )
+        lo, hi, _cap = exercise_bounds(level, word_count)
+        if total_exercises < lo:
+            warnings.append(
+                f"本次仅生成 {total_exercises} 道练习，低于"
+                f"「{EXERCISE_LEVEL_LABELS[level]}」档建议的 {lo}–{hi} 道。"
+            )
+    choice_total = sum(1 for item in all_exercises if item.get("type") == "choice")
+    if total_exercises and round(100 * choice_total / total_exercises) < 40:
+        warnings.append(
+            f"选择题仅占 {round(100 * choice_total / total_exercises)}%，低于建议的 50%。"
+        )
+    types = {item.get("type") for item in all_exercises}
     if len(types) < 4:
         warnings.append(f"本次使用了 {len(types)} 种练习类型，少于建议的 4 种。")
     assign_exercise_paragraphs(data)

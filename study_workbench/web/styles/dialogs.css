@@ -2530,6 +2530,67 @@ dialog[open] {
   font-size: var(--font-body);
 }
 
+/* ===== 学习重点预设多选标签（最多 3 个） ===== */
+.focus-preset-field {
+  margin-bottom: 14px;
+}
+
+.focus-preset-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.focus-preset-tag {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--font-control);
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.focus-preset-tag:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.focus-preset-tag.active {
+  border-color: var(--action-bg);
+  background: var(--action-bg);
+  color: var(--on-action);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--action-bg) 20%, transparent);
+}
+
+.focus-preset-tag:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.focus-preset-desc {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: var(--font-control);
+  line-height: 1.5;
+}
+
+.focus-preset-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+}
+
 .model-summary .model-limits {
   display: block;
   margin-top: 3px;
@@ -2648,4 +2709,123 @@ dialog[open] {
   color: var(--muted);
   font-size: var(--font-control);
   line-height: 1.5;
+}
+
+/* ===== 分段解析：估算提示条与原始输入原因 ===== */
+.segmented-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--teal) 28%, var(--line));
+  border-radius: 8px;
+  background: var(--teal-soft, rgba(15, 109, 99, 0.06));
+  color: var(--ink-soft);
+  font-size: var(--font-meta);
+  line-height: 1.55;
+}
+
+.segmented-notice[hidden] {
+  display: none;
+}
+
+.segmented-notice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.segmented-notice-link {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--teal);
+  font-size: var(--font-meta);
+  font-weight: 700;
+  text-decoration: underline;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segmented-notice-link:hover {
+  color: var(--accent);
+}
+
+.save-raw-reason {
+  margin: -2px 2px 4px;
+  color: var(--teal);
+}
+
+/* ===== EPUB 导入范围选择 ===== */
+.epub-selection-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.epub-selection-field legend {
+  margin-bottom: 7px;
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: var(--font-control);
+  font-weight: 700;
+}
+
+.epub-selection-options {
+  display: grid;
+  gap: 7px;
+}
+
+.epub-merged-hint {
+  margin-top: 8px;
+}
+
+/* ===== 设置：长文与分段 ===== */
+.settings-subsection {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-subsection-heading {
+  margin-bottom: 12px;
+}
+
+.settings-subsection-heading h4 {
+  margin: 4px 0 2px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.settings-subsection-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-control);
+  line-height: 1.5;
+}
+
+.settings-static-value {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  color: var(--ink-soft);
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .segmented-notice {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .segmented-notice-link {
+    align-self: flex-start;
+    white-space: normal;
+  }
 }

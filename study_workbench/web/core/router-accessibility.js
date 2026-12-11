@@ -20,6 +20,10 @@
       showLearningView({ updateHistory: false });
       return;
     }
+    if (window.location.hash === "#/achievements") {
+      showAchievementsView({ updateHistory: false });
+      return;
+    }
     if (window.location.hash === "#/notebook") {
       showNotebookView({ updateHistory: false });
       return;
@@ -46,6 +50,7 @@
     if (
       state.activeId ||
       state.view === "stats" ||
+      state.view === "achievements" ||
       state.view === "landing" ||
       state.view === "imports"
     ) {

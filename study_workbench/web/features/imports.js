@@ -117,11 +117,26 @@
     box.hidden = !message;
   }
 
+  function epubSelection() {
+    const checked = document.querySelector('input[name="epubSelection"]:checked');
+    if (checked?.value === "merged") return "merged";
+    if (checked?.value === "single") return "single";
+    return "all";
+  }
+
+  function updateEpubSelectionUI() {
+    const selection = epubSelection();
+    state.sourceImport.selection = selection;
+    const hint = $("#epubMergedHint");
+    if (hint) hint.hidden = selection !== "merged";
+  }
+
   window.openSourceImportDialog = function openSourceImportDialog() {
     const stateRow = sourceImportState();
     stateRow.preview = null;
     sourceImportError("");
     $("#sourceImportPreview").innerHTML = "";
+    updateEpubSelectionUI();
     openDialog($("#sourceImportDialog"));
     renderSourceImportKind();
   }
@@ -156,12 +171,13 @@
       } else if (kind === "epub") {
         const path = $("#sourceImportEpubPath").value.trim();
         if (!path) throw new Error("先选择 EPUB 文件。");
+        updateEpubSelectionUI();
         const result = await requestJSON("/api/import/epub/preview", {
           method: "POST",
           body: JSON.stringify({
             filename: path.split("/").pop() || "book.epub",
             source_path: path,
-            selection: $("#sourceImportWholeBook").checked ? "all" : "single",
+            selection: epubSelection(),
           }),
         });
         payload = { preview: result.preview };
@@ -229,7 +245,7 @@
         title: row.title || "导入文章",
         title_hint: row.title || "导入文章",
         source_hint: row.source || "import",
-        exerciseCount: window.readExerciseCount("#batchExerciseCount"),
+        exerciseLevel: window.readExerciseLevel("batch"),
         analysisDepth: $("#batchAnalysisDepth")?.value || DEFAULT_ANALYSIS_DEPTH,
       });
     }
@@ -293,6 +309,9 @@
       $("#sourceImportPreview").innerHTML = "";
       renderSourceImportKind();
     });
+  });
+  $$('input[name="epubSelection"]').forEach((input) => {
+    input.addEventListener("change", updateEpubSelectionUI);
   });
   $("#previewSourceImport")?.addEventListener("click", () => void previewSourceImport());
   $("#confirmSourceImport")?.addEventListener("click", () => void confirmSourceImport());

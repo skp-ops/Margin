@@ -27,6 +27,8 @@
     analysisDepth: "periodical_workbench_analysis_depth_v1",
     defaultAnalysisDepth: "periodical_workbench_default_analysis_depth_v1",
     defaultExerciseCount: "periodical_workbench_default_exercise_count_v1",
+    defaultExerciseLevel: "periodical_workbench_default_exercise_level_v1",
+    defaultFocusPresets: "periodical_workbench_default_focus_presets_v1",
     motion: "periodical_workbench_motion_v1",
     sidebarLayout: "periodical_workbench_sidebar_layout_v1",
     theme: "periodical_workbench_theme_v1",
@@ -171,15 +173,34 @@
   // Analysis detail and active-practice volume are independent controls.
   window.ANALYSIS_DEPTHS = Object.freeze(["basic", "standard", "advanced"]);
   window.DEFAULT_ANALYSIS_DEPTH = "standard";
+  // The exact-count constants are kept for init.js' legacy storage migration;
+  // the practice-volume UI itself now only exposes levels (few/medium/many).
   window.EXERCISE_COUNT_MIN = 5;
   window.EXERCISE_COUNT_MAX = 40;
   window.DEFAULT_EXERCISE_COUNT = 14;
-  window.EXERCISE_COUNT_PRESETS = Object.freeze([10, 14, 18]);
-  window.EXERCISE_COUNT_INPUTS = Object.freeze({
-    analysis: "exerciseCount",
-    batch: "batchExerciseCount",
-    settings: "defaultExerciseCount",
+  window.EXERCISE_LEVELS = Object.freeze(["few", "medium", "many"]);
+  window.DEFAULT_EXERCISE_LEVEL = "medium";
+  window.EXERCISE_LEVEL_LABELS = Object.freeze({
+    few: "少",
+    medium: "中",
+    many: "多",
   });
+  window.MAX_FOCUS_PRESETS = 3;
+  window.FALLBACK_EXERCISE_LEVELS = Object.freeze([
+    { id: "few", label: "少", description: "轻量练习，每千词约 4–6 道，由模型按考点密度决定。" },
+    { id: "medium", label: "中", description: "标准练习，每千词约 8–12 道，由模型按考点密度决定。" },
+    { id: "many", label: "多", description: "密集练习，每千词约 14–20 道，由模型按考点密度决定。" },
+  ]);
+  window.FALLBACK_FOCUS_PRESETS = Object.freeze([
+    { id: "kaoyan", label: "考研英语", description: "考研高频词、熟词僻义与固定搭配，出题以细节、推理、主旨、态度类为主。" },
+    { id: "ielts_reading", label: "雅思阅读", description: "学术高频词与语篇标记，侧重判断正误、标题匹配与同义替换。" },
+    { id: "cet4", label: "大学英语四级", description: "四级核心词与短语，侧重仔细阅读、选词填空与汉译英。" },
+    { id: "cet6", label: "大学英语六级", description: "六级核心词与学术表达，侧重仔细阅读、信息匹配与汉译英。" },
+    { id: "toefl", label: "托福阅读", description: "学科词汇与学术讲座语域，侧重词义、句子简化与段落主旨。" },
+    { id: "academic_writing", label: "学术写作", description: "强调搭配与句式升级，侧重改写、仿写与论证结构。" },
+    { id: "business", label: "职场商务", description: "商务、财经与科技报道语域，侧重摘要、汇报与商务邮件汉译英。" },
+    { id: "spoken", label: "口语表达", description: "地道口语替换与语用，侧重口语复述与回忆提取。" },
+  ]);
 
   window.state = {
     articles: [],
@@ -198,6 +219,8 @@
     motion: "system",
     defaultAnalysisDepth: "standard",
     defaultExerciseCount: 14,
+    defaultExerciseLevel: "medium",
+    defaultFocusPresets: [],
     theme: "paper",
     sidebarLayout: {
       width: 380,
@@ -242,6 +265,7 @@
       articleId: "",
       paragraphIndex: 0,
       selection: null,
+      selectionParagraphIndex: -1,
       paragraphContext: null,
       paragraphCollapsed: false,
       contextLoading: false,
@@ -262,6 +286,8 @@
       answerSeq: 0,
       estimateTimer: null,
       returnFocus: null,
+      memory: null,
+      compressionPending: null,
     },
     analysisBusy: false,
     pendingDeleteId: "",
@@ -338,6 +364,8 @@
     },
     analysisDepth: "standard",
     batchAnalysisDepth: "standard",
+    exerciseLevel: "medium",
+    focusPresets: [],
     notebook: {
       items: [],
       catalog: [],
@@ -370,6 +398,26 @@
       conversationQuery: "",
       conversationArticle: "",
       conversationSelected: "",
+      conversationSession: {
+        articleUid: "",
+        articleId: "",
+        articleTitle: "",
+        paragraphs: [],
+        paragraphIndex: 0,
+        selection: null,
+        selectionParagraphIndex: -1,
+        threadId: "",
+        turns: [],
+        question: "",
+        estimate: null,
+        estimating: false,
+        busy: false,
+        error: "",
+        estimateSeq: 0,
+        answerSeq: 0,
+        estimateTimer: null,
+        memory: null,
+      },
     },
     dataSafety: {
       loading: false,

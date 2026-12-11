@@ -34,6 +34,7 @@ from workbench.learner.retest_flow import retest_next, retest_submit
 from workbench.learner.state import LearningStateError
 from workbench.learner.xp import (
     apply_xp_events,
+    xp_context,
     xp_for_article_progress,
     xp_for_attempt_result,
     xp_for_sync_results,
@@ -51,6 +52,7 @@ from workbench.llm.client import (
 from workbench.llm.prompts import PROMPT_VERSION
 from workbench.notes.annotations import AnnotationError
 from workbench.core.text import normalize_term
+from workbench.learner.achievements import is_long_sentence
 from workbench.notes.notebook import NotebookError
 from workbench.platform.dictionary import find_headword
 from workbench.platform.pickers import choose_directory, choose_file
@@ -223,9 +225,7 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: AppContex
                     "notebook": ctx.notebook.summary(),
                     "series_30d": series,
                     "accuracy_by_type_7d": ctx.stats.accuracy_by_type(7),
-                    "level": ctx.profile.view(
-                        context={"streak_days": ctx.stats.streak()}
-                    )["level"],
+                    "level": ctx.profile.view(context=xp_context(ctx))["level"],
                     "weekly_report": {
                         "week_start": last_7[0]["date"] if last_7 else utc_date(),
                         "articles": sum(day.get("articles_read") or 0 for day in last_7),
@@ -259,9 +259,7 @@ def _get_profile(handler: Any, parsed: Any, path: str, ctx: AppContext) -> Respo
         return json_response(
             200,
             {
-                "profile": ctx.profile.view(
-                    context={"streak_days": ctx.stats.streak()}
-                )
+                "profile": ctx.profile.view(context=xp_context(ctx))
             },
         )
     if path == "/api/retest/next":
@@ -387,7 +385,16 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: AppCon
         )
     if path == "/api/notebook/patterns":
         pattern = ctx.notebook.add_pattern(body)
-        xp = apply_xp_events(ctx, [_collect_event("pattern_collect", pattern, body)])
+        events = [_collect_event("pattern_collect", pattern, body)]
+        if is_long_sentence(pattern.get("source_sentence")):
+            events.append(
+                {
+                    "key": f"long-sentence:pattern:{pattern.get('id')}",
+                    "source": "long_sentence",
+                    "label": "长难句解剖师",
+                }
+            )
+        xp = apply_xp_events(ctx, events)
         return json_response(201, {"pattern": pattern, "xp": _public_xp(xp)})
     if path.startswith("/api/notebook/patterns/") and path.endswith("/attempts"):
         pattern_id = path[len("/api/notebook/patterns/") : -len("/attempts")].strip("/")
@@ -457,6 +464,7 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: AppCon
         attempt = ctx.notebook.create_pattern_attempt(pattern_id, attempt_body)
         ctx.stats.record_activity({"pattern_reviewed": 1})
         events: list[dict] = []
+        article_updates: list[dict] = []
         review = attempt.get("ai_review") or {}
         try:
             score = float(review.get("score") or 0)
@@ -464,7 +472,30 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: AppCon
             score = 0.0
         if review and score >= 0.8:
             events.append({"source": "pattern_output"})
-        xp = apply_xp_events(ctx, events)
+            source_uid = str(pattern.get("source_article_id") or "")
+            if source_uid:
+                state = ctx.profile.article_state(source_uid) or {}
+                if not state.get("imitation_passed_at"):
+                    article_updates.append(
+                        {"uid": source_uid, "imitation_passed_at": utc_now()}
+                    )
+            if len(ctx.notebook.pattern_history(pattern_id)) >= 5:
+                events.append(
+                    {
+                        "key": f"stubborn-pattern:{pattern_id}",
+                        "source": "stubborn_correct",
+                        "label": "死磕到底",
+                    }
+                )
+        if is_long_sentence(pattern.get("source_sentence")):
+            events.append(
+                {
+                    "key": f"long-sentence:pattern:{pattern_id}",
+                    "source": "long_sentence",
+                    "label": "长难句解剖师",
+                }
+            )
+        xp = apply_xp_events(ctx, events, article_updates=article_updates)
         return json_response(201, {"attempt": attempt, "xp": _public_xp(xp)})
     if path == "/api/notebook/patterns/remove-batch":
         ids = body.get("ids")

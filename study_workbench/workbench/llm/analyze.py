@@ -16,20 +16,31 @@ from workbench.core.validation import (
     validate_patch_scope,
     validate_study_fields,
 )
-from workbench.llm.estimate import estimate_article_request
+from workbench.llm.errors import ModelError
+from workbench.llm.focus import normalize_focus_presets
 from workbench.llm.limits import (
     DEFAULT_OUTPUT_TOKENS,
+    MAX_ARTICLE_CHARS,
     MAX_OUTPUT_TOKENS,
+)
+from workbench.llm.merge import (
+    AnalysisCancelled,
+    _attempt_diagnostics,
+    _attempt_record,
+    run_segmented_analysis,
 )
 from workbench.llm.normalize import extract_json_object, normalize_study
 from workbench.llm.prompts import (
+    DEFAULT_EXERCISE_LEVEL,
+    PROMPT_VERSION,
     build_system_prompt,
     build_user_prompt,
     normalize_analysis_depth,
     normalize_exercise_count,
+    normalize_exercise_level,
 )
+from workbench.llm.segment import SegmentPlan, plan_segments
 from workbench.llm.chain import normalize_model_chain, public_api_config
-from workbench.llm.errors import ModelError
 from workbench.llm.transport import _coerce_call_result, call_model
 from workbench.llm.usage import _aggregate_usage, _merge_usage, usage_cost
 
@@ -215,7 +226,16 @@ def _output_limit_message(current_limit: int) -> str:
 def _analyze_with_model(
     config: dict,
     messages: list[dict],
+    *,
+    exercise_level: str | None = None,
+    preprocess: Any = None,
 ) -> tuple[dict, list[str], dict]:
+    """Run one model call with retries, repairs, and normalization.
+
+    ``preprocess`` is an optional ``callable(data) -> data`` hook that runs
+    after ``extract_json_object`` and before ``validate_study_fields`` (spec
+    2.7, used by the segment runner to align ``en`` with local source blocks).
+    """
     usage = empty_usage(reported=False)
     usage["usage_reported"] = True
     calls = 0
@@ -276,6 +296,8 @@ def _analyze_with_model(
         raw_responses.append(raw_text)
         try:
             parsed = extract_json_object(raw_text)
+            if preprocess is not None:
+                parsed = preprocess(parsed)
         except ModelError as first_error:
             if not config["auto_repair_json"]:
                 raise ModelError(
@@ -318,6 +340,8 @@ def _analyze_with_model(
             raw_responses.append(retry_text)
             try:
                 parsed = extract_json_object(retry_text)
+                if preprocess is not None:
+                    parsed = preprocess(parsed)
             except ModelError as retry_error:
                 diagnostics = (
                     _response_diagnostic(raw_text, "首次模型返回")
@@ -355,7 +379,7 @@ def _analyze_with_model(
             )
             calls += repair_calls
             raw_responses.extend(repair_raw)
-        data, warnings = normalize_study(parsed)
+        data, warnings = normalize_study(parsed, exercise_level=exercise_level)
         if whole_retry_used:
             warnings.insert(0, "首次模型返回不是有效精读 JSON，系统已整篇重试成功。")
         repaired_fields = list(
@@ -417,21 +441,26 @@ def _analyze_with_model(
         raise
 
 
-def _attempt_diagnostics(attempts: list[dict], final_error: ModelError) -> str:
-    sections = []
+def _public_meta(meta: dict, attempts: list[dict], public_chain: list[dict]) -> dict:
+    aggregate_usage = _aggregate_usage(attempts)
+    cost_by_currency: dict[str, float] = {}
     for attempt in attempts:
-        lines = [
-            f"模型尝试 {attempt['attempt']}：{attempt.get('model_name') or attempt.get('model')}",
-            f"错误类型：{attempt.get('error_type', '')}",
-            attempt.get("error", ""),
-        ]
-        raw = attempt.get("raw_response") or attempt.get("details") or ""
-        if raw:
-            lines.append(raw[:60000])
-        sections.append("\n".join(line for line in lines if line))
-    if final_error.details and final_error.details not in "\n".join(sections):
-        sections.append(f"最终错误\n{final_error.details}")
-    return "\n\n".join(sections)
+        attempt_currency = str(attempt.get("currency") or "USD")
+        cost_by_currency[attempt_currency] = round(
+            cost_by_currency.get(attempt_currency, 0.0)
+            + float(attempt.get("estimated_cost") or 0),
+            8,
+        )
+    return {
+        **meta,
+        "usage": aggregate_usage,
+        "calls": sum(int(item.get("calls", 0)) for item in attempts),
+        "estimated_cost": round(sum(cost_by_currency.values()), 8),
+        "cost_by_currency": cost_by_currency,
+        "model_chain": public_chain,
+        "model_attempts": attempts,
+        "attempt_count": len(attempts),
+    }
 
 
 def analyze_article(
@@ -442,17 +471,23 @@ def analyze_article(
     source_hint: str = "",
     focus: str = "",
     exercise_count: int | None = None,
+    exercise_level: str = DEFAULT_EXERCISE_LEVEL,
+    focus_presets: list[str] | None = None,
     analysis_depth: str = "standard",
     learner_description: str = "",
     fallback_limit: int = 2,
     max_attempts: int = 3,
+    progress_callback: Any = None,
+    checkpoint_dir: Any = None,
+    cancel_check: Any = None,
+    max_parallel_segments: int = 1,
 ) -> tuple[dict, list[str], dict]:
     text = (article_text or "").strip()
     if len(text) < 120:
         raise ModelError("文章内容太短，至少需要一段完整的英文段落。", 400, kind="config")
-    if len(text) > 120_000:
+    if len(text) > MAX_ARTICLE_CHARS:
         raise ModelError(
-            "文章超过 120,000 个字符。请先分成两篇，或删去与正文无关的内容。",
+            f"文章超过 {MAX_ARTICLE_CHARS:,} 个字符。请先拆分文件。",
             413,
             kind="config",
         )
@@ -462,17 +497,113 @@ def analyze_article(
         max_attempts=max_attempts,
     )
     depth = normalize_analysis_depth(analysis_depth)
-    exercise_count = normalize_exercise_count(
-        exercise_count,
-        depth=depth,
-        article_text=text,
+    level = normalize_exercise_level(exercise_level)
+    focus_ids, focus_warnings = normalize_focus_presets(focus_presets)
+    if exercise_count is not None:
+        exercise_count = normalize_exercise_count(
+            exercise_count,
+            depth=depth,
+            article_text=text,
+        )
+        normalize_level = None
+    else:
+        normalize_level = level
+    public_chain = [public_api_config(config) for config in chain]
+    primary = chain[0]
+    call_budget = min(
+        int(primary.get("max_tokens") or DEFAULT_OUTPUT_TOKENS),
+        int(primary.get("model_max_tokens") or MAX_OUTPUT_TOKENS),
     )
+    context_window = int(primary.get("context_window") or 0)
+    plan = plan_segments(
+        text,
+        call_budget,
+        exercise_count,
+        level,
+        depth,
+        focus_ids,
+        PROMPT_VERSION,
+        title_hint=title_hint,
+        source_hint=source_hint,
+        focus=focus,
+        learner_description=learner_description,
+        context_window=context_window,
+    )
+    if plan.mode == "segmented":
+        return run_segmented_analysis(
+            text,
+            chain,
+            call_budget=plan.call_budget,
+            title_hint=title_hint,
+            source_hint=source_hint,
+            focus=focus,
+            exercise_count=exercise_count,
+            exercise_level=level,
+            focus_ids=focus_ids,
+            depth=depth,
+            learner_description=learner_description,
+            normalize_level=normalize_level,
+            public_chain=public_chain,
+            prior_attempts=None,
+            extra_warnings=None,
+            run_with_model=_analyze_with_model,
+            progress_callback=progress_callback,
+            checkpoint_dir=checkpoint_dir,
+            cancel_check=cancel_check,
+            max_parallel_segments=max_parallel_segments,
+        )
+    return _analyze_single(
+        text,
+        chain,
+        title_hint=title_hint,
+        source_hint=source_hint,
+        focus=focus,
+        exercise_count=exercise_count,
+        exercise_level=level,
+        focus_ids=focus_ids,
+        focus_warnings=focus_warnings,
+        depth=depth,
+        learner_description=learner_description,
+        normalize_level=normalize_level,
+        public_chain=public_chain,
+        plan=plan,
+        progress_callback=progress_callback,
+        checkpoint_dir=checkpoint_dir,
+        cancel_check=cancel_check,
+        max_parallel_segments=max_parallel_segments,
+    )
+
+
+def _analyze_single(
+    text: str,
+    chain: list[dict],
+    *,
+    title_hint: str,
+    source_hint: str,
+    focus: str,
+    exercise_count: int | None,
+    exercise_level: str,
+    focus_ids: list[str],
+    focus_warnings: list[str],
+    depth: str,
+    learner_description: str,
+    normalize_level: str | None,
+    public_chain: list[dict],
+    plan: SegmentPlan,
+    progress_callback: Any = None,
+    checkpoint_dir: Any = None,
+    cancel_check: Any = None,
+    max_parallel_segments: int = 1,
+) -> tuple[dict, list[str], dict]:
+    """The unchanged single-call path, plus output_limit → segmented conversion."""
     user_prompt = build_user_prompt(
         text,
         title_hint=title_hint,
         source_hint=source_hint,
         focus=focus,
         exercise_count=exercise_count,
+        exercise_level=exercise_level,
+        focus_presets=focus_ids,
         analysis_depth=depth,
         learner_description=learner_description,
     )
@@ -480,29 +611,27 @@ def analyze_article(
         {"role": "system", "content": build_system_prompt(depth)},
         {"role": "user", "content": user_prompt},
     ]
-    public_chain = [public_api_config(config) for config in chain]
     attempts: list[dict] = []
     for index, config in enumerate(chain):
+        if cancel_check:
+            try:
+                if cancel_check():
+                    raise AnalysisCancelled()
+            except AnalysisCancelled:
+                raise
+            except Exception:
+                pass
         started = time.monotonic()
         try:
-            data, warnings, meta = _analyze_with_model(config, messages)
-            duration_ms = int((time.monotonic() - started) * 1000)
+            data, warnings, meta = _analyze_with_model(
+                config,
+                messages,
+                exercise_level=normalize_level,
+            )
+            if focus_warnings:
+                warnings = list(dict.fromkeys(focus_warnings + warnings))
             attempts.append(
-                {
-                    "attempt": index + 1,
-                    "model_id": config["model_id"],
-                    "model_name": config.get("name") or config["model"],
-                    "model": config["model"],
-                    "fallback_priority": config["fallback_priority"],
-                    "success": True,
-                    "error_type": "",
-                    "error": "",
-                    "duration_ms": duration_ms,
-                    "calls": meta["calls"],
-                    "usage": meta["usage"],
-                    "estimated_cost": meta["estimated_cost"],
-                    "currency": meta["currency"],
-                }
+                _attempt_record(index, config, success=True, started=started, meta=meta)
             )
             if index > 0:
                 failed_names = "、".join(
@@ -513,46 +642,53 @@ def analyze_article(
                     0,
                     f"主模型链中的 {failed_names} 失败，已自动切换到 {config.get('name') or config['model']} 完成解析。",
                 )
-            aggregate_usage = _aggregate_usage(attempts)
-            cost_by_currency: dict[str, float] = {}
-            for attempt in attempts:
-                attempt_currency = str(attempt.get("currency") or "USD")
-                cost_by_currency[attempt_currency] = round(
-                    cost_by_currency.get(attempt_currency, 0.0)
-                    + float(attempt.get("estimated_cost") or 0),
-                    8,
-                )
-            public_meta = {
-                **meta,
-                "usage": aggregate_usage,
-                "calls": sum(int(item.get("calls", 0)) for item in attempts),
-                "estimated_cost": round(sum(cost_by_currency.values()), 8),
-                "cost_by_currency": cost_by_currency,
-                "model_chain": public_chain,
-                "model_attempts": attempts,
-                "attempt_count": len(attempts),
-            }
+            public_meta = _public_meta(meta, attempts, public_chain)
+            public_meta.update(
+                {
+                    "analysis_mode": "single",
+                    "segment_plan": None,
+                    "segment_states": [],
+                }
+            )
             return data, warnings, public_meta
         except ModelError as exc:
-            duration_ms = int((time.monotonic() - started) * 1000)
-            attempt = {
-                "attempt": index + 1,
-                "model_id": config["model_id"],
-                "model_name": config.get("name") or config["model"],
-                "model": config["model"],
-                "fallback_priority": config["fallback_priority"],
-                "success": False,
-                "error_type": exc.kind,
-                "error": str(exc),
-                "duration_ms": duration_ms,
-                "calls": exc.calls,
-                "usage": exc.usage,
-                "estimated_cost": usage_cost(exc.usage, config),
-                "currency": config["currency"],
-                "details": exc.details,
-                "raw_response": exc.raw_response,
-            }
-            attempts.append(attempt)
+            attempts.append(
+                _attempt_record(index, config, success=False, started=started, exc=exc)
+            )
+            if exc.kind == "output_limit":
+                # The single call still truncates after the automatic budget
+                # escalation: switch to segmented mode with the escalated
+                # budget (spec 2.4 runtime fallback).
+                escalated = min(
+                    int(config["model_max_tokens"] or 0),
+                    max(256, int(config.get("max_tokens") or plan.call_budget)),
+                )
+                conversion_warning = (
+                    f"单次调用在自动提升输出预算后仍被截断，已自动转为分段解析"
+                    f"（每段预算 {escalated}）。"
+                )
+                return run_segmented_analysis(
+                    text,
+                    chain,
+                    call_budget=escalated,
+                    title_hint=title_hint,
+                    source_hint=source_hint,
+                    focus=focus,
+                    exercise_count=exercise_count,
+                    exercise_level=exercise_level,
+                    focus_ids=focus_ids,
+                    depth=depth,
+                    learner_description=learner_description,
+                    normalize_level=normalize_level,
+                    public_chain=public_chain,
+                    prior_attempts=attempts,
+                    extra_warnings=[conversion_warning],
+                    run_with_model=_analyze_with_model,
+                    progress_callback=progress_callback,
+                    checkpoint_dir=checkpoint_dir,
+                    cancel_check=cancel_check,
+                    max_parallel_segments=max_parallel_segments,
+                )
             can_fallback = (
                 index + 1 < len(chain)
                 and config.get("allow_fallback", True) is not False
@@ -561,7 +697,6 @@ def analyze_article(
             if can_fallback:
                 continue
             aggregate_usage = _aggregate_usage(attempts)
-            total_cost = round(sum(float(item.get("estimated_cost") or 0) for item in attempts), 8)
             message = str(exc)
             if exc.kind == "auth":
                 message = f"模型认证失败，已停止自动降级以避免继续产生费用。{message}"

@@ -84,7 +84,11 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
     var card = container.closest('.reading-card');
     if (!card) return null;
     var cards = Array.prototype.slice.call(document.querySelectorAll('.reading-card'));
-    var paragraphIndex = cards.indexOf(card);
+    // Prefer the explicit data-paragraph index: DOM order only matches the
+    // article paragraph order while the reading view is intact.
+    var dataIndex = card.getAttribute('data-paragraph');
+    var parsedIndex = dataIndex === null || dataIndex === '' ? NaN : Number(dataIndex);
+    var paragraphIndex = Number.isFinite(parsedIndex) ? parsedIndex : cards.indexOf(card);
     if (paragraphIndex < 0) return null;
     var prefix = document.createRange();
     prefix.selectNodeContents(container);

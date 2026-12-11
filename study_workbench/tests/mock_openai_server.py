@@ -1,17 +1,32 @@
 #!/usr/bin/env python3
-"""Small OpenAI-compatible stub used for local end-to-end smoke tests."""
+"""Small OpenAI-compatible stub used for local end-to-end smoke tests.
+
+Supports scripted multi-call scenarios (segmented analysis): set the
+environment variable ``MOCK_SEQUENCE_FILE`` to a JSON file containing a list
+of response bodies; the N-th request returns ``sequence[min(N-1, last)]``.
+Without a sequence file, requests whose user message contains ``<SEGMENT>``
+and ``[B1]`` blocks receive a valid per-segment study JSON built from the
+source blocks, and meta-synthesis prompts receive a small meta payload, so
+segmented jobs complete against this stub out of the box.
+"""
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import socketserver
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_core import sample_study  # noqa: E402
+
+
+SEQUENCE_PATH = os.environ.get("MOCK_SEQUENCE_FILE", "")
 
 
 def mock_study() -> dict:
@@ -55,11 +70,87 @@ def mock_study() -> dict:
     return data
 
 
+def _segment_response(system: str, user: str) -> str | None:
+    """Build a valid segment study JSON from the [Bn] blocks in the request."""
+    if "<SEGMENT>" not in user or "[B1]" not in user:
+        return None
+    blocks = re.findall(r"\[B\d+\]\s*(.*?)(?=\n\n\[B\d+\]|\n*</SEGMENT>)", user, re.DOTALL)
+    blocks = [block.strip() for block in blocks if block.strip()]
+    if not blocks:
+        return None
+    total_match = re.search(r"Segment \d+ of (\d+)", user)
+    total = int(total_match.group(1)) if total_match else 1
+    index_match = re.search(r"Segment (\d+) of", user)
+    index = int(index_match.group(1)) if index_match else 1
+    paragraphs = [
+        {
+            "index": number,
+            "topic": f"主题 {number}",
+            "reading_note": "注意论证走向。",
+            "en": block,
+            "cn": f"中文译文 {number}",
+            "vocab": [],
+            "short_sentences": [],
+            "grammar": [],
+            "exercises": [],
+            "c2e_practice": [],
+        }
+        for number, block in enumerate(blocks, start=1)
+    ]
+    payload = {
+        "segment": {"index": index, "total": total, "word_count": 100},
+        "segment_summary": "本段说明论证如何推进。",
+        "key_terms": ["argument"],
+        "paragraphs": paragraphs,
+        "exercises": [],
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _meta_response(system: str) -> str | None:
+    if "overview of a long text" not in system:
+        return None
+    payload = {
+        "meta": {
+            "title_en": "A segmented book",
+            "title_cn": "一本分段书",
+            "source": "Mock Press",
+            "difficulty": "外刊进阶 / C1",
+            "category": "综合外刊",
+            "background": "背景说明。",
+            "reading_question": "读完全文后，概括整体论证结构。",
+            "argument_map": [{"label": "起", "text": "提出观点。"}],
+        },
+        "vocab_summary": {"notes": "整体词汇说明。"},
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
 class MockHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    _sequence_lock = threading.Lock()
+    _call_counter = 0
 
     def log_message(self, fmt: str, *args) -> None:
         sys.stderr.write("[mock-openai] " + (fmt % args) + "\n")
+
+    def scripted_content(self) -> str | None:
+        if not SEQUENCE_PATH:
+            return None
+        with MockHandler._sequence_lock:
+            index = MockHandler._call_counter
+            MockHandler._call_counter += 1
+        try:
+            with open(SEQUENCE_PATH, encoding="utf-8") as handle:
+                sequence = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(sequence, list) or not sequence:
+            return None
+        body = sequence[min(index, len(sequence) - 1)]
+        if isinstance(body, str):
+            return body
+        return json.dumps(body, ensure_ascii=False)
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
@@ -103,7 +194,18 @@ class MockHandler(BaseHTTPRequestHandler):
         elif body.get("model") == "mock-invalid-always":
             content = "We need to produce JSON only, but this mock model never returns JSON."
         else:
-            content = json.dumps(mock_study(), ensure_ascii=False)
+            scripted = self.scripted_content()
+            if scripted is not None:
+                content = scripted
+            else:
+                messages = body.get("messages") or []
+                system = str((messages or [{}])[0].get("content") or "")
+                user = str((messages or [{}, {}])[-1].get("content") or "")
+                content = (
+                    _segment_response(system, user)
+                    or _meta_response(system)
+                    or json.dumps(mock_study(), ensure_ascii=False)
+                )
         if self.path.endswith("/responses"):
             payload = {
                 "id": "resp_mock",

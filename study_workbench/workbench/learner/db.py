@@ -47,7 +47,8 @@ class _DbMixin:
                     occurred_at TEXT NOT NULL,
                     local_date TEXT NOT NULL,
                     timezone TEXT NOT NULL,
-                    source TEXT NOT NULL
+                    source TEXT NOT NULL,
+                    elapsed_ms INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS attempt_events_article_time
                     ON attempt_events(article_uid, occurred_at DESC);
@@ -84,7 +85,18 @@ class _DbMixin:
                 );
                     """
                 )
-                connection.execute("PRAGMA user_version = 1")
+                columns = {
+                    str(row[1])
+                    for row in connection.execute(
+                        "PRAGMA table_info(attempt_events)"
+                    ).fetchall()
+                }
+                if "elapsed_ms" not in columns:
+                    connection.execute(
+                        "ALTER TABLE attempt_events "
+                        "ADD COLUMN elapsed_ms INTEGER NOT NULL DEFAULT 0"
+                    )
+                connection.execute("PRAGMA user_version = 2")
         except sqlite3.Error as exc:
             raise LearningStateError(
                 "学习状态数据库无法初始化，请稍后从数据体检中心检查。",

@@ -58,6 +58,56 @@
   min-height: 32px;
 }
 
+.qa-memory-badge {
+  position: relative;
+  min-width: 0;
+}
+
+.qa-memory-badge[hidden] {
+  display: none;
+}
+
+.qa-memory-badge summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--gold);
+  font-size: var(--font-control);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.qa-memory-badge summary::-webkit-details-marker {
+  display: none;
+}
+
+.qa-memory-badge summary svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.qa-memory-badge p {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(300px, 72vw);
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-solid);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink-soft);
+  font-size: var(--font-control);
+  line-height: 1.6;
+}
+
 .qa-history-bar {
   display: flex;
   align-items: center;

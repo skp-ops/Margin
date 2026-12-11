@@ -8,6 +8,7 @@ from workbench.core.errors import LibraryError
 from workbench.learner.levels import difficulty_fit
 from workbench.learner.plan import StudyPlanError, build_plan_tasks
 from workbench.learner.records import synced_article_records
+from workbench.learner.xp import xp_context
 
 
 def recommended_articles(
@@ -157,7 +158,7 @@ def record_plan_task_completion(ctx: Any, plan: dict, task_id: str) -> None:
 
 
 def dashboard_overview(ctx: Any) -> dict:
-    profile = ctx.profile.view()
+    profile = ctx.profile.view(context=xp_context(ctx))
     notebook_summary = ctx.notebook.summary()
     series = ctx.stats.series(30)
     last_7 = series[-7:]

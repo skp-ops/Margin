@@ -22,6 +22,18 @@ from workbench.llm.client import (
     usage_cost,
 )
 from workbench.core.persistence import atomic_write_json, recover_json_file
+from workbench.qa.memory import (
+    QA_RECENT_TURNS,
+    QA_SUMMARY_MIN_TURNS,
+    QA_SUMMARY_OUTPUT_TOKENS,
+    QA_SUMMARY_MAX_CHARS,
+    build_summary_messages,
+    estimate_tokens,
+    memory_for_thread,
+    pending_turns_for_compression,
+    select_recent,
+    updated_memory,
+)
 
 
 QA_SYSTEM_PROMPT = """
@@ -36,6 +48,9 @@ If "selected_passage" is present, answer specifically about that exact selected
 English or Chinese passage. Use the surrounding paragraph and adjacent paragraphs
 only to explain its function in context. Do not silently broaden the question to
 the whole article.
+If the user message contains "conversation_memory", its "summary" is a compressed
+record of earlier turns of this conversation: treat it as established context and
+do not ask the learner to repeat information that is already in it.
 
 Return one raw JSON object with exactly this shape:
 {
@@ -339,6 +354,7 @@ class QAService:
         question: str,
         parent_key: str = "",
         selection: dict | None = None,
+        memory_version: int = 0,
     ) -> str:
         material = "\n".join(
             [
@@ -346,6 +362,7 @@ class QAService:
                 model_id,
                 question.casefold(),
                 parent_key,
+                str(max(0, int(memory_version or 0))),
                 json.dumps(
                     selection or {},
                     ensure_ascii=False,
@@ -361,29 +378,12 @@ class QAService:
         article: dict,
         paragraph_index: int,
         question: str,
-        thread: dict | None,
         selection: dict | None = None,
+        previous_turns: list[dict] | None = None,
+        conversation_memory: str = "",
     ) -> tuple[list[dict], list[dict]]:
         _index, context, allowed_numbers = self._context(article, paragraph_index)
         meta = article.get("meta") if isinstance(article.get("meta"), dict) else {}
-        previous = self._previous_entry(thread)
-        previous_turns = []
-        if isinstance(thread, dict):
-            for turn_id in _as_list(thread.get("turns"))[-6:]:
-                entry = self._entry_for_turn(turn_id)
-                if not isinstance(entry, dict):
-                    continue
-                previous_turns.append(
-                    {
-                        "question": _text(entry.get("question")),
-                        "answer": _text(entry.get("answer")),
-                        "scope": _text(entry.get("scope")),
-                        "selected_passage": entry.get("selected_passage"),
-                        "evidence_paragraphs": _as_list(
-                            entry.get("evidence_paragraphs")
-                        ),
-                    }
-                )
         payload = {
             "article": {
                 "title_en": _text(meta.get("title_en")),
@@ -395,7 +395,22 @@ class QAService:
             "selected_passage": selection,
             "context_paragraphs": context,
             "allowed_paragraph_numbers": allowed_numbers,
-            "previous_turns": previous_turns,
+            "previous_turns": [
+                {
+                    "question": _text(row.get("question")),
+                    "answer": _text(row.get("answer")),
+                    "scope": _text(row.get("scope")),
+                    "selected_passage": row.get("selected_passage"),
+                    "evidence_paragraphs": _as_list(
+                        row.get("evidence_paragraphs")
+                    ),
+                }
+                for row in _as_list(previous_turns)
+                if isinstance(row, dict)
+            ],
+            "conversation_memory": (
+                {"summary": conversation_memory} if conversation_memory else None
+            ),
         }
         return (
             [
@@ -411,7 +426,7 @@ class QAService:
     @staticmethod
     def _estimate_tokens(messages: list[dict]) -> int:
         text = "\n".join(_text(message.get("content")) for message in messages)
-        return max(1, math.ceil(len(text) / 4))
+        return estimate_tokens(text)
 
     def estimate(
         self,
@@ -445,20 +460,27 @@ class QAService:
             )
             parent = self._previous_entry(thread)
             model_id = _text(chain[0].get("model_id") or chain[0].get("model"))
+            memory = memory_for_thread(thread)
+            turns = self._resolve_turns(thread) if thread else []
+            window, _window_warnings = select_recent(turns)
+            pending = pending_turns_for_compression(turns, memory, window)
+            compress_needed = len(pending) >= QA_SUMMARY_MIN_TURNS
             cache_key = self._cache_key(
                 article_hash,
                 model_id,
                 question,
                 _text(parent.get("cache_key")) if parent else "",
                 selected,
+                memory["version"],
             )
             cached = self._data["entries"].get(cache_key)
             messages, _ = self._messages(
                 article,
                 index,
                 question,
-                thread,
                 selected,
+                window,
+                memory["summary"],
             )
         input_tokens = self._estimate_tokens(messages)
         output_tokens = max(
@@ -468,6 +490,17 @@ class QAService:
                 min(int(config.get("model_max_tokens") or 8_000) for config in chain),
             ),
         )
+        summary_tokens = 0
+        summary_cost = 0.0
+        if compress_needed:
+            summary_messages = build_summary_messages(memory["summary"], pending)
+            summary_input_tokens = self._estimate_tokens(summary_messages)
+            summary_tokens = summary_input_tokens + QA_SUMMARY_OUTPUT_TOKENS
+            summary_usage = {
+                "input_tokens": summary_input_tokens,
+                "output_tokens": QA_SUMMARY_OUTPUT_TOKENS,
+            }
+            summary_cost = usage_cost(summary_usage, chain[0])
         currencies: dict[str, dict] = {}
         models = []
         for config in chain:
@@ -476,6 +509,7 @@ class QAService:
                 "output_tokens": output_tokens,
             }
             cost = usage_cost(usage, config)
+            extra_calls = 1 if compress_needed else 0
             currency = _text(config.get("currency") or "USD").upper()
             bucket = currencies.setdefault(
                 currency,
@@ -487,18 +521,33 @@ class QAService:
             )
             bucket["minimum"] = round(bucket["minimum"] + cost, 8)
             bucket["maximum"] = round(bucket["maximum"] + cost, 8)
-            bucket["calls_maximum"] += 1
+            bucket["calls_maximum"] += 1 + extra_calls
+            if compress_needed:
+                bucket["maximum"] = round(bucket["maximum"] + summary_cost, 8)
             models.append(
                 {
                     **public_api_config(config),
                     "estimated_input_tokens": input_tokens,
                     "estimated_output_tokens": output_tokens,
                     "estimated_cost": cost,
-                    "estimated_calls_max": 1,
+                    "estimated_calls_max": 1 + extra_calls,
                 }
             )
         currency = _text(chain[0].get("currency") or "USD").upper()
         cache_hit = isinstance(cached, dict)
+        history_compression = {
+            "needed": compress_needed,
+            "turns_to_compress": len(pending) if compress_needed else 0,
+            "estimated_input_tokens": (
+                summary_tokens - QA_SUMMARY_OUTPUT_TOKENS
+                if compress_needed
+                else 0
+            ),
+            "estimated_output_tokens": (
+                QA_SUMMARY_OUTPUT_TOKENS if compress_needed else 0
+            ),
+            "estimated_cost": round(summary_cost, 8),
+        }
         return {
             "cache_hit": cache_hit,
             "scope": scope,
@@ -507,7 +556,10 @@ class QAService:
             "estimated_output_tokens": output_tokens,
             "estimated_cost": 0 if cache_hit else currencies[currency]["maximum"],
             "currency": currency,
-            "estimated_calls_max": 0 if cache_hit else len(chain),
+            "estimated_calls_max": 0 if cache_hit else len(chain) + (
+                1 if compress_needed else 0
+            ),
+            "history_compression": history_compression,
             "currencies": {
                 key: {
                     **values,
@@ -619,12 +671,21 @@ class QAService:
             )
             previous = self._previous_entry(thread)
             model_id = _text(chain[0].get("model_id") or chain[0].get("model"))
+            memory = memory_for_thread(thread)
+            turns = self._resolve_turns(thread) if thread else []
+            window, _window_warnings = select_recent(turns)
+            pending = pending_turns_for_compression(turns, memory, window)
+            memory_warning = ""
+            summary_usage: dict[str, Any] = {}
+            summary_calls = 0
+            summary_cost = 0.0
             cache_key = self._cache_key(
                 article_hash,
                 model_id,
                 question,
                 _text(previous.get("cache_key")) if previous else "",
                 selected,
+                memory["version"],
             )
             cached = self._data["entries"].get(cache_key)
             if cached:
@@ -633,12 +694,58 @@ class QAService:
                 result["estimated_cost"] = 0
                 result["currency"] = _text(chain[0].get("currency") or "USD")
                 return result
+            if len(pending) >= QA_SUMMARY_MIN_TURNS:
+                try:
+                    summary_text, summary_usage, summary_calls = (
+                        self._summarize_turns(
+                            chain[0], memory["summary"], pending
+                        )
+                    )
+                    memory = updated_memory(
+                        memory,
+                        summary_text,
+                        [
+                            _text(turn.get("turn_id"))
+                            for turn in pending
+                            if _text(turn.get("turn_id"))
+                        ],
+                        model=_text(
+                            chain[0].get("model_id") or chain[0].get("model")
+                        ),
+                        usage=summary_usage,
+                        updated_at=_now(),
+                    )
+                    summary_cost = usage_cost(summary_usage, chain[0])
+                    if thread is not None:
+                        thread["memory"] = memory
+                        self._persist()
+                except Exception:
+                    memory_warning = (
+                        "历史压缩失败，较早日期的对话未纳入本次回答。"
+                    )
+                # The memory version changed; the cache key must follow it.
+                cache_key = self._cache_key(
+                    article_hash,
+                    model_id,
+                    question,
+                    _text(previous.get("cache_key")) if previous else "",
+                    selected,
+                    memory["version"],
+                )
+                cached = self._data["entries"].get(cache_key)
+                if cached:
+                    result = copy.deepcopy(cached)
+                    result["cache_hit"] = True
+                    result["estimated_cost"] = 0
+                    result["currency"] = _text(chain[0].get("currency") or "USD")
+                    return result
             messages, _ = self._messages(
                 article,
                 index,
                 question,
-                thread,
                 selected,
+                window,
+                memory["summary"],
             )
             usage = {
                 "input_tokens": 0,
@@ -737,6 +844,9 @@ class QAService:
                 }
                 self._data["threads"][thread_id] = thread
             turn_index = len(_as_list(thread.get("turns")))
+            _merge_usage(usage, summary_usage)
+            total_calls += summary_calls
+            total_cost += summary_cost
             entry = {
                 "turn_id": turn_id,
                 "thread_id": thread_id,
@@ -762,6 +872,15 @@ class QAService:
                 "currency": _text(
                     successful_config.get("currency") or "USD"
                 ).upper(),
+                "conversation_memory": (
+                    {
+                        "summary": memory["summary"],
+                        "covered_turns": memory["covered_count"],
+                    }
+                    if memory["summary"]
+                    else None
+                ),
+                "memory_warning": memory_warning,
                 "created_at": created_at,
             }
             self._data["entries"][cache_key] = entry
@@ -786,6 +905,32 @@ class QAService:
                 }
             )
         return copy.deepcopy(entry)
+
+    def _summarize_turns(
+        self,
+        config: dict,
+        existing_summary: str,
+        turns: list[dict],
+    ) -> tuple[str, dict, int]:
+        """Compress pending turns into a short memory via one small call."""
+        messages = build_summary_messages(existing_summary, turns)
+        raw_result = self.model_caller(
+            config,
+            messages,
+            max_tokens=QA_SUMMARY_OUTPUT_TOKENS,
+            json_mode=False,
+        )
+        result = self._coerce_call_result(raw_result, messages)
+        summary = _text(result.get("text")).strip()
+        if not summary:
+            raise QAServiceError(
+                "历史压缩调用没有返回内容。", 502, kind="schema"
+            )
+        return (
+            summary[:QA_SUMMARY_MAX_CHARS],
+            result.get("usage") if isinstance(result.get("usage"), dict) else {},
+            max(1, int(result.get("calls") or 1)),
+        )
 
     def _prune_locked(self) -> None:
         if len(self._data["entries"]) <= 1_000:

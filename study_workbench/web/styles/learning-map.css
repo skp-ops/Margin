@@ -58,14 +58,6 @@
   line-height: 1.05;
 }
 
-.learning-map-heading p {
-  max-width: 62ch;
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: var(--font-body);
-  line-height: 1.72;
-}
-
 .learning-map-header-actions {
   display: flex;
   flex: 0 0 auto;
@@ -486,14 +478,6 @@ button.learning-route-stop:hover {
   letter-spacing: -0.02em;
 }
 
-.learning-stage-heading small {
-  max-width: 11ch;
-  color: var(--muted);
-  font-size: var(--font-caption);
-  line-height: 1.45;
-  text-align: right;
-}
-
 .learning-level-stage .level-overview-row,
 .learning-level-stage .level-card {
   width: 100%;
@@ -503,42 +487,71 @@ button.learning-route-stop:hover {
 
 .learning-level-stage .level-card {
   overflow: hidden;
+  padding: 16px;
   border-radius: 19px;
+}
+
+.learning-level-stage .level-card-topline {
+  gap: 8px;
+}
+
+.learning-level-stage .level-tier-chip {
+  letter-spacing: 0.1em;
+}
+
+.learning-level-stage .level-hero {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 4px 0 0;
 }
 
 .learning-level-stage .level-emblem {
   display: none;
 }
 
-.learning-level-stage .level-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 82px;
-  align-items: center;
-  gap: 10px;
-}
-
 .learning-level-stage .level-badge-large {
-  font-size: 32px;
+  font-size: 30px;
 }
 
-.learning-level-stage .level-score-orbit {
-  width: 82px;
-  height: 82px;
+.learning-level-stage .level-description {
+  font-size: 10px;
 }
 
-.learning-level-stage .level-score-orbit > div {
+.learning-level-stage .level-seal {
   width: 66px;
   height: 66px;
 }
 
-.learning-level-stage .level-score-orbit strong {
-  font-size: 20px;
+.learning-level-stage .level-seal::before {
+  inset: 4px;
+}
+
+.learning-level-stage .level-seal::after {
+  inset: -4px;
+}
+
+.learning-level-stage .level-seal-core {
+  width: 48px;
+  height: 48px;
+}
+
+.learning-level-stage .level-seal-core strong {
+  font-size: 17px;
+}
+
+.learning-level-stage .level-seal-core strong i {
+  font-size: 8px;
+}
+
+.learning-level-stage .level-seal-core small {
+  font-size: 8px;
+  letter-spacing: 0;
 }
 
 .learning-level-stage .level-card-footer {
   align-items: flex-start;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  gap: 12px;
   line-height: 1.45;
 }
 
@@ -571,13 +584,6 @@ button.learning-route-stop:hover {
   font-size: clamp(23px, 2.5cqi, 30px);
   font-weight: 500;
   letter-spacing: -0.03em;
-}
-
-.learning-section-heading p {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: 1.55;
 }
 
 .learning-section-heading .learning-generated-at {
@@ -722,14 +728,6 @@ button.learning-route-stop:hover {
   font-weight: 550;
   letter-spacing: -0.025em;
   line-height: 1.2;
-}
-
-.learning-surface-heading small {
-  max-width: 24ch;
-  color: var(--muted);
-  font-size: var(--font-caption);
-  line-height: 1.45;
-  text-align: right;
 }
 
 .learning-trail-chart {
@@ -1291,10 +1289,8 @@ button.learning-route-stop:hover {
   gap: 9px;
 }
 
-.learning-achievements .achievement-preview-card,
 .learning-achievements .achievement-card {
   border-radius: 12px;
-  background: var(--surface-soft);
 }
 
 .learning-retest .retest-panel {
@@ -1343,14 +1339,6 @@ button.learning-route-stop:hover {
   font-weight: 500;
   letter-spacing: -0.04em;
   line-height: 1.12;
-}
-
-.learning-library-header p {
-  max-width: 65ch;
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: var(--font-control);
-  line-height: 1.65;
 }
 
 .learning-library-header > button {
@@ -1464,13 +1452,6 @@ html[data-theme="midnight"] .learning-library-tabs button.active {
   font-size: 23px;
   font-weight: 550;
   letter-spacing: -0.025em;
-}
-
-.learning-library-panel-heading p {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-meta);
-  line-height: 1.5;
 }
 
 .learning-library-primary-actions {
@@ -1753,11 +1734,6 @@ html[data-theme="midnight"] .learning-library-tabs button.active {
   .learning-surface-heading {
     flex-direction: column;
     gap: 5px;
-  }
-
-  .learning-surface-heading small {
-    max-width: none;
-    text-align: left;
   }
 
   .learning-trail-summary {

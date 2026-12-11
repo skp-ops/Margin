@@ -113,6 +113,28 @@
       }
     });
     $("#jobsList").addEventListener("click", async (event) => {
+      const cancelButton = event.target.closest("[data-cancel-job-id]");
+      if (cancelButton) {
+        cancelButton.disabled = true;
+        try {
+          await cancelAnalysisJob(cancelButton.dataset.cancelJobId);
+        } catch (error) {
+          cancelButton.disabled = false;
+          showToast("取消失败", error.message, "error");
+        }
+        return;
+      }
+      const resumeButton = event.target.closest("[data-resume-job-id]");
+      if (resumeButton) {
+        resumeButton.disabled = true;
+        try {
+          await resumeAnalysisJob(resumeButton.dataset.resumeJobId);
+        } catch (error) {
+          resumeButton.disabled = false;
+          showToast("续跑失败", error.message, "error");
+        }
+        return;
+      }
       const loadButton = event.target.closest("[data-load-job-details]");
       if (loadButton) {
         loadButton.disabled = true;
@@ -167,14 +189,22 @@
       }
       const retryButton = event.target.closest("[data-retry-job-id]");
       if (retryButton) {
+        const retryJob = state.jobs.find(
+          (item) => item.id === retryButton.dataset.retryJobId
+        );
         retryButton.disabled = true;
         try {
-          const payload = await requestJSON(
-            `/api/analyze-jobs/${encodeURIComponent(retryButton.dataset.retryJobId)}/retry`,
-            { method: "POST", body: JSON.stringify({ models: modelChainForTask() }) }
-          );
-          await processJobSnapshot({ jobs: payload.jobs, batches: state.batches }, { notify: false });
-          showToast("已重新加入队列", "任务会按当前模型链重新执行。", "success");
+          if (retryJob?.analysis_mode === "segmented" && retryJob.raw_input_saved) {
+            // 分段任务已保留断点：重试复用断点续跑，而不是从头重新执行。
+            await resumeAnalysisJob(retryJob.id);
+          } else {
+            const payload = await requestJSON(
+              `/api/analyze-jobs/${encodeURIComponent(retryButton.dataset.retryJobId)}/retry`,
+              { method: "POST", body: JSON.stringify({ models: modelChainForTask() }) }
+            );
+            await processJobSnapshot({ jobs: payload.jobs, batches: state.batches }, { notify: false });
+            showToast("已重新加入队列", "任务会按当前模型链重新执行。", "success");
+          }
         } catch (error) {
           retryButton.disabled = false;
           showToast("重试失败", error.message, "error");
@@ -414,10 +444,10 @@
       const article = state.batchArticles.find((item) => item.clientId === row.dataset.batchArticle);
       const field = event.target.dataset.batchField;
       if (!article || !field) return;
-      article[field] = field === "exerciseCount"
-        ? normalizeExerciseCount(event.target.value)
+      article[field] = field === "exerciseLevel"
+        ? normalizeExerciseLevel(event.target.value)
         : event.target.value;
-      if (field === "primaryModelId" || field === "exerciseCount") scheduleBatchEstimates();
+      if (field === "primaryModelId" || field === "exerciseLevel") scheduleBatchEstimates();
     });
     $("#batchArticleList").addEventListener("change", (event) => {
       if (event.target.dataset.batchField) scheduleBatchEstimates();
@@ -514,14 +544,6 @@
       });
     });
     $("#exportVocabulary").addEventListener("click", exportVocabularyTSV);
-    $("#batchExerciseCount").addEventListener("change", (event) => {
-      const count = Number(event.target.value) || 14;
-      state.batchArticles.forEach((article) => {
-        article.exerciseCount = count;
-      });
-      renderBatchArticles();
-      scheduleBatchEstimates();
-    });
 
     $$("[data-close-dialog]").forEach((button) => {
       button.addEventListener("click", () => closeDialog(button.closest("dialog")));
@@ -539,7 +561,7 @@
       updateArticleCounts();
       scheduleEstimate();
     });
-    for (const selector of ["#articleTitle", "#articleSource", "#analysisFocus", "#exerciseCount"]) {
+    for (const selector of ["#articleTitle", "#articleSource", "#analysisFocus"]) {
       $(selector).addEventListener("input", () => scheduleEstimate());
       $(selector).addEventListener("change", () => scheduleEstimate());
     }
@@ -556,31 +578,61 @@
     $("#settingsForm").addEventListener("input", () => window.scheduleSettingsAutoSave());
     $("#settingsForm").addEventListener("change", () => window.scheduleSettingsAutoSave());
     document.addEventListener("click", (event) => {
-      const preset = event.target.closest?.("[data-exercise-preset]");
-      if (!preset) return;
-      const picker = preset.closest("[data-exercise-picker]");
-      if (!picker) return;
-      const scope = picker.dataset.exercisePicker || "";
-      window.setExerciseCountPicker(scope, Number(preset.dataset.exercisePreset));
+      const tag = event.target.closest?.("[data-focus-preset]");
+      if (!tag) return;
+      const group = tag.closest("[data-focus-preset-group]");
+      const scope = group?.dataset.focusPresetGroup || "";
+      const current = window.readFocusPresets(scope);
+      const id = tag.dataset.focusPreset;
+      const next =
+        tag.getAttribute("aria-pressed") === "true"
+          ? current.filter((item) => item !== id)
+          : [...current, id].slice(0, MAX_FOCUS_PRESETS);
+      window.setFocusPresetGroup(scope, next);
       if (scope === "analysis") window.scheduleEstimate();
       else if (scope === "batch") window.scheduleBatchEstimates?.();
-      else if (scope === "settings") window.updateStudyDefaultsPreview();
+      else if (scope === "settings") {
+        window.updateStudyDefaultsPreview();
+        window.scheduleSettingsAutoSave();
+      }
     });
-    for (const [scope, inputId] of Object.entries(EXERCISE_COUNT_INPUTS)) {
-      const input = $(`#${inputId}`);
-      if (!input) continue;
-      const commit = () => {
-        window.setExerciseCountPicker(scope, input.value);
+    for (const control of $$("[data-exercise-level-control]")) {
+      const scope = control.dataset.exerciseLevelControl || "";
+      const commitLevel = (level) => {
+        window.setExerciseLevelPicker(scope, level);
         if (scope === "analysis") window.scheduleEstimate();
-        else if (scope === "batch") window.scheduleBatchEstimates?.();
-        else if (scope === "settings") window.updateStudyDefaultsPreview();
+        else if (scope === "batch") window.applyBatchExerciseLevel?.(level);
+        else if (scope === "settings") {
+          window.updateStudyDefaultsPreview();
+          window.scheduleSettingsAutoSave();
+        }
       };
-      input.addEventListener("change", commit);
-      input.addEventListener("blur", commit);
-      input.addEventListener("input", () => {
-        if (scope === "analysis") window.scheduleEstimate();
-        else if (scope === "batch") window.scheduleBatchEstimates?.();
-        else if (scope === "settings") window.updateStudyDefaultsPreview();
+      control.addEventListener("click", (event) => {
+        const button = event.target.closest('[role="radio"][data-level]');
+        if (!button) return;
+        commitLevel(button.dataset.level);
+      });
+      control.addEventListener("keydown", (event) => {
+        const current = event.target.closest('[role="radio"][data-level]');
+        if (!current) return;
+        const buttons = $$('[role="radio"][data-level]', control);
+        const index = buttons.indexOf(current);
+        let nextIndex = index;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+          nextIndex = (index + 1) % buttons.length;
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+          nextIndex = (index - 1 + buttons.length) % buttons.length;
+        } else if (event.key === "Home") {
+          nextIndex = 0;
+        } else if (event.key === "End") {
+          nextIndex = buttons.length - 1;
+        } else {
+          return;
+        }
+        event.preventDefault();
+        const next = buttons[nextIndex];
+        commitLevel(next.dataset.level);
+        next.focus();
       });
     }
     document.addEventListener("click", (event) => {
@@ -691,7 +743,7 @@
     for (const inputId of ["inputPrice", "outputPrice", "priceCurrency"]) {
       $(`#${inputId}`).addEventListener("input", updatePricingSummary);
     }
-    for (const inputId of ["defaultAnalysisDepth", "defaultExerciseCount"]) {
+    for (const inputId of ["defaultAnalysisDepth"]) {
       $(`#${inputId}`).addEventListener("change", updateStudyDefaultsPreview);
     }
     $("#motionPreference").addEventListener("change", (event) => {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import shutil
 import threading
 import traceback
 import uuid
@@ -18,7 +19,14 @@ from workbench.llm.client import (
     public_api_config,
 )
 from workbench.core.persistence import UsageLedger, atomic_write_json, recover_json_file
-from workbench.llm.prompts import PROMPT_VERSION
+from workbench.jobs.checkpoints import SegmentCheckpoints, cleanup_expired, has_plan
+from workbench.llm.analyze import AnalysisCancelled
+from workbench.llm.focus import normalize_focus_presets
+from workbench.llm.prompts import (
+    DEFAULT_EXERCISE_LEVEL,
+    PROMPT_VERSION,
+    normalize_exercise_level,
+)
 
 
 # Job id prefix used by the retired capability-assessment question generation.
@@ -34,6 +42,7 @@ class AnalysisJobManager:
         notify_callback: Any = None,
         persist_path: Path | None = None,
         usage_ledger: UsageLedger | None = None,
+        checkpoints_root: Path | None = None,
     ):
         self._jobs: dict[str, dict] = {}
         self._queue: queue.Queue = queue.Queue()
@@ -42,9 +51,13 @@ class AnalysisJobManager:
         self._notify_callback = notify_callback
         self._persist_path = Path(persist_path).resolve() if persist_path else None
         self._usage_ledger = usage_ledger
+        self._checkpoints_root = (
+            Path(checkpoints_root).resolve() if checkpoints_root else None
+        )
         self._resume_event = threading.Event()
         self._resume_event.set()
         self._load_persisted()
+        self._cleanup_checkpoints_locked()
         self._worker = threading.Thread(
             target=self._work_loop,
             name="periodical-analysis-worker",
@@ -159,7 +172,9 @@ class AnalysisJobManager:
         title_hint: str,
         source_hint: str,
         focus: str,
-        exercise_count: int,
+        exercise_count: int | None = None,
+        exercise_level: str = DEFAULT_EXERCISE_LEVEL,
+        focus_presets: list[str] | None = None,
         analysis_depth: str = "standard",
         learner_description: str = "",
         api_config: Any,
@@ -168,6 +183,8 @@ class AnalysisJobManager:
         max_attempts: int = 3,
         batch_id: str = "",
         save_raw_input: bool = False,
+        resume_from: str | None = None,
+        max_parallel_segments: int = 1,
     ) -> dict:
         chain = normalize_model_chain(
             api_config,
@@ -175,6 +192,42 @@ class AnalysisJobManager:
             max_attempts=max_attempts,
         )
         public_chain = [public_api_config(config) for config in chain]
+        # Resume: `resume_from` accepts either a checkpoint directory (retry
+        # path) or the original job id (frontend path). The original text and
+        # the "save raw input" flag are restored from the checkpoint plan, so
+        # a resume request may arrive with an empty article body.
+        if resume_from:
+            raw = str(resume_from)
+            resume_dir = (
+                Path(raw).resolve()
+                if Path(raw).is_absolute()
+                else self._checkpoint_dir(raw)
+            )
+            checkpoints = SegmentCheckpoints(resume_dir)
+            stored = checkpoints.load_plan() if checkpoints.enabled else None
+            if not stored:
+                raise ModelError(
+                    "没有找到该任务的断点文件，无法从断点继续解析。",
+                    409,
+                    kind="config",
+                )
+            blocks = stored.get("blocks")
+            restored_text = (
+                "\n\n".join(str(block) for block in blocks if str(block).strip())
+                if isinstance(blocks, list)
+                else ""
+            )
+            if not restored_text.strip():
+                raise ModelError(
+                    "断点文件里没有可复用的原文，请重新提交这篇文章。",
+                    409,
+                    kind="config",
+                )
+            article_text = restored_text
+            save_raw_input = True
+            resume_from = str(resume_dir)
+        level = normalize_exercise_level(exercise_level)
+        focus_ids, focus_warnings = normalize_focus_presets(focus_presets)
         job_id = uuid.uuid4().hex[:16]
         job = {
             "id": job_id,
@@ -184,6 +237,12 @@ class AnalysisJobManager:
             "progress": 2,
             "title_hint": title_hint or "待命名精读",
             "analysis_depth": analysis_depth or "standard",
+            "exercise_level": level,
+            "focus_presets": focus_ids,
+            "analysis_mode": "",
+            "segment_plan": None,
+            "segment_progress": None,
+            "segment_states": [],
             "model": chain[0]["model"],
             "model_chain": public_chain,
             "model_attempts": [],
@@ -199,7 +258,7 @@ class AnalysisJobManager:
             "started_at": "",
             "completed_at": "",
             "article": None,
-            "warnings": [],
+            "warnings": list(focus_warnings),
             "error": "",
             "details": "",
             "repair_fields": [],
@@ -211,10 +270,15 @@ class AnalysisJobManager:
             "_source_hint": source_hint,
             "_focus": focus,
             "_exercise_count": exercise_count,
+            "_exercise_level": level,
+            "_focus_presets": focus_ids,
+            "_focus_preset_warnings": focus_warnings,
             "_learner_description": learner_description,
             "_api_configs": chain,
             "_library": library,
             "_save_raw_input": bool(save_raw_input),
+            "_resume_from": str(resume_from) if resume_from else "",
+            "_max_parallel_segments": max(1, min(3, int(max_parallel_segments or 1))),
         }
         with self._lock:
             self._jobs[job_id] = job
@@ -242,9 +306,34 @@ class AnalysisJobManager:
             ]
             for job_id in removable:
                 self._jobs.pop(job_id, None)
+                self._delete_checkpoint(job_id)
             if removable:
                 self._persist_locked()
             return len(removable)
+
+    def _checkpoint_dir(self, job_id: str) -> Path | None:
+        if not self._checkpoints_root:
+            return None
+        return self._checkpoints_root / str(job_id)
+
+    def _delete_checkpoint(self, job_id: str) -> None:
+        directory = self._checkpoint_dir(job_id)
+        if directory and directory.exists():
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def _cleanup_checkpoints_locked(self) -> None:
+        if not self._checkpoints_root:
+            return
+        keep = {
+            str(job_id)
+            for job_id, job in self._jobs.items()
+            if job.get("status")
+            not in {"completed", "failed", "canceled", "interrupted"}
+        }
+        try:
+            cleanup_expired(self._checkpoints_root, keep_job_ids=keep)
+        except OSError:
+            pass
 
     def pause(self) -> None:
         self._resume_event.clear()
@@ -280,6 +369,29 @@ class AnalysisJobManager:
                 self._persist_locked()
         return canceled
 
+    def cancel(self, job_id: str) -> dict:
+        """Cancel a queued or running job (spec 2.10).
+
+        Queued jobs use the existing cancellation; running jobs set the
+        ``_cancel_requested`` flag so the segment runner stops after the
+        in-flight segment and keeps its checkpoints.
+        """
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                raise ModelError("没有找到该后台任务。", 404, kind="config")
+            if job.get("status") == "queued":
+                self.cancel_queued(job_id=job_id)
+                return self._public(
+                    self._jobs.get(job_id) or job,
+                    include_details=True,
+                )
+            if job.get("status") == "running":
+                job["_cancel_requested"] = True
+                self._persist_locked()
+                return self._public(job, include_details=True)
+            raise ModelError("该任务当前状态无法取消。", 409, kind="config")
+
     def retry(
         self,
         job_id: str,
@@ -303,25 +415,40 @@ class AnalysisJobManager:
                     exercise_count = int(exercise_count)
                 except (TypeError, ValueError):
                     exercise_count = None
+            exercise_level = str(
+                old.get("_exercise_level") or old.get("exercise_level") or "medium"
+            )
+            focus_presets = old.get("_focus_presets")
+            if not isinstance(focus_presets, list):
+                focus_presets = old.get("focus_presets")
+            focus_preset_warnings = list(old.get("_focus_preset_warnings") or [])
             analysis_depth = str(old.get("analysis_depth") or "standard")
             learner_description = str(old.get("_learner_description") or "")
             title_hint = str(old.get("title_hint") or "")
             fallback_limit = int(old.get("fallback_limit") or 2)
             max_attempts = int(old.get("max_attempts") or 3)
             save_raw_input = bool(old.get("_save_raw_input"))
+            max_parallel_segments = int(old.get("_max_parallel_segments") or 1)
             use_batch = old.get("batch_id") if batch_id is None else batch_id
+            resume_from = ""
+            if save_raw_input and self._checkpoints_root:
+                candidate = self._checkpoint_dir(job_id)
+                if has_plan(candidate):
+                    resume_from = str(candidate)
         if not article_text or library is None or not api_configs:
             raise ModelError(
                 "该任务没有可复用的原始输入或模型密钥。请回到批量/新建精读窗口重新提交。",
                 409,
                 kind="config",
             )
-        return self.submit(
+        submitted = self.submit(
             article_text=article_text,
             title_hint=title_hint,
             source_hint=source_hint,
             focus=focus,
             exercise_count=exercise_count,
+            exercise_level=exercise_level,
+            focus_presets=focus_presets,
             analysis_depth=analysis_depth,
             learner_description=learner_description,
             api_config=api_configs,
@@ -330,7 +457,20 @@ class AnalysisJobManager:
             max_attempts=max_attempts,
             batch_id=str(use_batch or ""),
             save_raw_input=save_raw_input,
+            resume_from=resume_from or None,
+            max_parallel_segments=max_parallel_segments,
         )
+        if focus_preset_warnings:
+            # Presets are stored normalized, so re-submitting cannot reproduce
+            # the original normalization warnings; carry them over verbatim.
+            with self._lock:
+                current = self._jobs.get(submitted["id"])
+                if current:
+                    current["warnings"] = list(focus_preset_warnings)
+                    current["_focus_preset_warnings"] = focus_preset_warnings
+                    self._persist_locked()
+            submitted = self._public(current or submitted)
+        return submitted
 
     def resolve_repair(self, job_id: str, *, accept: bool) -> dict:
         with self._lock:
@@ -388,6 +528,8 @@ class AnalysisJobManager:
         finished.sort(key=lambda item: item.get("completed_at", ""), reverse=True)
         for stale in finished[self._keep_finished :]:
             self._jobs.pop(stale["id"], None)
+            self._delete_checkpoint(str(stale["id"]))
+        self._cleanup_checkpoints_locked()
 
     def _work_loop(self) -> None:
         while True:
@@ -438,6 +580,9 @@ class AnalysisJobManager:
             source_hint = job["_source_hint"]
             focus = job["_focus"]
             exercise_count = job["_exercise_count"]
+            exercise_level = str(job.get("_exercise_level") or job.get("exercise_level") or "medium")
+            focus_presets = job.get("_focus_presets")
+            focus_preset_warnings = list(job.get("_focus_preset_warnings") or [])
             analysis_depth = str(job.get("analysis_depth") or "standard")
             learner_description = str(job.get("_learner_description") or "")
             api_configs = job["_api_configs"]
@@ -445,6 +590,44 @@ class AnalysisJobManager:
             fallback_limit = int(job.get("fallback_limit") or 2)
             max_attempts = int(job.get("max_attempts") or 3)
             title_hint = job["title_hint"]
+            max_parallel_segments = int(job.get("_max_parallel_segments") or 1)
+            resume_from = str(job.get("_resume_from") or "")
+            save_raw_input = bool(job.get("_save_raw_input"))
+
+        checkpoint_dir: Path | None = None
+        if save_raw_input and self._checkpoints_root:
+            checkpoint_dir = Path(resume_from) if resume_from else self._checkpoint_dir(job_id)
+
+        def cancel_check() -> bool:
+            with self._lock:
+                current = self._jobs.get(job_id)
+                return bool(current and current.get("_cancel_requested"))
+
+        def progress_callback(stage: str, info: dict) -> None:
+            if stage == "segment":
+                completed = max(0, int(info.get("completed") or 0))
+                total = max(1, int(info.get("total") or 1))
+                reused = max(0, int(info.get("reused") or 0))
+                progress = 18 + int(62 * completed / total)
+                next_segment = min(total, completed + 1)
+                self._update(
+                    job_id,
+                    progress=progress,
+                    stage=f"分段解析 {completed}/{total} · 正在处理第 {next_segment} 段",
+                    segment_progress={
+                        "completed": completed,
+                        "reused": reused,
+                        "failed": 0,
+                        "running": max(0, min(int(info.get("running") or 0), total - completed)),
+                    },
+                )
+                return
+            if stage == "meta":
+                self._update(
+                    job_id,
+                    progress=84,
+                    stage="正在合成全文概览",
+                )
 
         try:
             data, warnings, api_meta = analyze_article(
@@ -454,11 +637,19 @@ class AnalysisJobManager:
                 source_hint=source_hint,
                 focus=focus,
                 exercise_count=exercise_count,
+                exercise_level=exercise_level,
+                focus_presets=focus_presets,
                 analysis_depth=analysis_depth,
                 learner_description=learner_description,
                 fallback_limit=fallback_limit,
                 max_attempts=max_attempts,
+                progress_callback=progress_callback,
+                checkpoint_dir=checkpoint_dir,
+                cancel_check=cancel_check,
+                max_parallel_segments=max_parallel_segments,
             )
+            if focus_preset_warnings:
+                warnings = list(dict.fromkeys(focus_preset_warnings + warnings))
             self._update(
                 job_id,
                 model=api_meta["model"],
@@ -472,6 +663,10 @@ class AnalysisJobManager:
                 repair_fields=api_meta.get("repaired_fields", []),
                 repair_diffs=api_meta.get("repair_diffs", []),
                 repairs=api_meta.get("repairs", []),
+                analysis_mode=api_meta.get("analysis_mode", "single"),
+                segment_plan=api_meta.get("segment_plan"),
+                segment_states=api_meta.get("segment_states", []),
+                segment_progress=None,
             )
             if api_meta.get("review_repairs"):
                 pending = {
@@ -503,6 +698,25 @@ class AnalysisJobManager:
                 },
                 library=library,
             )
+        except AnalysisCancelled as exc:
+            total = max(1, int(exc.total or 1))
+            completed = max(0, int(exc.completed or 0))
+            self._update(
+                job_id,
+                status="canceled",
+                stage=f"任务已取消，已完成 {completed}/{total} 段（断点已保留）",
+                progress=18 + int(62 * completed / total),
+                completed_at=_now(),
+                error="任务已取消。",
+                segment_progress={
+                    "completed": completed,
+                    "reused": 0,
+                    "failed": 0,
+                    "running": 0,
+                },
+            )
+            self._record_usage(job_id)
+            self._notify("精读解析已取消", f"任务已取消，已完成 {completed}/{total} 段。")
         except ModelError as exc:
             self._update(
                 job_id,
@@ -572,6 +786,8 @@ class AnalysisJobManager:
             batch_id = job.get("batch_id", "")
             title_hint = job.get("title_hint", "")
             analysis_depth = str(job.get("analysis_depth") or "standard")
+            exercise_level = str(job.get("_exercise_level") or job.get("exercise_level") or "medium")
+            focus_presets = job.get("_focus_presets") or job.get("focus_presets") or []
         self._update(job_id, stage="正在校验并保存 JSON", progress=90)
         source_words = len(
             [
@@ -597,6 +813,11 @@ class AnalysisJobManager:
                 "cost_by_currency": api_meta.get("cost_by_currency", {}),
                 "currency": api_meta.get("currency", "USD"),
                 "analysis_depth": analysis_depth,
+                "exercise_level": exercise_level,
+                "focus_presets": focus_presets,
+                "analysis_mode": api_meta.get("analysis_mode", "single"),
+                "segment_plan": api_meta.get("segment_plan"),
+                "segment_states": api_meta.get("segment_states", []),
                 "repaired_fields": api_meta.get("repaired_fields", []),
                 "repair_diffs": api_meta.get("repair_diffs", []),
                 "repairs": api_meta.get("repairs", []),

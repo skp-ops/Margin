@@ -25,8 +25,9 @@
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", colors[theme]);
     })();
   </script>
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="icon" href="/assets/favicon.svg?v=2" type="image/svg+xml" sizes="any">
+  <link rel="icon" href="/assets/brand/favicon-32.png?v=2" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png?v=2">
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
@@ -270,7 +271,7 @@
                   <strong>Argument · stance · rhythm</strong>
                 </div>
                 <div class="paper-lines"><i></i><i></i><i></i><i></i></div>
-                <div class="paper-stamp">P</div>
+                <div class="paper-stamp" aria-hidden="true">M</div>
               </article>
               <div class="floating-card floating-card-top">
                 <span>今日状态</span>
@@ -601,6 +602,13 @@
               </select>
               <span id="qaHistorySummary"></span>
             </div>
+            <details class="qa-memory-badge" id="qaMemoryBadge" hidden>
+              <summary>
+                <svg aria-hidden="true"><use href="#i-layers"/></svg>
+                已压缩 <b id="qaMemoryCount">0</b> 轮
+              </summary>
+              <p id="qaMemorySummary"></p>
+            </details>
           </div>
           <section class="qa-current-paragraph" id="qaCurrentParagraph"
                    aria-labelledby="qaCurrentParagraphHeading qaCurrentParagraphTopic" hidden>
@@ -672,7 +680,6 @@
                 YOUR LEARNING TRAIL
               </span>
               <h1 data-view-heading>学习地图</h1>
-              <p>先走好下一步，再回看自己如何积累。进度、判断与学习材料都在这里连成一条线。</p>
             </div>
             <div class="learning-map-header-actions">
               <span class="learning-local-badge">
@@ -724,7 +731,6 @@
                     <span>GROWTH COORDINATE</span>
                     <h2>成长坐标</h2>
                   </div>
-                  <small>会随每次有效学习前进</small>
                 </div>
                 <div class="level-overview-row" id="learningLevelRow"></div>
               </aside>
@@ -736,7 +742,6 @@
                 <div>
                   <span>PROGRESS PULSE</span>
                   <h2 id="learningProgressHeading">进度脉搏</h2>
-                  <p>四个信号足够判断当前学习是否在前进。</p>
                 </div>
                 <p class="learning-generated-at" id="learningGeneratedAt"></p>
               </header>
@@ -752,7 +757,6 @@
                     <span>RECENT RHYTHM</span>
                     <h2 id="learningRhythmHeading">最近 30 天学习节奏</h2>
                   </div>
-                  <small>按每天有学习记录的篇目统计</small>
                 </header>
                 <div class="learning-trail-chart" id="learningTrend"></div>
               </section>
@@ -793,7 +797,6 @@
                 <div>
                   <span>LEARNING DIAGNOSIS</span>
                   <h2 id="learningDiagnosisHeading">学习诊断</h2>
-                  <p>把错题、正确率和语言盲点放在一起，决定下一步练什么。</p>
                 </div>
               </header>
 
@@ -804,7 +807,6 @@
                       <span>ACCURACY BY TYPE</span>
                       <h3>题型正确率 · 近 7 天</h3>
                     </div>
-                    <small>点击原文可继续练习</small>
                   </header>
                   <div class="type-accuracy-chart" id="typeAccuracyChart"></div>
                   <div class="learning-inline-heading">
@@ -820,7 +822,6 @@
                       <span>REPEATED MISTAKES</span>
                       <h3>反复练错</h3>
                     </div>
-                    <small>优先处理跨文章重复出现的问题</small>
                   </header>
                   <div class="insight-list" id="repeatedMistakes"></div>
                 </article>
@@ -873,7 +874,6 @@
                 <div>
                   <span>LONG GAME</span>
                   <h2 id="learningGrowthHeading">成长与复查</h2>
-                  <p>成就是里程碑，记忆复测负责把已经学过的内容留下来。</p>
                 </div>
               </header>
               <div class="learning-growth-grid">
@@ -910,8 +910,7 @@
             <header class="learning-library-header">
               <div>
                 <span>LEARNING ASSETS</span>
-                <h2>学过的，都留在这里。</h2>
-                <p>词汇、句型、问答和批注按用途分开。需要时再展开，主视图不再同时争抢注意力。</p>
+                <h2>知识库</h2>
               </div>
               <button class="secondary-button" type="button" id="learningLibraryRefresh">
                 <svg aria-hidden="true"><use href="#i-refresh"/></svg>
@@ -958,7 +957,6 @@
                   <div>
                     <span>VOCABULARY CARDS</span>
                     <h3>词汇本</h3>
-                    <p>从跨文章复现的语境开始，找到最值得优先掌握的表达。</p>
                   </div>
                   <div class="learning-library-primary-actions">
                     <button class="secondary-button" id="statsOpenNotebook" type="button">打开完整词汇本</button>
@@ -1016,7 +1014,6 @@
                   <div>
                     <span>PATTERN COLLECTION</span>
                     <h3>句型收藏</h3>
-                    <p>把值得迁移的句式练到能独立仿写。</p>
                   </div>
                   <button class="secondary-button" type="button" data-stats-open-patterns>
                     管理全部句型
@@ -1038,7 +1035,6 @@
                   <div>
                     <span>AI CONVERSATIONS</span>
                     <h3>AI 对话</h3>
-                    <p>把曾经追问过的论证、语境和表达重新接上。</p>
                   </div>
                   <button class="secondary-button" type="button" data-stats-open-conversations>
                     打开完整对话
@@ -1061,7 +1057,6 @@
                   <div>
                     <span>ANNOTATIONS</span>
                     <h3>批注</h3>
-                    <p>回看证据、转折和疑问，把阅读痕迹变成自己的判断。</p>
                   </div>
                   <button class="secondary-button" type="button" data-stats-open-insights>
                     查看全部批注
@@ -1078,6 +1073,24 @@
               </section>
             </div>
           </section>
+        </div>
+      </section>
+
+      <section class="achievements-view" id="achievementsView" hidden>
+        <div class="achievements-scroll">
+          <header class="achievements-header">
+            <div>
+              <span class="section-kicker">ACHIEVEMENT GALLERY</span>
+              <h1 data-view-heading>成就</h1>
+            </div>
+            <button class="secondary-button achievements-back" id="achievementsBackToMap" type="button">
+              <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+              返回学习地图
+            </button>
+          </header>
+          <section class="achievements-overview" id="achievementsOverview"
+                   aria-label="成就概览与筛选"></section>
+          <div class="achievement-card-grid" id="achievementsPageGrid"></div>
         </div>
       </section>
 
@@ -1248,6 +1261,21 @@
               </header>
               <div class="conversation-chat-scroll" id="conversationChat" tabindex="0"
                    aria-label="AI 对话消息列表"></div>
+              <form class="conversation-composer" id="conversationComposer" hidden>
+                <div class="conversation-quote-bar" id="conversationQuoteBar" hidden>
+                  <span class="conversation-quote-scope" id="conversationQuoteScope">P1 · 引用</span>
+                  <blockquote id="conversationQuoteText"></blockquote>
+                  <button type="button" class="text-link" id="conversationQuoteClear">移除引用</button>
+                </div>
+                <div class="conversation-composer-row">
+                  <textarea id="conversationQuestionInput" rows="2" maxlength="4000"
+                            aria-label="继续提问"
+                            placeholder="继续提问…（Enter 发送，Shift + Enter 换行）"></textarea>
+                  <button type="submit" class="primary-button" id="conversationSend" disabled>发送</button>
+                </div>
+                <p class="conversation-composer-status" id="conversationComposerStatus"
+                   aria-live="polite"></p>
+              </form>
               <div class="conversation-chat-footer" id="conversationChatFooter" hidden>
                 <button class="conversation-delete-button" id="conversationDelete" type="button">
                   删除对话
@@ -1257,6 +1285,13 @@
                 </button>
               </div>
             </section>
+            <aside class="conversation-source-pane" id="conversationSourcePane" aria-label="原文" hidden>
+              <header>
+                <strong>原文</strong>
+                <select id="conversationParagraphSelect" aria-label="选择段落"></select>
+              </header>
+              <div class="conversation-source-list" id="conversationSourceList"></div>
+            </aside>
           </div>
           <div class="jobs-empty" id="conversationEmpty" hidden>
             <span class="empty-illus illus-chat" aria-hidden="true"></span>
@@ -1310,8 +1345,15 @@
             <textarea id="articleText" rows="18" spellcheck="false" placeholder="Paste the full English article here. Markdown paragraphs and line breaks are both accepted."></textarea>
           </label>
 
+          <div class="field focus-preset-field">
+            <span>学习重点 <small>可选 · 最多 3 个</small></span>
+            <div class="focus-preset-tags" data-focus-preset-group="analysis" role="group" aria-label="学习重点预设"></div>
+            <p class="focus-preset-desc" data-focus-preset-desc="analysis" hidden></p>
+            <p class="focus-preset-hint" data-focus-preset-hint="analysis">可多选，最多 3 个；选择顺序即优先级。</p>
+          </div>
+
           <label class="field">
-            <span>额外学习重点 <small>可选</small></span>
+            <span>自定义学习重点 <small>可选 · 叠加在预设之上</small></span>
             <input id="analysisFocus" type="text" placeholder="例如：多讲让步与转折句式；重点练口语复述">
           </label>
         </div>
@@ -1338,19 +1380,14 @@
           <div class="option-card">
             <span class="field-label-row">
               <span>主动练习数量</span>
-              <small>5–40 道</small>
+              <small>少 / 中 / 多</small>
             </span>
-            <div class="count-picker" data-exercise-picker="analysis">
-              <button type="button" class="count-preset" data-exercise-preset="10">10</button>
-              <button type="button" class="count-preset" data-exercise-preset="14">14</button>
-              <button type="button" class="count-preset" data-exercise-preset="18">18</button>
-              <label class="count-custom">
-                <input id="exerciseCount" type="number" min="5" max="40" step="1" value="14"
-                       inputmode="numeric" aria-label="自定义主动练习数量">
-                <span>道</span>
-              </label>
+            <div class="segmented-control" id="exerciseLevelControl" data-exercise-level-control="analysis" role="radiogroup" aria-label="主动练习数量">
+              <button type="button" data-level="few" role="radio" aria-checked="false">少</button>
+              <button type="button" data-level="medium" role="radio" aria-checked="true">中</button>
+              <button type="button" data-level="many" role="radio" aria-checked="false">多</button>
             </div>
-            <p class="option-help">解析程度决定讲解深度与延伸；练习题数量可以单独设置。</p>
+            <p class="option-help">题数由模型按文章长度与考点密度决定：少 ≈ 每千词 4–6 道，中 ≈ 8–12 道，多 ≈ 14–20 道。</p>
           </div>
 
           <div class="option-card">
@@ -1372,12 +1409,20 @@
               <div><span>最多调用</span><strong>—</strong></div>
             </div>
             <p class="option-help" id="analysisEstimateNote">填写文章后实时估算，不代表实际账单。</p>
+            <div class="segmented-notice" id="analysisSegmentedNotice" hidden>
+              <span id="analysisSegmentedNoticeText"></span>
+              <button type="button" class="segmented-notice-link" data-open-api-settings
+                      aria-label="前往设置调整单次最大输出 tokens">调整设置</button>
+            </div>
           </div>
 
           <label class="inline-check compact-check">
             <input id="analysisSaveRawInput" type="checkbox">
             <span><strong>保存本次原始文章输入</strong><small>仅在本机数据目录保留，默认关闭。</small></span>
           </label>
+          <p class="option-help save-raw-reason" id="analysisSaveRawInputReason" hidden>
+            分段任务需要保存原文才能断点续跑。
+          </p>
 
         </aside>
       </div>
@@ -1586,23 +1631,53 @@
                 </div>
                 <div class="field">
                   <span>默认主动练习数量</span>
-                  <span class="count-picker" data-exercise-picker="settings">
-                    <button type="button" class="count-preset" data-exercise-preset="10">10</button>
-                    <button type="button" class="count-preset" data-exercise-preset="14">14</button>
-                    <button type="button" class="count-preset" data-exercise-preset="18">18</button>
-                    <label class="count-custom">
-                      <input id="defaultExerciseCount" type="number" min="5" max="40" step="1" value="14"
-                             inputmode="numeric" aria-label="默认主动练习数量">
-                      <span>道</span>
-                    </label>
-                  </span>
-                  <small>5–40 道可自定义；练习题数量与解析程度互不影响。</small>
+                  <div class="segmented-control" id="defaultExerciseLevelControl" data-exercise-level-control="settings" role="radiogroup" aria-label="默认主动练习数量">
+                    <button type="button" data-level="few" role="radio" aria-checked="false">少</button>
+                    <button type="button" data-level="medium" role="radio" aria-checked="true">中</button>
+                    <button type="button" data-level="many" role="radio" aria-checked="false">多</button>
+                  </div>
+                  <small>题数由模型按文章长度与考点密度决定：少 ≈ 每千词 4–6 道，中 ≈ 8–12 道，多 ≈ 14–20 道。</small>
+                </div>
+                <div class="field">
+                  <span>默认学习重点 <small>可选 · 最多 3 个</small></span>
+                  <div class="focus-preset-tags" data-focus-preset-group="settings" role="group" aria-label="默认学习重点预设"></div>
+                  <p class="focus-preset-desc" data-focus-preset-desc="settings" hidden></p>
+                  <p class="focus-preset-hint" data-focus-preset-hint="settings">可多选，最多 3 个；选择顺序即优先级。</p>
                 </div>
               </div>
               <div class="settings-defaults-preview">
-                <div><span>当前默认</span><strong id="studyDefaultsPreview">标准解析 · 14 道练习</strong></div>
+                <div><span>当前默认</span><strong id="studyDefaultsPreview">标准解析 · 「中」档练习</strong></div>
                 <p>新建精读和批量导入会带入这组默认值，不会覆盖已经手工调整的当前表单。</p>
               </div>
+              <section class="settings-subsection segmented-settings-subsection"
+                       aria-labelledby="segmentedDefaultsHeading">
+                <div class="settings-subsection-heading">
+                  <span class="section-kicker">LONG TEXT · SEGMENTED</span>
+                  <h4 id="segmentedDefaultsHeading">长文与分段</h4>
+                  <p>超长文章会自动拆成多段逐段解析；以下为分段解析的固定边界与保留策略。</p>
+                </div>
+                <div class="settings-field-grid">
+                  <div class="field">
+                    <span>分段上限</span>
+                    <strong class="settings-static-value">240 段</strong>
+                    <small>单篇文章最多拆成 240 段，超出时会自动调整每段长度。</small>
+                  </div>
+                  <div class="field">
+                    <span>并行度 <small>高级</small></span>
+                    <select id="maxParallelSegments" aria-label="分段并行度">
+                      <option value="1">1 段（串行 · 默认）</option>
+                      <option value="2">2 段并行</option>
+                      <option value="3">3 段并行</option>
+                    </select>
+                    <small>并行解析更快，但更容易触发模型供应商限流。</small>
+                  </div>
+                  <div class="field">
+                    <span>断点保留天数</span>
+                    <strong class="settings-static-value">7 天</strong>
+                    <small>任务完成 7 天后自动清理断点；“清除已结束任务”会立即删除。</small>
+                  </div>
+                </div>
+              </section>
             </section>
 
             <section class="settings-panel" id="settingsModels" role="tabpanel"
@@ -1932,17 +2007,19 @@
           </div>
           <div class="batch-global-settings">
             <div class="field compact-field">
-              <span>默认练习数量</span>
-              <span class="count-picker count-picker-compact" data-exercise-picker="batch">
-                <button type="button" class="count-preset" data-exercise-preset="10">10</button>
-                <button type="button" class="count-preset" data-exercise-preset="14">14</button>
-                <button type="button" class="count-preset" data-exercise-preset="18">18</button>
-                <label class="count-custom">
-                  <input id="batchExerciseCount" type="number" min="5" max="40" step="1" value="14"
-                         inputmode="numeric" aria-label="批次默认主动练习数量">
-                  <span>道</span>
-                </label>
-              </span>
+              <span>默认练习档位</span>
+              <div class="segmented-control" id="batchExerciseLevelControl" data-exercise-level-control="batch" role="radiogroup" aria-label="批次默认主动练习档位">
+                <button type="button" data-level="few" role="radio" aria-checked="false">少</button>
+                <button type="button" data-level="medium" role="radio" aria-checked="true">中</button>
+                <button type="button" data-level="many" role="radio" aria-checked="false">多</button>
+              </div>
+              <small>题数由模型按文章长度与考点密度决定：少 ≈ 每千词 4–6 道，中 ≈ 8–12 道，多 ≈ 14–20 道。</small>
+            </div>
+            <div class="field compact-field">
+              <span>学习重点 <small>可选 · 最多 3 个</small></span>
+              <div class="focus-preset-tags" data-focus-preset-group="batch" role="group" aria-label="批次学习重点预设"></div>
+              <p class="focus-preset-desc" data-focus-preset-desc="batch" hidden></p>
+              <p class="focus-preset-hint" data-focus-preset-hint="batch">可多选，最多 3 个；选择顺序即优先级。</p>
             </div>
             <label class="field compact-field">
               <span>默认解析程度</span>
@@ -2007,10 +2084,26 @@
             <button class="secondary-button" id="chooseEpubFile" type="button">选择文件…</button>
           </div>
         </label>
-        <label class="inline-check">
-          <input id="sourceImportWholeBook" type="checkbox" checked>
-          <span><strong>导入整本书</strong><small>取消勾选时只预览第一篇。</small></span>
-        </label>
+        <fieldset class="epub-selection-field">
+          <legend>导入范围</legend>
+          <div class="epub-selection-options" id="epubSelectionOptions">
+            <label class="inline-check">
+              <input type="radio" name="epubSelection" value="single">
+              <span><strong>仅第一篇</strong><small>只预览并导入第一篇。</small></span>
+            </label>
+            <label class="inline-check">
+              <input type="radio" name="epubSelection" value="all" checked>
+              <span><strong>整本书</strong><small>每章独立成篇，逐篇解析。</small></span>
+            </label>
+            <label class="inline-check">
+              <input type="radio" name="epubSelection" value="merged">
+              <span><strong>合并为一篇</strong><small>所有章节按顺序拼成一篇超长精读。</small></span>
+            </label>
+          </div>
+          <p class="option-help epub-merged-hint" id="epubMergedHint" hidden>
+            所有章节将按顺序合并为一篇超长精读（分段解析）。
+          </p>
+        </fieldset>
       </div>
       <div class="source-import-panel" data-import-panel="rss" hidden>
         <label class="field"><span>RSS 地址</span><input id="sourceImportRssUrl" type="url" placeholder="https://example.com/feed.xml"></label>

@@ -188,13 +188,35 @@
     articleUid = "",
     threadId = "",
   } = {}) {
+    const drawer = state.qaPanel;
+    const drawerUid = drawer.articleId
+      ? (state.articles.find((item) => item.id === drawer.articleId)
+          ?.article_uid ||
+          drawer.articleId)
+      : "";
     const currentArticleUid =
       articleUid ||
+      drawerUid ||
       state.activeArticle?.article_uid ||
       state.activeArticle?.id ||
       "";
+    const drawerHadSession =
+      Boolean(drawer.articleId) &&
+      (Boolean(drawer.threadId) || Boolean(drawer.turns.length));
+    if (drawerHadSession) {
+      // Migrate the drawer session into the page session instead of resetting
+      // it, so the expanded page can continue the same conversation.
+      const session = state.insights.conversationSession;
+      session.articleUid = drawerUid;
+      session.paragraphIndex = drawer.paragraphIndex;
+      session.selection = drawer.selection;
+      session.selectionParagraphIndex = drawer.selectionParagraphIndex;
+      session.threadId = drawer.threadId;
+      session.turns = drawer.turns.slice();
+      session.memory = drawer.memory || null;
+    }
     setImmersiveMode(false);
-    closeQaDrawer({ reset: true, restoreFocus: false });
+    closeQaDrawer({ reset: false, restoreFocus: false });
     closeAnnotationDrawer({ reset: true, restoreFocus: false });
     state.view = "conversations";
     state.activeId = "";
@@ -209,7 +231,18 @@
       history.pushState({}, "", "#/conversations");
     }
     closeMobileSidebar();
-    void loadConversationHistory();
+    void loadConversationHistory().then(() =>
+      window.openConversationSession?.({
+        articleUid: currentArticleUid,
+        threadId:
+          threadId ||
+          (drawerHadSession ? drawer.threadId : ""),
+      })
+    );
+  }
+
+  window.refreshConversationBoard = async function refreshConversationBoard() {
+    await loadConversationHistory();
   }
 
   async function loadConversationHistory() {
@@ -243,11 +276,21 @@
   }
 
   function conversationChatTurnMarkup(turn, index) {
+    const scopeLabel = turn.scope === "selected_passage" ? "选区提问" : "整段提问";
     return `
       <section class="conversation-turn conversation-chat-turn" data-turn-index="${index}">
         <div class="conversation-question">
           <span>你</span>
-          <p>${escapeHTML(turn.question || "")}</p>
+          <div>
+            ${
+              turn.selected_passage?.quote
+                ? `<blockquote class="conversation-turn-quote">${escapeHTML(
+                    turn.selected_passage.quote
+                  )}</blockquote>`
+                : ""
+            }
+            <p>${escapeHTML(turn.question || "")}</p>
+          </div>
         </div>
         <div class="conversation-answer">
           <span>AI</span>
@@ -256,6 +299,7 @@
               <b>${escapeHTML(CONVERSATION_CONFIDENCE_LABELS[turn.confidence] || turn.confidence || "回答")}</b>
               ${turn.cache_hit ? "<em>缓存命中</em>" : ""}
               ${turn.external_context_needed ? "<em>含外部背景</em>" : "<em>基于原文</em>"}
+              <em>${scopeLabel}</em>
             </div>
             <p>${escapeHTML(turn.answer || "").replace(/\n/g, "<br>")}</p>
             <footer>
@@ -321,11 +365,25 @@
     const footer = $("#conversationChatFooter");
     if (selected) {
       const turns = Array.isArray(selected.turns) ? selected.turns : [];
+      const memory =
+        selected.memory &&
+        typeof selected.memory === "object" &&
+        selected.memory.summary
+          ? selected.memory
+          : null;
       chatHeader.innerHTML = `
         <div>
           <strong>${escapeHTML(boardArticleTitle(selected.article_uid))} · P${Number(selected.paragraph_index) + 1}</strong>
           <small>${escapeHTML(formatDate(selected.created_at))} · ${formatNumber(turns.length)} 轮问答</small>
-        </div>`;
+        </div>
+        ${
+          memory
+            ? `<details class="conversation-memory-badge">
+                 <summary>已压缩 ${formatNumber(Number(memory.covered_count) || 0)} 轮</summary>
+                 <p>${escapeHTML(memory.summary)}</p>
+               </details>`
+            : ""
+        }`;
       chat.innerHTML = turns
         .map((turn, index) => conversationChatTurnMarkup(turn, index))
         .join("");
@@ -414,6 +472,15 @@
     const button = event.target.closest("[data-conversation-select]");
     if (!button) return;
     insightsState().conversationSelected = button.dataset.conversationSelect;
+    const conversation = insightsState().conversations.find(
+      (item) => item.thread_id === button.dataset.conversationSelect
+    );
+    if (conversation) {
+      void window.openConversationSession?.({
+        articleUid: conversation.article_uid,
+        threadId: conversation.thread_id,
+      });
+    }
     renderConversationView();
   });
   $("#conversationContinue")?.addEventListener("click", (event) => {

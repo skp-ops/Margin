@@ -33,6 +33,9 @@
     );
   }
 
+  window.normalizeQaSelection = normalizeQaSelection;
+  window.sameQaSelection = sameQaSelection;
+
   function qaArticleUid() {
     const article = state.activeArticle;
     return String(article?.article_uid || article?.id || "");
@@ -129,6 +132,18 @@
         typeof thread.selected_passage === "object"
           ? normalizeQaSelection(thread.selected_passage)
           : null;
+      panel.selectionParagraphIndex = panel.selection
+        ? panel.paragraphIndex
+        : -1;
+      panel.memory =
+        thread.memory &&
+        typeof thread.memory === "object" &&
+        thread.memory.summary
+          ? {
+              summary: String(thread.memory.summary || ""),
+              covered_count: Number(thread.memory.covered_count) || 0,
+            }
+          : null;
       panel.paragraphContext = null;
       panel.contextLoading = false;
       panel.contextError = "";
@@ -158,6 +173,8 @@
     panel.threadId = "";
     panel.turns = [];
     panel.selection = null;
+    panel.selectionParagraphIndex = -1;
+    panel.memory = null;
     panel.estimate = null;
     panel.question = "";
     panel.error = "";
@@ -183,10 +200,12 @@
     if (!section) return;
     section.hidden = !panel.articleId;
     section.classList.toggle("is-collapsed", Boolean(panel.paragraphCollapsed));
-    const context = panel.paragraphContext;
-    $("#qaCurrentParagraphHeading").textContent = context
-      ? `当前段落 · P${context.number}`
-      : `当前段落 · P${panel.paragraphIndex + 1}`;
+    const context =
+      panel.paragraphContext &&
+      panel.paragraphContext.paragraphIndex === panel.paragraphIndex
+        ? panel.paragraphContext
+        : null;
+    $("#qaCurrentParagraphHeading").textContent = `当前段落 · P${panel.paragraphIndex + 1}`;
     $("#qaCurrentParagraphTopic").textContent = context
       ? context.topic || `第 ${context.number} 段`
       : "";
@@ -229,11 +248,15 @@
       const payload = await requestJSON(
         `/api/articles/${encodeURIComponent(articleId)}`
       );
-      if (
-        sequence !== panel.contextRequestSeq ||
-        panel.articleId !== state.activeId ||
-        panel.paragraphIndex !== paragraphIndex
-      ) {
+      if (sequence !== panel.contextRequestSeq || panel.articleId !== state.activeId) {
+        return;
+      }
+      // The drawer moved to another paragraph while this request was in
+      // flight: drop the stale response and load the paragraph we actually
+      // need now instead of leaving the card stuck on "正在读取当前段落…".
+      if (panel.paragraphIndex !== paragraphIndex) {
+        panel.contextLoading = false;
+        void loadQaParagraphContext(state.activeId, panel.paragraphIndex);
         return;
       }
       const paragraph = payload.data?.paragraphs?.[paragraphIndex];
@@ -241,6 +264,7 @@
         throw new Error("文章中没有这个段落");
       }
       panel.paragraphContext = {
+        paragraphIndex,
         number: Number(paragraph.index) || paragraphIndex + 1,
         topic: String(paragraph.topic || ""),
         en: String(paragraph.en || ""),
@@ -250,7 +274,14 @@
       panel.contextError = "";
       renderQaParagraphContext();
     } catch (error) {
-      if (sequence !== panel.contextRequestSeq) return;
+      if (sequence !== panel.contextRequestSeq || panel.articleId !== state.activeId) {
+        return;
+      }
+      if (panel.paragraphIndex !== paragraphIndex) {
+        panel.contextLoading = false;
+        void loadQaParagraphContext(state.activeId, panel.paragraphIndex);
+        return;
+      }
       panel.contextLoading = false;
       panel.contextError = `无法读取当前段落：${error.message}`;
       renderQaParagraphContext();
@@ -360,13 +391,25 @@
     } else if (panel.estimate) {
       estimate.textContent =
         `${panel.estimate.estimated_input_tokens} + ${panel.estimate.estimated_output_tokens} tokens · ` +
-        `${panel.estimate.currency} ${Number(panel.estimate.estimated_cost || 0).toFixed(6)}`;
+        `${panel.estimate.currency} ${Number(panel.estimate.estimated_cost || 0).toFixed(6)}` +
+        (panel.compressionPending
+          ? ` · 将先压缩 ${panel.compressionPending.turns_to_compress} 轮历史`
+          : "");
     } else {
       estimate.textContent = "";
     }
     const composerLabel = $("#qaComposerLabel");
     if (composerLabel) {
       composerLabel.textContent = panel.turns.length ? "继续追问" : "问这一段";
+    }
+    const memoryBadge = $("#qaMemoryBadge");
+    if (memoryBadge) {
+      const memory = panel.memory;
+      memoryBadge.hidden = !memory?.summary;
+      if (memory?.summary) {
+        $("#qaMemoryCount").textContent = String(memory.covered_count);
+        $("#qaMemorySummary").textContent = memory.summary;
+      }
     }
     $("#qaEstimateModel").textContent =
       panel.estimate?.models?.[0]
@@ -388,9 +431,12 @@
     const panel = qaPanel();
     const wasHidden = drawer.hidden;
     const requestedParagraph = Math.max(0, Number(paragraphIndex) || 0);
+    // A selection only survives when it belongs to the requested paragraph;
+    // otherwise it would anchor against the wrong text and 409 on the server.
     const requestedSelection =
       selection === undefined
-        ? panel.articleId === state.activeId
+        ? panel.articleId === state.activeId &&
+          panel.selectionParagraphIndex === requestedParagraph
           ? panel.selection
           : null
         : normalizeQaSelection(selection);
@@ -398,23 +444,32 @@
       panel.selection,
       requestedSelection
     );
+    const paragraphChanged = panel.paragraphIndex !== requestedParagraph;
     if (drawer.hidden) panel.returnFocus = document.activeElement;
     if (wasHidden) panel.paragraphCollapsed = true;
+    const switchingConversation =
+      !reset &&
+      panel.articleId === state.activeId &&
+      Boolean(panel.threadId) &&
+      (paragraphChanged || selectionChanged);
     if (
       panel.articleId !== state.activeId ||
       reset ||
-      (panel.threadId &&
-        (panel.paragraphIndex !== requestedParagraph || selectionChanged))
+      (panel.threadId && (paragraphChanged || selectionChanged))
     ) {
       panel.articleId = state.activeId;
       panel.paragraphIndex = requestedParagraph;
       panel.selection = requestedSelection;
+      panel.selectionParagraphIndex = requestedSelection
+        ? requestedParagraph
+        : -1;
       panel.paragraphContext = null;
       panel.paragraphCollapsed = true;
       panel.contextLoading = false;
       panel.contextError = "";
       panel.threadId = "";
       panel.turns = [];
+      panel.memory = null;
       panel.estimate = null;
       panel.question = "";
       panel.error = "";
@@ -424,21 +479,42 @@
     } else {
       panel.paragraphIndex = requestedParagraph;
       panel.selection = requestedSelection;
+      panel.selectionParagraphIndex = requestedSelection
+        ? requestedParagraph
+        : -1;
       if (!panel.history.length && !panel.historyLoading) {
         void loadQaHistory({ quiet: true });
       }
+    }
+    // A paragraph switch invalidates the cached context and any in-flight
+    // context request, so the card can never show another paragraph's text.
+    if (paragraphChanged) {
+      panel.paragraphContext = null;
+      panel.contextError = "";
+      panel.contextLoading = false;
+      panel.contextRequestSeq += 1;
     }
     closeAnnotationDrawer({ restoreFocus: false });
     drawer.hidden = false;
     document.body.classList.add("qa-drawer-open");
     $("#openQaDrawer")?.setAttribute("aria-expanded", "true");
     $("#immersiveOpenQa")?.setAttribute("aria-expanded", "true");
-    if (!panel.contextLoading && !panel.paragraphContext) {
-      void loadQaParagraphContext(state.activeId, requestedParagraph);
+    const contextStale =
+      !panel.paragraphContext ||
+      panel.paragraphContext.paragraphIndex !== panel.paragraphIndex;
+    if (contextStale) {
+      void loadQaParagraphContext(state.activeId, panel.paragraphIndex);
     } else {
       renderQaParagraphContext();
     }
     renderQaDrawer();
+    if (switchingConversation) {
+      showToast(
+        `已切换到 P${requestedParagraph + 1}`,
+        "已开始新对话；之前的对话保留在历史中。",
+        "info"
+      );
+    }
     if (focus) {
       window.requestAnimationFrame(() =>
         $("#qaQuestionInput")?.focus({ preventScroll: true })
@@ -469,6 +545,8 @@
       panel.threadId = "";
       panel.turns = [];
       panel.selection = null;
+      panel.selectionParagraphIndex = -1;
+      panel.memory = null;
       panel.paragraphContext = null;
       panel.paragraphCollapsed = false;
       panel.contextLoading = false;
@@ -508,29 +586,38 @@
     try {
       const payload = await requestJSON("/api/qa", {
         method: "POST",
-        body: JSON.stringify({
-          article_uid: state.activeArticle.article_uid || state.activeArticle.id,
-          paragraph_index: panel.paragraphIndex,
-          question,
-          thread_id: panel.threadId,
-          selection: panel.selection,
-          estimate_only: true,
-          models: modelChainForTask(),
-          options: {
-            fallback_limit: state.route.fallbackLimit,
-            max_attempts: state.route.maxAttempts,
-          },
-        }),
+        body: JSON.stringify(
+          qaSessionPayload(panel, qaArticleUid(), question, {
+            estimateOnly: true,
+          })
+        ),
       });
       if (sequence !== panel.estimateSeq) return;
       panel.estimate = payload;
+      panel.compressionPending =
+        payload.history_compression && payload.history_compression.needed
+          ? payload.history_compression
+          : null;
       panel.estimating = false;
       renderQaDrawer();
     } catch (error) {
       if (sequence !== panel.estimateSeq) return;
       panel.estimating = false;
       panel.estimate = null;
-      panel.error = `费用估算失败：${error.message}`;
+      if (error.status === 409) {
+        const alreadyFresh = !panel.threadId && !panel.turns.length;
+        qaSessionConflictReset(panel);
+        panel.error = alreadyFresh
+          ? "选中的原文已发生变化，请重新选择后再提问。"
+          : panel.error;
+        if (!alreadyFresh) {
+          renderQaDrawer();
+          void requestQaEstimate();
+          return;
+        }
+      } else {
+        panel.error = qaSessionErrorText(error, "费用估算失败");
+      }
       renderQaDrawer();
     }
   }
@@ -555,24 +642,23 @@
     try {
       const payload = await requestJSON("/api/qa", {
         method: "POST",
-        body: JSON.stringify({
-          article_uid: state.activeArticle.article_uid || state.activeArticle.id,
-          paragraph_index: panel.paragraphIndex,
-          question,
-          thread_id: panel.threadId,
-          selection: panel.selection,
-          models: modelChainForTask(),
-          options: {
-            fallback_limit: state.route.fallbackLimit,
-            max_attempts: state.route.maxAttempts,
-          },
-        }),
+        body: JSON.stringify(
+          qaSessionPayload(panel, qaArticleUid(), question)
+        ),
       });
       if (sequence !== panel.answerSeq) return;
       panel.threadId = payload.thread_id || panel.threadId;
       if (payload.selected_passage) {
         panel.selection = normalizeQaSelection(payload.selected_passage);
+        panel.selectionParagraphIndex = panel.paragraphIndex;
       }
+      if (payload.conversation_memory) {
+        panel.memory = {
+          summary: String(payload.conversation_memory.summary || ""),
+          covered_count: Number(payload.conversation_memory.covered_turns) || 0,
+        };
+      }
+      panel.compressionPending = null;
       const sameCachedTurn =
         payload.cache_hit &&
         panel.turns.length &&
@@ -600,7 +686,11 @@
     } catch (error) {
       if (sequence !== panel.answerSeq) return;
       panel.busy = false;
-      panel.error = `回答失败：${error.message}。原文阅读不会受影响；可直接再次提交重试。`;
+      if (error.status === 409) {
+        qaSessionConflictReset(panel);
+      } else {
+        panel.error = qaSessionErrorText(error, "回答失败");
+      }
       renderQaDrawer();
     }
   }
@@ -704,11 +794,10 @@
     ensureStudyArticleThenFocusParagraph(articleId, paragraphNumber - 1);
   });
   $("#qaLocateCurrentParagraph")?.addEventListener("click", () => {
-    const context = qaPanel().paragraphContext;
-    if (!context) return;
+    const panel = qaPanel();
     ensureStudyArticleThenFocusParagraph(
-      qaPanel().articleId || state.activeId,
-      Math.max(0, context.number - 1)
+      panel.articleId || state.activeId,
+      panel.paragraphIndex
     );
   });
   $("#qaToggleParagraph")?.addEventListener("click", () => {

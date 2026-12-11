@@ -289,6 +289,226 @@ class QAServiceTests(unittest.TestCase):
             )
         self.caller.assert_not_called()
 
+    def test_followup_from_another_paragraph_is_rejected_with_409(self):
+        self.caller.return_value = call_result(
+            {
+                "answer": "第一段说明政策目标。",
+                "evidence_paragraphs": [1],
+                "confidence": "medium",
+                "external_context_needed": False,
+            }
+        )
+        first = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "第一段讲了什么？",
+            model_chain(),
+        )
+        with self.assertRaises(QAServiceError) as caught:
+            self.service.answer(
+                "art_qa",
+                "sha256:qa-content",
+                self.article,
+                1,
+                "那第二段呢？",
+                model_chain(),
+                thread_id=first["thread_id"],
+            )
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(self.caller.call_count, 1)
+
+    def test_changed_selection_in_an_existing_thread_is_rejected_with_409(self):
+        self.caller.return_value = call_result(
+            {
+                "answer": "这句话用 however 限制前一句。",
+                "evidence_paragraphs": [2],
+                "confidence": "high",
+                "external_context_needed": False,
+            }
+        )
+        first = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            1,
+            "这句话为什么重要？",
+            model_chain(),
+            selection={
+                "quote": "However, the available evidence does not prove",
+                "text_kind": "en",
+                "start_offset": 0,
+                "end_offset": 48,
+            },
+        )
+        with self.assertRaises(QAServiceError) as caught:
+            self.service.answer(
+                "art_qa",
+                "sha256:qa-content",
+                self.article,
+                1,
+                "换个选区再问？",
+                model_chain(),
+                thread_id=first["thread_id"],
+                selection={
+                    "quote": "The writer therefore recommends",
+                    "text_kind": "en",
+                    "start_offset": 0,
+                    "end_offset": 34,
+                },
+            )
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(self.caller.call_count, 1)
+
+    def _build_turns(self, count: int) -> str:
+        """Answer `count` distinct questions and return the thread id."""
+        thread_id = ""
+        for index in range(count):
+            result = self.service.answer(
+                "art_qa",
+                "sha256:qa-content",
+                self.article,
+                0,
+                f"问题 {index}",
+                model_chain(),
+                thread_id=thread_id,
+            )
+            thread_id = result["thread_id"]
+        return thread_id
+
+    @staticmethod
+    def _answer_result(text: str) -> dict:
+        return call_result(
+            {
+                "answer": text,
+                "evidence_paragraphs": [1],
+                "confidence": "medium",
+                "external_context_needed": False,
+            }
+        )
+
+    def test_long_thread_compresses_older_turns_into_memory(self):
+        self.caller.side_effect = [self._answer_result(f"回答 {i}") for i in range(8)] + [
+            {
+                "text": "学习者关注政策目标与让步结构；已确认 P1 结论；尚未解决：成本问题。",
+                "usage": {
+                    "input_tokens": 40,
+                    "output_tokens": 60,
+                    "total_tokens": 100,
+                },
+                "calls": 1,
+            },
+            self._answer_result("结合之前确认的目标，结论仍然成立。"),
+        ]
+        thread_id = self._build_turns(8)
+        ninth = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "问题 8",
+            model_chain(),
+            thread_id=thread_id,
+        )
+        self.assertTrue(ninth["conversation_memory"]["summary"])
+        self.assertEqual(ninth["conversation_memory"]["covered_turns"], 2)
+        thread = self.service.thread(thread_id)
+        self.assertEqual(thread["memory"]["version"], 1)
+        self.assertEqual(thread["memory"]["covered_count"], 2)
+        self.assertEqual(self.caller.call_count, 10)
+        payload = json.loads(self.caller.call_args_list[-1].args[1][1]["content"])
+        self.assertEqual(len(payload["previous_turns"]), 6)
+        self.assertIn("已确认 P1", payload["conversation_memory"]["summary"])
+
+    def test_summary_failure_degrades_to_current_behaviour(self):
+        from workbench.llm.client import ModelError as LlmModelError
+
+        self.caller.side_effect = [self._answer_result(f"回答 {i}") for i in range(8)] + [
+            LlmModelError("供应商超时。", 500, kind="model"),
+            self._answer_result("压缩失败后仍基于最近轮次回答。"),
+        ]
+        thread_id = self._build_turns(8)
+        ninth = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "问题 8",
+            model_chain(),
+            thread_id=thread_id,
+        )
+        self.assertIsNone(ninth["conversation_memory"])
+        self.assertIn("历史压缩失败", ninth["memory_warning"])
+        thread = self.service.thread(thread_id)
+        self.assertNotIn("memory", thread)
+        self.assertEqual(self.caller.call_count, 10)
+
+    def test_estimate_reports_history_compression(self):
+        self.caller.side_effect = [self._answer_result(f"回答 {i}") for i in range(8)]
+        thread_id = self._build_turns(8)
+        estimate = self.service.estimate(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "问题 8",
+            model_chain(),
+            thread_id=thread_id,
+        )
+        self.assertTrue(estimate["history_compression"]["needed"])
+        self.assertEqual(estimate["history_compression"]["turns_to_compress"], 2)
+        self.assertGreater(
+            estimate["history_compression"]["estimated_output_tokens"], 0
+        )
+        # One model in the chain: 1 answer call + 1 summary call.
+        self.assertEqual(estimate["estimated_calls_max"], 2)
+        self.assertEqual(self.caller.call_count, 8)
+
+    def test_cache_key_distinguishes_memory_versions(self):
+        self.caller.side_effect = [self._answer_result(f"回答 {i}") for i in range(8)] + [
+            {
+                "text": "学习者关注政策目标与让步结构；已确认 P1 结论。",
+                "usage": {
+                    "input_tokens": 30,
+                    "output_tokens": 40,
+                    "total_tokens": 70,
+                },
+                "calls": 1,
+            },
+            self._answer_result("第九轮回答。"),
+        ]
+        thread_id = self._build_turns(8)
+        first = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "问题 8",
+            model_chain(),
+            thread_id=thread_id,
+        )
+        self.assertFalse(first["cache_hit"])
+        self.assertEqual(self.caller.call_count, 10)
+        # An estimate computed before the compression ran used version 0; it
+        # must never hit the entry stored afterwards under version 1.
+        estimate = self.service.estimate(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "问题 8",
+            model_chain(),
+            thread_id=thread_id,
+        )
+        self.assertFalse(estimate["cache_hit"])
+        # The memory version participates in the cache key, so a later
+        # compression can never resurrect a stale pre-summary entry.
+        self.assertNotEqual(
+            QAService._cache_key("h", "m", "q", "p", None, 0),
+            QAService._cache_key("h", "m", "q", "p", None, 1),
+        )
+
     def test_followups_are_unlimited_and_history_keeps_every_turn(self):
         self.caller.side_effect = [
             call_result(

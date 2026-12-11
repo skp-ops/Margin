@@ -8,7 +8,6 @@ number of active-practice exercises.
 
 from __future__ import annotations
 
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -74,44 +73,77 @@ class SettingsAutoSaveContractTests(unittest.TestCase):
         self.assertIn("if (auto) reportFailure(message);", self.settings_js)
 
 
-class ExerciseCountContractTests(unittest.TestCase):
+class ExerciseLevelContractTests(unittest.TestCase):
+    """The practice-volume UI is now a three-level (few/medium/many) contract.
+
+    The backend still clamps a legacy exact `exercise_count` to the same
+    5-40 range, but the frontend no longer edits an exact number: it sends
+    `options.exercise_level` and lets the model decide the exact count.
+    """
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.html = read_web("index.html")
         cls.runtime_js = read_web("core/runtime.js")
         cls.settings_js = read_web("features/settings.js")
+        cls.events_js = read_web("features/events.js")
+        cls.jobs_js = read_web("features/jobs-batches.js")
 
-    def test_frontend_range_matches_backend_prompt_range(self):
-        match_min = re.search(r"window\.EXERCISE_COUNT_MIN = (\d+);", self.runtime_js)
-        match_max = re.search(r"window\.EXERCISE_COUNT_MAX = (\d+);", self.runtime_js)
-        self.assertIsNotNone(match_min)
-        self.assertIsNotNone(match_max)
-        self.assertEqual(int(match_min.group(1)), MIN_EXERCISE_COUNT)
-        self.assertEqual(int(match_max.group(1)), MAX_EXERCISE_COUNT)
+    def test_backend_exact_count_bounds_unchanged(self):
+        self.assertEqual(MIN_EXERCISE_COUNT, 5)
+        self.assertEqual(MAX_EXERCISE_COUNT, 40)
 
-    def test_custom_count_inputs_exist_for_every_entry_point(self):
-        for input_id in ("exerciseCount", "batchExerciseCount", "defaultExerciseCount"):
-            pattern = (
-                r'id="'
-                + re.escape(input_id)
-                + r'" type="number" min="5" max="40" step="1"'
-            )
-            self.assertRegex(self.html, pattern, input_id)
-        # Presets still exist next to each custom input.
-        self.assertEqual(self.html.count('data-exercise-picker="analysis"'), 1)
-        self.assertEqual(self.html.count('data-exercise-picker="batch"'), 1)
-        self.assertEqual(self.html.count('data-exercise-picker="settings"'), 1)
-        self.assertIn("window.setExerciseCountPicker", self.settings_js)
-        self.assertIn("window.readExerciseCount", self.settings_js)
-
-    def test_backend_prompt_requests_an_exact_count(self):
-        prompt = build_user_prompt(
-            "This is a complete English sentence used for contract testing. " * 8,
-            exercise_count=23,
+    def test_runtime_declares_exercise_levels(self):
+        self.assertIn(
+            'window.EXERCISE_LEVELS = Object.freeze(["few", "medium", "many"]);',
+            self.runtime_js,
         )
-        self.assertIn("Requested exercise count: 23", prompt)
-        self.assertIn("exactly 23 exercises", prompt)
-        self.assertIn("must NOT change the requested exercise count", prompt)
+        self.assertIn('window.DEFAULT_EXERCISE_LEVEL = "medium";', self.runtime_js)
+        self.assertIn("window.EXERCISE_LEVEL_LABELS", self.runtime_js)
+        self.assertIn("periodical_workbench_default_exercise_level_v1", self.runtime_js)
+
+    def test_three_segmented_level_controls_with_help_text(self):
+        for control_id in (
+            "exerciseLevelControl",
+            "defaultExerciseLevelControl",
+            "batchExerciseLevelControl",
+        ):
+            self.assertIn(f'id="{control_id}"', self.html)
+        self.assertEqual(
+            self.html.count("题数由模型按文章长度与考点密度决定"), 3
+        )
+        self.assertIn('role="radiogroup"', self.html)
+        self.assertIn('aria-checked="true"', self.html)
+        for level in ("few", "medium", "many"):
+            self.assertEqual(
+                self.html.count(f'data-level="{level}" role="radio"'), 3, level
+            )
+
+    def test_settings_exposes_level_helpers(self):
+        self.assertIn("window.normalizeExerciseLevel", self.settings_js)
+        self.assertIn("window.readExerciseLevel", self.settings_js)
+        self.assertIn("window.setExerciseLevelPicker", self.settings_js)
+        self.assertIn("window.syncExerciseLevelPickers", self.settings_js)
+
+    def test_legacy_count_key_migration_maps_to_levels(self):
+        block = self.settings_js.split("window.migrateDefaultExerciseLevel", 1)[1]
+        self.assertIn("STORAGE.defaultExerciseCount", block)
+        self.assertIn('count <= 10 ? "few" : count <= 18 ? "medium" : "many"', block)
+        self.assertIn(
+            "safeStorageRemove(localStorage, STORAGE.defaultExerciseCount)", block
+        )
+
+    def test_request_payloads_send_level_not_count(self):
+        self.assertIn('exercise_level: readExerciseLevel("analysis")', self.settings_js)
+        self.assertIn('focus_presets: readFocusPresets("analysis")', self.settings_js)
+        self.assertIn("exercise_level:", self.jobs_js)
+        self.assertIn("focus_presets:", self.jobs_js)
+        self.assertNotIn("exercise_count:", self.settings_js)
+        self.assertNotIn("exercise_count:", self.jobs_js)
+        self.assertNotIn("data-exercise-picker", self.html)
+        self.assertNotIn("data-exercise-preset", self.html)
+        self.assertNotIn("window.readExerciseCount", self.settings_js)
+        self.assertNotIn("window.setExerciseCountPicker", self.settings_js)
 
 
 class DepthDetailContractTests(unittest.TestCase):
@@ -132,8 +164,11 @@ class DepthDetailContractTests(unittest.TestCase):
         for depth in ("basic", "standard", "advanced"):
             block = SYSTEM_PROMPT_BY_DEPTH[depth]
             self.assertIn("ANALYSIS-DEPTH POLICY", block)
-            self.assertIn("explanation detail only", block)
-            self.assertIn("never by this block", block)
+            # The backend prompt reflows text across line breaks; collapse
+            # whitespace so the contract survives re-wrapping.
+            flattened = " ".join(block.split())
+            self.assertIn("explanation detail only", flattened)
+            self.assertIn("never by this block", flattened)
         self.assertIn("举一反三", SYSTEM_PROMPT_BY_DEPTH["basic"])
         self.assertIn("举一反三", SYSTEM_PROMPT_BY_DEPTH["advanced"])
         prompt = build_user_prompt(
@@ -151,10 +186,16 @@ class DefaultsSyncContractTests(unittest.TestCase):
 
     def test_new_analysis_and_batch_reset_to_saved_defaults(self):
         analysis_block = self.settings_js.split("window.openAnalysisDialog", 1)[1]
-        self.assertIn('setExerciseCountPicker("analysis", state.defaultExerciseCount)', analysis_block)
+        self.assertIn(
+            'setExerciseLevelPicker("analysis", state.defaultExerciseLevel)',
+            analysis_block,
+        )
         self.assertIn("state.defaultAnalysisDepth", analysis_block)
         batch_block = self.jobs_js.split("window.openBatchDialog", 1)[1]
-        self.assertIn('setExerciseCountPicker("batch", state.defaultExerciseCount)', batch_block)
+        self.assertIn(
+            'window.setExerciseLevelPicker("batch", state.defaultExerciseLevel)',
+            batch_block,
+        )
         self.assertIn("state.defaultAnalysisDepth", batch_block)
 
     def test_choosing_depth_in_the_dialog_no_longer_overwrites_defaults(self):

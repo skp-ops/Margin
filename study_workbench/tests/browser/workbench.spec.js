@@ -1107,6 +1107,120 @@ test("selected sentence question sends the exact quote and stays focused on that
   await expect(page.locator("#qaQuestionInput")).toHaveValue("");
 });
 
+test("cached paragraph context is replaced when the selection moves to another paragraph", async ({ page }) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  // Open the drawer on P1 so the P1 context gets cached.
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await expect(page.locator("#qaCurrentParagraphHeading")).toContainText("P1");
+  const firstTopic = (await page.locator("#qaCurrentParagraphTopic").textContent()).trim();
+  expect(firstTopic).not.toBe("");
+  // Now select a sentence in P2 and ask about it.
+  const secondCard = studyFrame.locator(".reading-card").nth(1);
+  await secondCard.scrollIntoViewIfNeeded();
+  const secondTopic = (await secondCard.locator(".paragraph-title-wrap h3").textContent()).trim();
+  const selectedQuote = await secondCard.locator(".english-text").evaluate((element) => {
+    const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    if (!node) throw new Error("no text node");
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(40, node.data.length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    return range.toString().replace(/\s+/g, " ").trim();
+  });
+  await studyFrame.getByRole("button", { name: "提问", exact: true }).click();
+  // The card must now describe P2, not the cached P1 context.
+  await expect(page.locator("#qaCurrentParagraphHeading")).toContainText("P2");
+  await expect(page.locator("#qaCurrentParagraphTopic")).toHaveText(secondTopic);
+  await expect(page.locator("#qaSelectedPassageText")).toHaveText(selectedQuote);
+});
+
+test("question drawer recovers from a 409 conversation conflict", async ({ page }) => {
+  await configureBrowserModel(page);
+  let submits = 0;
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          scope: "whole_paragraph",
+          selected_passage: null,
+          estimated_input_tokens: 180,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.002,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+        }),
+      });
+      return;
+    }
+    submits += 1;
+    if (submits === 1) {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "追问必须来自同一篇文章的同一段落。" }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: "qa-conflict-recovered-thread",
+        turn_id: "qa-conflict-recovered-turn",
+        turn_index: 0,
+        question: body.question,
+        scope: "whole_paragraph",
+        selected_passage: null,
+        answer: "冲突恢复后的回答。[P1]",
+        evidence_paragraphs: [1],
+        confidence: "high",
+        external_context_needed: false,
+        reliable: true,
+        warning: "",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        usage: { total_tokens: 300 },
+        calls: 1,
+        estimated_cost: 0.0004,
+        currency: "USD",
+      }),
+    });
+  });
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await page.locator("#qaQuestionInput").fill("第一段的主要观点是什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator("#qaError")).toContainText("已为你开启新对话");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator(".qa-turn")).toHaveCount(1);
+  await expect(page.locator("#qaError")).toBeHidden();
+});
+
 test("article question marks uncited external answer as unreliable", async ({ page }) => {
   await configureBrowserModel(page);
   await page.route("**/api/qa", async (route) => {
@@ -2557,8 +2671,34 @@ test("additional workspace preferences persist after saving settings", async ({ 
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
   await page.selectOption("#defaultAnalysisDepth", "advanced");
-  await page.locator("#defaultExerciseCount").fill("23");
-  await page.locator("#defaultExerciseCount").dispatchEvent("change");
+  // Practice volume is a segmented level control now.
+  await page.locator('#defaultExerciseLevelControl [data-level="many"]').click();
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="medium"]')
+  ).toHaveAttribute("aria-checked", "false");
+  // Focus presets: two selected stay enabled, the third still selects, and
+  // everything else disables at the cap of three.
+  await page
+    .locator('[data-focus-preset-group="settings"] [data-focus-preset="kaoyan"]')
+    .click();
+  await page
+    .locator('[data-focus-preset-group="settings"] [data-focus-preset="ielts_reading"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="cet6"]')
+  ).toBeEnabled();
+  await page
+    .locator('[data-focus-preset-group="settings"] [data-focus-preset="cet4"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="cet6"]')
+  ).toBeDisabled();
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
 
@@ -2580,7 +2720,8 @@ test("additional workspace preferences persist after saving settings", async ({ 
   const saved = await page.evaluate(() => ({
     motion: document.documentElement.dataset.motion,
     depth: window.state.defaultAnalysisDepth,
-    exerciseCount: window.state.defaultExerciseCount,
+    exerciseLevel: window.state.defaultExerciseLevel,
+    focusPresets: window.state.defaultFocusPresets,
     pageSize: window.state.managementPageSize,
     notifyJobFailures: window.state.route.notifyJobFailures,
     systemNotifications: window.state.route.systemNotifications,
@@ -2588,7 +2729,8 @@ test("additional workspace preferences persist after saving settings", async ({ 
   expect(saved).toEqual({
     motion: "reduced",
     depth: "advanced",
-    exerciseCount: 23,
+    exerciseLevel: "many",
+    focusPresets: ["kaoyan", "ielts_reading", "cet4"],
     pageSize: 20,
     notifyJobFailures: false,
     systemNotifications: true,
@@ -2597,15 +2739,102 @@ test("additional workspace preferences persist after saving settings", async ({ 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
-  await expect(page.locator("#defaultExerciseCount")).toHaveValue("23");
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
+  const stored = await page.evaluate(() => ({
+    level: localStorage.getItem("periodical_workbench_default_exercise_level_v1"),
+    presets: JSON.parse(
+      localStorage.getItem("periodical_workbench_default_focus_presets_v1") || "[]"
+    ),
+  }));
+  expect(stored).toEqual({ level: "many", presets: ["kaoyan", "ielts_reading", "cet4"] });
 
   // The saved defaults, not the last per-article choice, prefill a new close reading.
   await page.locator("#settingsDialog .dialog-footer [data-close-dialog]").click();
   await page.click("#topbarNewStudy");
-  await expect(page.locator("#exerciseCount")).toHaveValue("23");
+  await expect(
+    page.locator('#exerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    page.locator('[data-focus-preset-group="analysis"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(
     page.locator('#analysisDepthControl [aria-checked="true"]')
   ).toHaveAttribute("data-depth", "advanced");
+});
+
+test("exercise level and focus presets reach the analysis request body", async ({ page }) => {
+  await configureBrowserModel(page);
+  let requestBody = null;
+  await page.route("**/api/analyze-jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      requestBody = JSON.parse(route.request().postData() || "{}");
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          job: {
+            id: "level-contract-job",
+            status: "queued",
+            stage: "排队中",
+            model: "qa-browser-v1",
+            model_chain: [
+              { name: "QA Browser Model", model: "qa-browser-v1" },
+            ],
+            article: null,
+            created_at: "2026-12-11T09:00:00+00:00",
+            progress: 0,
+            warnings: [],
+            repair_fields: [],
+            repair_diffs: [],
+            repairs: [],
+          },
+        }),
+      });
+    } else {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ jobs: [], batches: [], queue_paused: false }),
+      });
+    }
+  });
+  await waitForStartup(page);
+  await page.click("#topbarNewStudy");
+  await page.locator('#exerciseLevelControl [data-level="few"]').click();
+  await expect(
+    page.locator('#exerciseLevelControl [data-level="few"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await page
+    .locator('[data-focus-preset-group="analysis"] [data-focus-preset="kaoyan"]')
+    .click();
+  await page
+    .locator('[data-focus-preset-group="analysis"] [data-focus-preset="ielts_reading"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="analysis"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .locator('[data-focus-preset-group="analysis"] [data-focus-preset="cet4"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="analysis"] [data-focus-preset="cet6"]')
+  ).toBeDisabled();
+  await page
+    .locator("#articleText")
+    .fill(
+      "This is a complete English article paragraph used for contract testing. ".repeat(4)
+    );
+  await page.click("#generateStudy");
+  await expect.poll(() => requestBody).not.toBeNull();
+  expect(requestBody.options.exercise_level).toBe("few");
+  expect(requestBody.options.focus_presets).toEqual(["kaoyan", "ielts_reading", "cet4"]);
+  expect(requestBody.options.exercise_count).toBeUndefined();
+  expect(requestBody.options.focus).toBe("");
 });
 
 test("settings auto-save persists changes without pressing save and keeps the dialog open", async ({
@@ -2614,7 +2843,9 @@ test("settings auto-save persists changes without pressing save and keeps the di
   await waitForStartup(page);
   // A fresh install falls back to the documented defaults, not the clamp floor.
   await page.click("#topbarNewStudy");
-  await expect(page.locator("#exerciseCount")).toHaveValue("14");
+  await expect(
+    page.locator('#exerciseLevelControl [data-level="medium"]')
+  ).toHaveAttribute("aria-checked", "true");
   await page.locator("#analysisDialog .dialog-close").click();
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
@@ -2657,30 +2888,35 @@ test("incomplete model configuration does not block learning defaults", async ({
       })
     );
     localStorage.setItem("periodical_workbench_analysis_depth_v1", "standard");
+    // The legacy exact-count key migrates to the level key on startup.
     localStorage.setItem("periodical_workbench_default_exercise_count_v1", "14");
   });
   await waitForStartup(page);
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await page.selectOption("#defaultAnalysisDepth", "advanced");
-  await page.locator("#defaultExerciseCount").fill("18");
-  await page.locator("#defaultExerciseCount").dispatchEvent("change");
+  await page.locator('#defaultExerciseLevelControl [data-level="many"]').click();
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
   const saved = await page.evaluate(() => ({
     depth: localStorage.getItem(
       "periodical_workbench_default_analysis_depth_v1"
     ),
-    exerciseCount: localStorage.getItem(
+    exerciseLevel: localStorage.getItem(
+      "periodical_workbench_default_exercise_level_v1"
+    ),
+    legacyCount: localStorage.getItem(
       "periodical_workbench_default_exercise_count_v1"
     ),
   }));
-  expect(saved).toEqual({ depth: "advanced", exerciseCount: "18" });
+  expect(saved).toEqual({ depth: "advanced", exerciseLevel: "many", legacyCount: null });
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
-  await expect(page.locator("#defaultExerciseCount")).toHaveValue("18");
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
 });
 
 test("data center previews restore file actions and delete targets before confirmation", async ({ page }) => {
@@ -2835,10 +3071,17 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
     counters: {},
     achievements: [
       {
-        id: "first_article",
-        title: "第一篇精读",
-        description: "完成第一篇精读文章。",
-        xp: 100,
+        id: "reading_volume_1",
+        series_id: "reading_volume",
+        series: "精读里程",
+        category: "深耕阅海",
+        type: "regular",
+        type_label: "常规阶梯",
+        tier: 1,
+        tier_title: "初窥门径",
+        title: "初窥门径",
+        description: "完成 1 篇精读",
+        xp: 80,
         unlocked: true,
         unlocked_at: "2026-12-01T00:00:00+00:00",
         current: 1,
@@ -2846,10 +3089,17 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
         progress: 1,
       },
       {
-        id: "articles_10",
-        title: "十篇精读",
-        description: "累计完成 10 篇精读文章。",
-        xp: 300,
+        id: "reading_volume_10",
+        series_id: "reading_volume",
+        series: "精读里程",
+        category: "深耕阅海",
+        type: "regular",
+        type_label: "常规阶梯",
+        tier: 4,
+        tier_title: "十篇立基",
+        title: "十篇立基",
+        description: "完成 10 篇精读",
+        xp: 253,
         unlocked: false,
         unlocked_at: "",
         current: 3,
@@ -2857,10 +3107,17 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
         progress: 0.3,
       },
       {
-        id: "exercises_100",
-        title: "百题答对",
-        description: "首次答对 100 道练习。",
-        xp: 200,
+        id: "precise_answers_100",
+        series_id: "precise_answers",
+        series: "精准狙击",
+        category: "百炼成钢",
+        type: "regular",
+        type_label: "常规阶梯",
+        tier: 3,
+        tier_title: "百题校准",
+        title: "百题校准",
+        description: "累计答对 100 题",
+        xp: 800,
         unlocked: false,
         unlocked_at: "",
         current: 40,
@@ -2947,7 +3204,7 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
   await page.click("#learningStatsButton");
   await page.waitForSelector("#learningLevelRow .level-card");
   await expect(page.locator("#learningLevelRow .level-card")).toContainText("Lv.12");
-  // The achievements card is a compact summary, not the full 19-item list.
+  // The achievements card shows compact achievement cards, not the full list.
   await expect(page.locator("#achievementsPanel .achievement-summary")).toContainText(
     "已解锁"
   );
@@ -2955,23 +3212,45 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
     page.locator("#achievementsPanel .achievement-progress-lg[role='progressbar']")
   ).toHaveCount(1);
   await expect(
-    page.locator("#achievementsPanel .achievement-preview .achievement-item")
+    page.locator("#achievementsPanel .achievement-preview .achievement-card")
   ).toHaveCount(2);
   await page.click("#achievementsPanel [data-open-achievements]");
-  await expect(page.locator("#achievementsDialog")).toBeVisible();
+  await expect(page.locator("#achievementsView")).toBeVisible();
+  await expect(page).toHaveURL(/#\/achievements$/);
   await expect(
-    page.locator("#achievementsDialog .achievement-dialog-item")
+    page.locator("#achievementsPageGrid .achievement-card")
   ).toHaveCount(3);
   await expect(
-    page.locator("#achievementsDialog .achievement-progress-sm[role='progressbar']")
+    page.locator("#achievementsPageGrid .achievement-progress-sm[role='progressbar']")
   ).toHaveCount(3);
+  await expect(page.locator("#achievementsPageGrid .achievement-card-detail")).toHaveCount(3);
+  await expect(
+    page.locator("#achievementsPageGrid .achievement-card-detail:visible")
+  ).toHaveCount(0);
+  // Clicking a card expands its detail on the dedicated achievements page.
+  await page.locator('[data-achievement-toggle="reading_volume_10"]').click();
+  await expect(page.locator("#achievement-detail-reading_volume_10")).toBeVisible();
+  await expect(
+    page.locator('[data-achievement-toggle="reading_volume_10"]')
+  ).toHaveAttribute("aria-expanded", "true");
+  await page.locator('[data-achievement-toggle="reading_volume_10"]').click();
+  await expect(page.locator("#achievement-detail-reading_volume_10")).toBeHidden();
   await page.click('[data-achievement-filter="unlocked"]');
   await expect(
-    page.locator("#achievementsDialog .achievement-dialog-item")
+    page.locator("#achievementsPageGrid .achievement-card")
   ).toHaveCount(1);
   await page.click('[data-achievement-filter="all"]');
-  await page.locator("[data-achievement-dialog-close]").click();
-  await expect(page.locator("#achievementsDialog")).toBeHidden();
+  await page.click("#achievementsBackToMap");
+  await expect(page.locator("#learningView")).toBeVisible();
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  // A preview card jumps straight to the same page and expands that achievement.
+  await page.locator("#achievementsPanel [data-open-achievement]").first().click();
+  await expect(page.locator("#achievementsView")).toBeVisible();
+  await expect(
+    page.locator("#achievementsPageGrid .achievement-card-detail:visible")
+  ).toHaveCount(1);
+  await page.click("#achievementsBackToMap");
+  await expect(page.locator("#learningView")).toBeVisible();
   await page.click("[data-retest-start]");
   await expect(page.locator("#retestDialog")).toBeVisible();
   await page.locator('#retestQuestions input[value="A"]').check();
@@ -3340,4 +3619,433 @@ test("conversation page deletes the selected thread after confirmation", async (
   await expect.poll(() => deleteCalls).toBe(1);
   await expect(page.locator("#conversationEmpty")).toBeVisible();
   await expect(page.locator("#conversationEmpty")).toContainText("暂无对话");
+});
+
+test("expanded conversation page keeps a composer, quotes paragraphs, and shows the memory badge", async ({ page }) => {
+  await configureBrowserModel(page);
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  const threadTurns = [
+    {
+      turn_id: "page-turn-1",
+      question: "第一段的主要观点是什么？",
+      answer: "第一段提出目标。[P1]",
+      evidence_paragraphs: [1],
+      confidence: "high",
+      scope: "whole_paragraph",
+      selected_passage: null,
+      cache_hit: false,
+      model: "qa-browser-v1",
+    },
+  ];
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: [
+          {
+            thread_id: "qa_page_thread",
+            article_uid: uid,
+            paragraph_index: 0,
+            created_at: "2026-12-09T08:00:00+00:00",
+            turns: threadTurns,
+            memory: { summary: "已确认 P1 的目标与让步结构。", covered_count: 2 },
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/qa/thread**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread: {
+          thread_id: "qa_page_thread",
+          article_uid: uid,
+          paragraph_index: 0,
+          selected_passage: null,
+          created_at: "2026-12-09T08:00:00+00:00",
+          turns: threadTurns,
+          memory: { summary: "已确认 P1 的目标与让步结构。", covered_count: 2 },
+        },
+      }),
+    });
+  });
+  let submittedThread = null;
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          scope: body.selection ? "selected_passage" : "whole_paragraph",
+          selected_passage: body.selection || null,
+          estimated_input_tokens: 300,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.002,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+          history_compression: {
+            needed: true,
+            turns_to_compress: 3,
+            estimated_input_tokens: 60,
+            estimated_output_tokens: 800,
+            estimated_cost: 0.0001,
+          },
+        }),
+      });
+      return;
+    }
+    submittedThread = body;
+    if (body.selection) {
+      threadTurns.push({
+        turn_id: `page-turn-${threadTurns.length + 1}`,
+        question: body.question,
+        answer: "针对引用的回答，证据在第二段。[P2]",
+        evidence_paragraphs: [2],
+        confidence: "high",
+        scope: "selected_passage",
+        selected_passage: body.selection,
+        cache_hit: false,
+        model: "qa-browser-v1",
+      });
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: body.thread_id || "qa_page_thread",
+        turn_id: threadTurns[threadTurns.length - 1].turn_id,
+        question: body.question,
+        scope: body.selection ? "selected_passage" : "whole_paragraph",
+        selected_passage: body.selection || null,
+        answer: "针对引用的回答，证据在第二段。[P2]",
+        evidence_paragraphs: [2],
+        confidence: "high",
+        external_context_needed: false,
+        reliable: true,
+        warning: "",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        usage: { total_tokens: 300 },
+        calls: 1,
+        estimated_cost: 0.0004,
+        currency: "USD",
+        conversation_memory: {
+          summary: "已确认 P1 的目标与让步结构。",
+          covered_turns: 2,
+        },
+      }),
+    });
+  });
+
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await page.locator("#qaQuestionInput").fill("第一段的主要观点是什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await expect(page.locator("#qaEstimateText")).toContainText("将先压缩 3 轮历史");
+  await page.click("#submitQaQuestion");
+  await expect(page.locator("#qaMemoryBadge")).toBeVisible();
+  await expect(page.locator("#qaMemoryCount")).toHaveText("2");
+
+  await page.click("#expandQaConversation");
+  await expect(page.locator("#conversationView")).toBeVisible();
+  await expect(page.locator("#conversationComposer")).toBeVisible();
+  await expect(page.locator("#conversationSourcePane")).toBeVisible();
+  await expect(page.locator(".conversation-memory-badge")).toContainText("已压缩 2 轮");
+  await expect(page.locator("#conversationChat .conversation-chat-turn")).toHaveCount(1);
+
+  // Quote a whole paragraph from the source pane; the thread was at P1, so a
+  // P2 quote must switch to a new conversation.
+  const paragraphTwo = await page.evaluate(() => {
+    const paragraph = window.state.insights.conversationSession.paragraphs[1];
+    return { en: paragraph.en };
+  });
+  await page.click('[data-quote-paragraph="1"]');
+  await expect(page.locator("#conversationQuoteBar")).toBeVisible();
+  await expect(page.locator("#conversationQuoteScope")).toContainText("P2");
+  await expect(page.locator("#conversationQuoteText")).toHaveText(
+    paragraphTwo.en.replace(/\s+/g, " ").trim()
+  );
+  await expect(page.locator("#toastRegion")).toContainText("将开启新对话");
+
+  await page.locator("#conversationQuestionInput").fill("第二段的转折如何支撑结论？");
+  await expect(page.locator("#conversationSend")).toBeEnabled();
+  await page.click("#conversationSend");
+  await expect(page.locator("#conversationChat .conversation-chat-turn")).toHaveCount(2);
+  expect(submittedThread.thread_id).toBe("");
+  expect(submittedThread.paragraph_index).toBe(1);
+  expect(
+    String(submittedThread.selection?.quote || "").replace(/\s+/g, " ").trim()
+  ).toBe(paragraphTwo.en.replace(/\s+/g, " ").trim());
+  await expect(page.locator(".conversation-turn-quote")).toBeVisible();
+
+  // The composer quote can be removed and the thread continues as a whole-paragraph ask.
+  await page.click("#conversationQuoteClear");
+  await expect(page.locator("#conversationQuoteBar")).toBeHidden();
+});
+
+test("segmented estimate shows the segment notice and auto-selects raw input saving", async ({ page }) => {
+  await configureBrowserModel(page);
+  await page.route("**/api/estimate", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        estimate: {
+          analysis_mode: "segmented",
+          segment_plan: {
+            total: 40,
+            call_budget: 16000,
+            safe_budget: 12800,
+            segments: [
+              { index: 0, words: 1800, est_output_min: 2000, est_output_max: 5000 },
+            ],
+          },
+          estimated_input_tokens: 160000,
+          estimated_output_tokens_min: 80000,
+          estimated_output_tokens_max: 200000,
+          estimated_calls_expected: 49,
+          estimated_calls_max: 81,
+          estimated_paragraphs: 400,
+          currencies: { USD: { minimum: 0.8, maximum: 2.4 } },
+          exercise_count_min: 20,
+          exercise_count_max: 40,
+        },
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#topbarNewStudy");
+  await page
+    .locator("#articleText")
+    .fill(
+      "This is a complete English article paragraph used for contract testing. ".repeat(12)
+    );
+  const notice = page.locator("#analysisSegmentedNotice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("预计分 40 段调用模型");
+  await expect(notice).toContainText("单次输出上限 16,000 tokens");
+  await expect(notice).toContainText("49 次调用");
+  await expect(notice).toContainText("预计费用 USD");
+  await expect(notice).toContainText("提高「单次最大输出 tokens」可减少调用次数");
+  await expect(notice.getByRole("button")).toHaveAttribute(
+    "aria-label",
+    "前往设置调整单次最大输出 tokens"
+  );
+  await expect(page.locator("#analysisSaveRawInput")).toBeChecked();
+  const reason = page.locator("#analysisSaveRawInputReason");
+  await expect(reason).toBeVisible();
+  await expect(reason).toContainText("分段任务需要保存原文才能断点续跑");
+  // The notice never blocks submission: the submit button stays enabled.
+  await expect(page.locator("#generateStudy")).toBeEnabled();
+});
+
+test("segmented job card shows progress, failed segments, and cancel requests the cancel route", async ({ page }) => {
+  let cancelCalls = 0;
+  const segmentedJob = {
+    id: "segmented-job-1",
+    status: "running",
+    stage: "分段解析 12/40 · 正在处理第 13 段",
+    progress: 30,
+    analysis_mode: "segmented",
+    segment_plan: {
+      total: 40,
+      call_budget: 16000,
+      safe_budget: 12800,
+      plan_hash: "sha256:test",
+      mode: "segmented",
+      reason: "text-too-long",
+    },
+    segment_progress: { completed: 12, reused: 2, failed: 1, running: 1 },
+    segment_states: [
+      { index: 0, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [] },
+      { index: 1, status: "reused", model: "qa-browser-v1", calls: 0, usage: {}, duration_ms: 0, warnings: [] },
+      { index: 2, status: "failed", model: "qa-browser-v1", calls: 2, usage: {}, duration_ms: 0, warnings: [] },
+      { index: 3, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [] },
+    ],
+    title_hint: "Segmented essay",
+    model: "qa-browser-v1",
+    model_chain: [{ name: "QA Browser Model", model: "qa-browser-v1" }],
+    analysis_depth: "standard",
+    exercise_level: "medium",
+    focus_presets: [],
+    fallback_limit: 0,
+    max_attempts: 3,
+    raw_input_saved: true,
+    created_at: "2026-12-11T09:00:00+00:00",
+    warnings: [],
+    error: "",
+    article: null,
+  };
+  await page.route("**/api/analyze-jobs", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ jobs: [segmentedJob], batches: [], queue_paused: false }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ job: segmentedJob, estimate: null }),
+    });
+  });
+  await page.route("**/api/analyze-jobs/*/cancel", async (route) => {
+    cancelCalls += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        job: { ...segmentedJob, status: "canceled", stage: "已取消" },
+        jobs: [{ ...segmentedJob, status: "canceled", stage: "已取消" }],
+      }),
+    });
+  });
+  // Keep the SSE stream silent so the mocked snapshot stays the source of truth.
+  await page.route("**/api/analyze-jobs/events", (route) => route.abort());
+  await waitForStartup(page);
+  await page.click("#jobCenterButton");
+  await expect(page.locator("#jobsDialog")).toBeVisible();
+  const card = page.locator(".job-card", { hasText: "Segmented essay" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("分段 12/40");
+  await expect(card).toContainText("复用 2 段");
+  await expect(card).toContainText("失败 1 段");
+  await expect(card).toContainText("失败段：第 3 段");
+  const cancelButton = card.getByRole("button", {
+    name: "取消任务《Segmented essay》",
+  });
+  await expect(cancelButton).toBeVisible();
+  await cancelButton.click();
+  await expect.poll(() => cancelCalls).toBe(1);
+  // After the mocked cancel response, the card switches to the resume footer
+  // (12 completed segments + 1 = resume from segment 13).
+  await expect(card.getByRole("button", { name: /从第 13 段继续解析/ })).toBeVisible();
+});
+
+test("EPUB import offers a merged selection that reaches the preview body", async ({ page }) => {
+  let previewBody = null;
+  await page.route("**/api/import/epub/preview", async (route) => {
+    previewBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        import_id: "epub-browser-import",
+        status: "preview",
+        preview: {
+          articles: [
+            {
+              title: "Merged book",
+              source: "book.epub",
+              word_count: 120000,
+              duplicate: false,
+              estimated_model_cost: 0.05,
+              staged: false,
+              body: "Merged chapter one text. Merged chapter two text.",
+            },
+          ],
+          duplicate_count: 0,
+          estimated_model_cost: 0.05,
+          staged: false,
+        },
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openImportManager");
+  await page.click("#openSourceImportEntry");
+  await expect(page.locator("#sourceImportDialog")).toBeVisible();
+  await page.click('[data-import-kind="epub"]');
+  await expect(page.locator('[data-import-panel="epub"]')).toBeVisible();
+  const mergedOption = page.locator('input[name="epubSelection"][value="merged"]');
+  await expect(mergedOption).toBeVisible();
+  await expect(
+    page.locator(".epub-selection-options label", { hasText: "合并为一篇" })
+  ).toBeVisible();
+  await page.check('input[name="epubSelection"][value="merged"]');
+  const hint = page.locator("#epubMergedHint");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("所有章节将按顺序合并为一篇超长精读（分段解析）");
+  await page.fill("#sourceImportEpubPath", "book.epub");
+  await page.click("#previewSourceImport");
+  await expect.poll(() => previewBody).not.toBeNull();
+  expect(previewBody.selection).toBe("merged");
+  await expect(page.locator(".source-preview-row")).toContainText("Merged book");
+});
+
+test("parallel segments setting persists and reaches the analysis request body", async ({ page }) => {
+  await configureBrowserModel(page);
+  let requestBody = null;
+  await page.route("**/api/analyze-jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      requestBody = JSON.parse(route.request().postData() || "{}");
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          job: {
+            id: "parallel-contract-job",
+            status: "queued",
+            stage: "等待后台解析",
+            model: "qa-browser-v1",
+            model_chain: [{ name: "QA Browser Model", model: "qa-browser-v1" }],
+            article: null,
+            analysis_depth: "standard",
+            created_at: "2026-12-11T09:00:00+00:00",
+            progress: 0,
+            warnings: [],
+            error: "",
+          },
+          estimate: null,
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ jobs: [], batches: [], queue_paused: false }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsLearning"]');
+  const subsection = page.locator(".segmented-settings-subsection");
+  await expect(subsection).toContainText("长文与分段");
+  await expect(subsection).toContainText("240 段");
+  await expect(subsection).toContainText("7 天");
+  await page.selectOption("#maxParallelSegments", "3");
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+  const stored = await page.evaluate(() =>
+    localStorage.getItem("periodical_workbench_max_parallel_segments_v1")
+  );
+  expect(stored).toBe("3");
+
+  await page.click("#topbarNewStudy");
+  await page
+    .locator("#articleText")
+    .fill(
+      "This is a complete English article paragraph used for contract testing. ".repeat(4)
+    );
+  await page.click("#generateStudy");
+  await expect.poll(() => requestBody).not.toBeNull();
+  expect(requestBody.options.max_parallel_segments).toBe(3);
 });

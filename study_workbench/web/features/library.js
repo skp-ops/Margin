@@ -616,6 +616,10 @@
           showLearningView({ updateHistory: false });
           return;
         }
+        if (window.location.hash === "#/achievements") {
+          showAchievementsView({ updateHistory: false });
+          return;
+        }
         if (window.location.hash === "#/notebook") {
           showNotebookView({ updateHistory: false });
           return;
@@ -788,6 +792,36 @@
     readingDwellTimer = window.setInterval(() => {
       if (state.activeId === articleId) syncFrameReadingProgress(articleId);
     }, 1000);
+
+    // Per-question timing for the "秒速破局" hidden achievement. The clock for
+    // an exercise starts when its card first becomes visible, not when the
+    // whole article was opened, so reading time is not counted as answering.
+    const frameStartedAt = Date.now();
+    const attemptStartedAt = new Map();
+    const observer = win.IntersectionObserver
+      ? new win.IntersectionObserver(
+          (entries) => {
+            const now = Date.now();
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const exerciseId = entry.target.dataset.exerciseId;
+              if (exerciseId && !attemptStartedAt.has(exerciseId)) {
+                attemptStartedAt.set(exerciseId, now);
+              }
+            }
+          },
+          { threshold: 0.35 }
+        )
+      : null;
+    if (observer) {
+      doc.querySelectorAll(".exercise-card").forEach((card) => {
+        if (card.dataset.exerciseId) observer.observe(card);
+      });
+    }
+    const attemptElapsed = (exerciseId) => {
+      const started = attemptStartedAt.get(exerciseId) || frameStartedAt;
+      return Math.max(0, Math.min(120000, Date.now() - started));
+    };
     const scheduleReadingSync = () => {
       window.clearTimeout(scrollTimer);
       scrollTimer = window.setTimeout(() => syncFrameReadingProgress(articleId), 80);
@@ -808,7 +842,8 @@
             card.dataset.exerciseId || "",
             card.dataset.type || card.dataset.exerciseType || "choice",
             option.dataset.correct === "true",
-            prompt
+            prompt,
+            attemptElapsed(card.dataset.exerciseId || "")
           );
         }
         const confidenceButton = event.target.closest?.("[data-confidence]");
@@ -823,7 +858,8 @@
             confidenceCard.dataset.exerciseId || "",
             confidenceCard.dataset.type || "unknown",
             confidenceButton.dataset.confidence === "easy",
-            prompt
+            prompt,
+            attemptElapsed(confidenceCard.dataset.exerciseId || "")
           );
         }
         scheduleReadingSync();

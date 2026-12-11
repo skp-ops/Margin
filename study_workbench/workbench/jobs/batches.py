@@ -11,7 +11,12 @@ from typing import Any
 from workbench.core.common import utc_now as _now
 from workbench.llm.client import ModelError, normalize_model_chain, public_api_config
 from workbench.core.persistence import atomic_write_json, recover_json_file
-from workbench.llm.prompts import normalize_analysis_depth, normalize_exercise_count
+from workbench.llm.prompts import (
+    DEFAULT_EXERCISE_LEVEL,
+    normalize_analysis_depth,
+    normalize_exercise_count,
+    normalize_exercise_level,
+)
 
 
 class BatchManager:
@@ -159,6 +164,15 @@ class BatchManager:
                     400,
                     kind="config",
                 )
+            raw_count = raw.get("exercise_count")
+            if raw_count is None:
+                raw_count = options.get("exercise_count")
+            raw_level = raw.get("exercise_level")
+            if raw_level is None:
+                raw_level = options.get("exercise_level")
+            raw_presets = raw.get("focus_presets")
+            if not isinstance(raw_presets, list):
+                raw_presets = options.get("focus_presets")
             normalized_articles.append(
                 {
                     "index": index,
@@ -169,10 +183,15 @@ class BatchManager:
                     "analysis_depth": normalize_analysis_depth(
                         raw.get("analysis_depth") or options.get("analysis_depth")
                     ),
-                    "exercise_count": normalize_exercise_count(
-                        raw.get("exercise_count") or options.get("exercise_count"),
-                        article_text=text,
+                    "exercise_count": (
+                        normalize_exercise_count(raw_count, article_text=text)
+                        if raw_count is not None
+                        else None
                     ),
+                    "exercise_level": normalize_exercise_level(
+                        raw_level if raw_level is not None else DEFAULT_EXERCISE_LEVEL
+                    ),
+                    "focus_presets": raw_presets,
                     "api_config": (
                         raw.get("api")
                         if isinstance(raw.get("api"), (list, dict))
@@ -210,6 +229,8 @@ class BatchManager:
                     focus=article["focus"],
                     analysis_depth=article["analysis_depth"],
                     exercise_count=article["exercise_count"],
+                    exercise_level=article["exercise_level"],
+                    focus_presets=article["focus_presets"],
                     api_config=chain,
                     library=library,
                     fallback_limit=fallback_limit,
@@ -224,6 +245,8 @@ class BatchManager:
                     "focus": article["focus"],
                     "analysis_depth": article["analysis_depth"],
                     "exercise_count": article["exercise_count"],
+                    "exercise_level": article["exercise_level"],
+                    "focus_presets": article["focus_presets"],
                     "model_chain": [public_api_config(item) for item in chain],
                     "job_id": job["id"],
                     "status": job["status"],
@@ -250,6 +273,8 @@ class BatchManager:
                         "source_hint": article["source_hint"],
                         "focus": article["focus"],
                         "exercise_count": article["exercise_count"],
+                        "exercise_level": article["exercise_level"],
+                        "focus_presets": article["focus_presets"],
                         "model_chain": [],
                         "job_id": "",
                         "status": "failed",
@@ -372,13 +397,18 @@ class BatchManager:
                     409,
                     kind="config",
                 )
+            child_count = child.get("exercise_count")
+            exercise_count = int(child_count) if child_count is not None else None
+            child_presets = child.get("focus_presets")
             job = self.jobs.submit(
                 article_text=raw_text,
                 title_hint=str(child.get("title_hint") or ""),
                 source_hint=str(child.get("source_hint") or ""),
                 focus=str(child.get("focus") or ""),
                 analysis_depth=str(child.get("analysis_depth") or "standard"),
-                exercise_count=int(child.get("exercise_count") or 14),
+                exercise_count=exercise_count,
+                exercise_level=str(child.get("exercise_level") or "medium"),
+                focus_presets=child_presets if isinstance(child_presets, list) else None,
                 api_config=api_chain,
                 library=library,
                 fallback_limit=fallback_limit,
