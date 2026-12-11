@@ -276,7 +276,7 @@
       "title": "能力测试下线与等级经验",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "workbench/api/routes.py",
+        "workbench/api/routes/__init__.py",
         "server.py",
         "workbench/jobs/analysis.py",
         "workbench/learner/profile.py",

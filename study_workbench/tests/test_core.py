@@ -157,7 +157,7 @@ class NormalizationTests(unittest.TestCase):
             "context_window": 1000000,
             "timeout_seconds": 600,
         }
-        with patch("workbench.llm.client._post_json", side_effect=fake_post):
+        with patch("workbench.llm.transport._post_json", side_effect=fake_post):
             result = call_model(config, [{"role": "user", "content": "test"}])
         self.assertEqual(result["text"], "OK")
         self.assertEqual(result["calls"], 2)
@@ -182,7 +182,7 @@ class NormalizationTests(unittest.TestCase):
             ],
             "usage": {"prompt_tokens": 123, "completion_tokens": 45, "total_tokens": 168},
         }
-        with patch("workbench.llm.client._post_json", return_value=response):
+        with patch("workbench.llm.transport._post_json", return_value=response):
             result = call_model(config, [{"role": "user", "content": "test"}])
         self.assertEqual(result["usage"]["input_tokens"], 123)
         self.assertEqual(result["usage"]["output_tokens"], 45)
@@ -206,7 +206,7 @@ class NormalizationTests(unittest.TestCase):
                 }
             ]
         }
-        with patch("workbench.llm.client._post_json", return_value=response):
+        with patch("workbench.llm.transport._post_json", return_value=response):
             result = call_model(config, [{"role": "user", "content": "test"}])
         self.assertGreater(result["usage"]["total_tokens"], 0)
         self.assertTrue(result["usage"]["estimated"])
@@ -254,7 +254,7 @@ class NormalizationTests(unittest.TestCase):
             "timeout_seconds": 30,
         }
         article = "This is a complete sentence. " * 20
-        with patch("workbench.llm.client.call_model", return_value=raw):
+        with patch("workbench.llm.analyze.call_model", return_value=raw):
             data, warnings, public_config = analyze_article(article, config)
         self.assertEqual(data["meta"]["title_en"], "A test article")
         self.assertIsInstance(warnings, list)
@@ -272,7 +272,7 @@ class NormalizationTests(unittest.TestCase):
             "auto_repair_json": True,
         }
         article = "This is a complete sentence. " * 20
-        with patch("workbench.llm.client.call_model", side_effect=["We need to produce JSON only.", raw]) as mocked:
+        with patch("workbench.llm.analyze.call_model", side_effect=["We need to produce JSON only.", raw]) as mocked:
             data, _warnings, public_config = analyze_article(article, config)
         self.assertEqual(data["meta"]["title_en"], "A test article")
         self.assertEqual(mocked.call_count, 2)
@@ -290,7 +290,7 @@ class NormalizationTests(unittest.TestCase):
             "auto_repair_json": True,
         }
         article = "This is a complete sentence. " * 20
-        with patch("workbench.llm.client.call_model", side_effect=["first invalid response", "second invalid response"]):
+        with patch("workbench.llm.analyze.call_model", side_effect=["first invalid response", "second invalid response"]):
             with self.assertRaises(ModelError) as caught:
                 analyze_article(article, config)
         self.assertIn("first invalid response", caught.exception.details)
@@ -316,7 +316,7 @@ class NormalizationTests(unittest.TestCase):
             },
         ]
         article = "This is a complete sentence. " * 20
-        with patch("workbench.llm.client.call_model", side_effect=["primary raw failure", "backup raw failure"]):
+        with patch("workbench.llm.analyze.call_model", side_effect=["primary raw failure", "backup raw failure"]):
             with self.assertRaises(ModelError) as caught:
                 analyze_article(article, configs)
         self.assertIn("primary raw failure", caught.exception.details)
@@ -347,7 +347,7 @@ class NormalizationTests(unittest.TestCase):
         }
         article = "This is a complete sentence. " * 20
         with patch(
-            "workbench.llm.client.call_model",
+            "workbench.llm.analyze.call_model",
             side_effect=[json.dumps(broken, ensure_ascii=False), patch_response],
         ):
             data, _warnings, meta = analyze_article(article, config)
@@ -376,7 +376,7 @@ class NormalizationTests(unittest.TestCase):
         ]
         article = "This is a complete sentence. " * 20
         with patch(
-            "workbench.llm.client.call_model",
+            "workbench.llm.analyze.call_model",
             side_effect=[
                 ModelError("模拟超时", 504, kind="timeout"),
                 json.dumps(sample_study(), ensure_ascii=False),
@@ -409,7 +409,7 @@ class NormalizationTests(unittest.TestCase):
         ]
         article = "This is a complete sentence. " * 20
         with patch(
-            "workbench.llm.client.call_model",
+            "workbench.llm.analyze.call_model",
             side_effect=[
                 ModelError("认证失败", 401, kind="auth"),
                 json.dumps(sample_study(), ensure_ascii=False),
@@ -448,7 +448,7 @@ class NormalizationTests(unittest.TestCase):
         }
         article = "This is a complete sentence. " * 20
         with patch(
-            "workbench.llm.client.call_model",
+            "workbench.llm.analyze.call_model",
             side_effect=[json.dumps(broken, ensure_ascii=False), patch_response],
         ):
             data, _warnings, meta = analyze_article(article, config)
@@ -484,7 +484,7 @@ class NormalizationTests(unittest.TestCase):
         }
         article = "This is a complete sentence. " * 20
         with patch(
-            "workbench.llm.client.call_model",
+            "workbench.llm.analyze.call_model",
             side_effect=[
                 json.dumps(broken, ensure_ascii=False),
                 bad_patch,

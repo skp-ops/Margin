@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import contract_support
-import workbench.api.routes as api_routes
+import workbench.api.routes.search as search_routes
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -391,7 +391,7 @@ class SearchContracts(contract_support.PendingRequirementTestCase):
 
     def test_exact_dictionary_lookup_is_added_when_vocabulary_index_has_no_hit(self):
         with patch.object(
-            api_routes,
+            search_routes,
             "find_headword",
             return_value={
                 "term": "serendipity",

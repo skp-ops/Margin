@@ -7,7 +7,7 @@ import zipfile
 from unittest.mock import patch
 
 import contract_support
-import workbench.api.routes as api_routes
+import workbench.api.routes.learner as learner_routes
 
 
 class PatternProductionContracts(contract_support.PendingRequirementTestCase):
@@ -25,7 +25,7 @@ class PatternProductionContracts(contract_support.PendingRequirementTestCase):
         self.assert_status(pattern, 201)
         pattern_id = pattern.payload["pattern"]["id"]
         with patch.object(
-            api_routes,
+            learner_routes,
             "judge_free_answer",
             return_value={
                 "score": 0.84,
