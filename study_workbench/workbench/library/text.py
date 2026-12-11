@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
+
+from workbench.core.text import slugify, word_count
 from datetime import datetime, timezone
 from typing import Any
 
 from workbench.core.common import list_value as _as_list, strict_text_value as eprint
 
 
-def _word_count(text: str) -> int:
-    return len(re.findall(r"[A-Za-z]+(?:['’-][A-Za-z]+)*", text or ""))
+_word_count = word_count
 
 
 
@@ -38,10 +40,7 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
 
 
 def _slugify(value: str, fallback: str = "study") -> str:
-    value = value.replace("’", "'").replace("—", "-").replace("–", "-")
-    slug = re.sub(r"[^A-Za-z0-9]+", "-", value).strip("-").lower()
-    slug = slug[:72].strip("-")
-    return slug or fallback
+    return slugify(value, fallback=fallback, limit=72)
 
 
 

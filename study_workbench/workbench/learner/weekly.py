@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from workbench.core.time import safe_date, timezone_name
 from workbench.core.common import utc_now as _now
 from workbench.core.persistence import atomic_write_json, recover_json_file
 
@@ -19,24 +20,10 @@ class WeeklyGuidanceError(RuntimeError):
         self.status = status
 
 
-def _safe_date(value: Any) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return datetime.now(timezone.utc).date().isoformat()
-    try:
-        parsed = date.fromisoformat(text)
-    except ValueError as exc:
-        raise WeeklyGuidanceError("日期必须是 YYYY-MM-DD。", 400) from exc
-    return parsed.isoformat()
+_safe_date = lambda value: safe_date(value, WeeklyGuidanceError, "日期必须是 YYYY-MM-DD。", datetime.now(timezone.utc).date().isoformat())
 
 
-def _timezone_name(value: Any) -> str:
-    name = str(value or "UTC").strip()[:80] or "UTC"
-    try:
-        ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise WeeklyGuidanceError("timezone 必须是有效的 IANA 时区。", 400) from exc
-    return name
+_timezone_name = lambda value: timezone_name(value, WeeklyGuidanceError, "timezone 必须是有效的 IANA 时区。")
 
 
 def _bounded_count(value: Any, default: int = 0, maximum: int = 999) -> int:

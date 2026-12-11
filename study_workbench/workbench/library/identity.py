@@ -12,6 +12,7 @@ from typing import Any
 
 from workbench.core.common import strict_text_value as eprint
 from workbench.core.persistence import atomic_write_json, recover_json_file
+from workbench.library.keys import legacy_study_storage_key
 from workbench.library.text import _now_iso
 
 
@@ -24,24 +25,6 @@ def _new_article_uid() -> str:
 def _normalized_fingerprint_text(value: Any) -> str:
     text = unicodedata.normalize("NFKC", eprint(value))
     return re.sub(r"\s+", " ", text).strip().casefold()
-
-
-
-
-def legacy_study_storage_key(data: dict) -> str:
-    """Reproduce the renderer's historical title-based localStorage key."""
-    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
-    title = str(meta.get("title_en") or "article")
-    return "periodical_study_v2_" + re.sub(r"[^a-zA-Z0-9]+", "_", title)[:56]
-
-
-
-
-def stable_study_storage_key(article_uid: str) -> str:
-    safe = re.sub(r"[^a-zA-Z0-9]+", "_", str(article_uid or "article"))[:80]
-    return f"periodical_study_v2_{safe}"
-
-
 
 
 

@@ -11,7 +11,6 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from workbench.notes.annotations import resolve_anchor
 from workbench.core.common import list_value as _as_list
 from workbench.core.common import text_value as _text, utc_now as _now
 from workbench.llm.client import (
@@ -92,20 +91,7 @@ def _canonical_hash(article: dict, article_hash: str = "") -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
-def _merge_usage(target: dict, addition: Any) -> None:
-    if not isinstance(addition, dict):
-        return
-    target["input_tokens"] = int(target.get("input_tokens") or 0) + int(
-        addition.get("input_tokens") or 0
-    )
-    target["output_tokens"] = int(target.get("output_tokens") or 0) + int(
-        addition.get("output_tokens") or 0
-    )
-    target["total_tokens"] = int(target.get("total_tokens") or 0) + int(
-        addition.get("total_tokens") or 0
-    )
-    if addition.get("estimated"):
-        target["estimated"] = True
+from workbench.core.usage import merge_usage as _merge_usage
 
 
 class QAService:
@@ -115,11 +101,13 @@ class QAService:
         *,
         usage_ledger: Any = None,
         model_caller: Callable[..., Any] = call_model,
+        anchor_resolver=None,
     ):
         self.data_root = Path(data_root)
         self.path = self.data_root / "learning" / "qa_cache.json"
         self.usage_ledger = usage_ledger
         self.model_caller = model_caller
+        self.anchor_resolver = anchor_resolver
         self._lock = threading.RLock()
         self._data: dict[str, Any] = {
             "version": 1,
@@ -218,7 +206,10 @@ class QAService:
             raise QAServiceError("选区文本类型无效。", 422)
         paragraph = self._paragraphs(article)[paragraph_index]
         text = _text(paragraph.get(text_kind))
-        resolved = resolve_anchor(
+        anchor_resolver = self.anchor_resolver
+        if anchor_resolver is None:
+            from workbench.notes.annotations import resolve_anchor as anchor_resolver
+        resolved = anchor_resolver(
             text,
             quote,
             selection.get("start_offset"),

@@ -19,13 +19,8 @@ from workbench.core.common import list_value as _as_list, strict_text_value as e
 from workbench.core.errors import LibraryError  # noqa: F401 - re-exported
 from workbench.core.persistence import atomic_write_json, recover_json_file
 from workbench.library.difficulty import compute_difficulty
-from workbench.library.identity import (
-    _IdentityMixin,
-    _new_article_uid,
-    _normalized_fingerprint_text,
-    legacy_study_storage_key,
-    stable_study_storage_key,
-)
+from workbench.library.identity import _IdentityMixin, _new_article_uid, _normalized_fingerprint_text
+from workbench.library.keys import legacy_study_storage_key, stable_study_storage_key
 from workbench.library.text import (
     _normalize_vocabulary_alternative,
     _now_iso,

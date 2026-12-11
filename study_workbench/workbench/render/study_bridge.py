@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from workbench.library.store import legacy_study_storage_key, stable_study_storage_key
+from workbench.library.keys import legacy_study_storage_key, stable_study_storage_key
 
 
 _ANNOTATION_BRIDGE_TEMPLATE = r"""

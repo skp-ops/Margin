@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from workbench.core.common import text_value as _text, utc_now as _now
-from workbench.library.store import StudyLibrary
-from workbench.llm.client import estimate_article_request
+from typing import Callable  # noqa: F401 - injected estimator type
 from workbench.core.persistence import atomic_write_json
+from workbench.library.store import StudyLibrary
 
 
 MAX_URL_BYTES = 10 * 1024 * 1024
@@ -39,8 +39,7 @@ def _strip_tags(raw: str) -> str:
     return html.unescape(re.sub(r"\s+", " ", text)).strip()
 
 
-def _word_count(value: str) -> int:
-    return len(re.findall(r"[A-Za-z]+(?:['’-][A-Za-z]+)*", value))
+from workbench.core.text import word_count as _word_count
 
 
 def _empty_chain() -> list[dict]:
@@ -58,9 +57,11 @@ def _empty_chain() -> list[dict]:
     ]
 
 
-def _estimate_cost(text: str, title: str = "", source: str = "") -> float:
+def _estimate_cost(text: str, title: str = "", source: str = "", estimator=None) -> float:
+    if estimator is None:
+        from workbench.llm.client import estimate_article_request as estimator
     try:
-        estimate = estimate_article_request(
+        estimate = estimator(
             text,
             _empty_chain(),
             title_hint=title,
@@ -79,10 +80,11 @@ def _estimate_cost(text: str, title: str = "", source: str = "") -> float:
 class ImportService:
     """Preview URL/EPUB/RSS sources and keep failed records retryable."""
 
-    def __init__(self, data_root: Path):
+    def __init__(self, data_root: Path, estimator=None):
         self.staging_dir = Path(data_root) / "imports" / "staging"
         self.staging_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._estimator = estimator
 
     @staticmethod
     def _safe_import_id(value: Any = "") -> str:
@@ -166,7 +168,7 @@ class ImportService:
                     or (duplicate or {}).get("id")
                     or ""
                 ),
-                "estimated_model_cost": _estimate_cost(text, title, source),
+                "estimated_model_cost": _estimate_cost(text, title, source, self._estimator),
                 "staged": True,
                 "body": text[:MAX_URL_BYTES],
             },

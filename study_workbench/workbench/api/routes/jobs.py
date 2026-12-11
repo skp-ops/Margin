@@ -50,7 +50,8 @@ from workbench.llm.client import (
 )
 from workbench.llm.prompts import PROMPT_VERSION
 from workbench.notes.annotations import AnnotationError
-from workbench.notes.notebook import NotebookError, normalize_term
+from workbench.core.text import normalize_term
+from workbench.notes.notebook import NotebookError
 from workbench.platform.dictionary import find_headword
 from workbench.platform.pickers import choose_directory, choose_file
 from workbench.qa.service import QAServiceError

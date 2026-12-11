@@ -31,11 +31,7 @@ def _detect_slots(pattern: str) -> list[str]:
     return slots
 
 
-def normalize_term(value: Any) -> str:
-    """Normalize a vocabulary expression into its notebook identity key."""
-    text = _text(value).replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
-    return re.sub(r"\s+", " ", text).strip().casefold()
-
+from workbench.core.text import normalize_term
 
 def _normalize_alternative(value: Any) -> dict:
     if isinstance(value, str):

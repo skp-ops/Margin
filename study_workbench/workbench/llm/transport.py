@@ -99,18 +99,6 @@ def _ssl_context(custom_ca_file: str = "") -> ssl.SSLContext:
     )
 
 
-def _number(value: Any, default: float = 0.0, *, minimum: float = 0.0, maximum: float = 1_000_000.0) -> float:
-    if isinstance(value, bool):
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(number):
-        return default
-    return max(minimum, min(maximum, number))
-
-
 def _integer(value: Any, default: int, *, minimum: int, maximum: int) -> int:
     if isinstance(value, bool):
         return default

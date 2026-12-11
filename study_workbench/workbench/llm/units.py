@@ -3,23 +3,14 @@
 from __future__ import annotations
 
 import math
+import functools
 import re
 from typing import Any
 
-
-def _number(value: Any, default: float = 0.0, *, minimum: float = 0.0, maximum: float = 1_000_000.0) -> float:
-    if isinstance(value, bool):
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(number):
-        return default
-    return max(minimum, min(maximum, number))
+from workbench.core.number import number_value
 
 
-
+_number = functools.partial(number_value, reject_bool=True)
 def _integer(value: Any, default: int, *, minimum: int, maximum: int) -> int:
     if isinstance(value, bool):
         return default

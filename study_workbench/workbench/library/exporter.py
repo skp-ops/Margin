@@ -6,7 +6,10 @@ import base64
 import copy
 import gzip
 import importlib.util
+import functools
 import json
+
+from workbench.core.text import slugify
 import re
 import shutil
 import sqlite3
@@ -31,9 +34,7 @@ class HtmlExportError(RuntimeError):
         self.status = status
 
 
-def _slugify(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
-    return (slug or "article")[:96]
+_slugify = functools.partial(slugify, fallback="article", limit=96)
 
 
 def _html_escape_payload(value: Any) -> str:

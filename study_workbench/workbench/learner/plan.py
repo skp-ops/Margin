@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from workbench.core.time import safe_date, timezone_name
 from workbench.core.common import utc_date as _today, utc_now as _now
 
 
@@ -20,24 +21,10 @@ class StudyPlanError(RuntimeError):
         self.status = status
 
 
-def _safe_date(value: Any) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return _today()
-    try:
-        parsed = date.fromisoformat(text)
-    except ValueError as exc:
-        raise StudyPlanError("学习日期必须是 YYYY-MM-DD。", 400) from exc
-    return parsed.isoformat()
+_safe_date = lambda value: safe_date(value, StudyPlanError, "学习日期必须是 YYYY-MM-DD。", _today())
 
 
-def _timezone_name(value: Any) -> str:
-    name = str(value or "UTC").strip()[:80]
-    try:
-        ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise StudyPlanError("timezone 必须是有效的 IANA 时区。", 400) from exc
-    return name
+_timezone_name = lambda value: timezone_name(value, StudyPlanError, "timezone 必须是有效的 IANA 时区。")
 
 
 def _minutes(value: Any, *, minimum: int = 1, maximum: int = 600) -> int:

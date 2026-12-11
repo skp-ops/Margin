@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timezone
+
+from workbench.core.number import number_value
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -138,14 +140,7 @@ def _number(
     integer: bool = False,
 ) -> int | float:
     try:
-        parsed = float(value)
-    except (TypeError, ValueError) as exc:
+        parsed = number_value(value, minimum=minimum, maximum=maximum, required=True)
+    except ValueError as exc:
         raise LearningStateError("学习进度字段必须是数字。", 400) from exc
-    parsed = max(minimum, parsed)
-    if maximum is not None:
-        parsed = min(maximum, parsed)
     return int(parsed) if integer else round(parsed, 2)
-
-
-
-
