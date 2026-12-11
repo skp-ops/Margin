@@ -1,5 +1,5 @@
 {
-  "description": "Line-count ratchet for runtime modules. Values are the sizes recorded after phase 6 coupling convergence; a module may shrink freely but must not grow without an explicit budget update. Bumped for the 2026-12 level pacing change (steeper XP curve, curve migration, and four new XP sources) in learner/levels.py, learner/profile.py, api/routes/learner.py and api/routes/qa.py; QA drawer paragraph anchoring reads the explicit data-paragraph index (2026-12-11 LLM spec A1). Bumped again for LLM spec A2/A3 (practice-volume bands + focus presets): new workbench/llm/focus.py; prompts.py grows the band table, exercise_bounds and the A.5 practice-volume block; normalize.py gains local answer-letter balancing and level-aware warnings; estimate/analyze/jobs/batches/services/routes/handler thread exercise_level and focus_presets through the pipeline.",
+  "description": "Line-count ratchet for runtime modules. Values are the sizes recorded after phase 6 coupling convergence; a module may shrink freely but must not grow without an explicit budget update. Bumped for the 2026-12 level pacing change (steeper XP curve, curve migration, and four new XP sources) in learner/levels.py, learner/profile.py, api/routes/learner.py and api/routes/qa.py; QA drawer paragraph anchoring reads the explicit data-paragraph index (2026-12-11 LLM spec A1). Bumped again for LLM spec A2/A3 (practice-volume bands + focus presets): new workbench/llm/focus.py; prompts.py grows the band table, exercise_bounds and the A.5 practice-volume block; normalize.py gains local answer-letter balancing and level-aware warnings; estimate/analyze/jobs/batches/services/routes/handler thread exercise_level and focus_presets through the pipeline; QA rolling conversation memory (2026-12-11 LLM spec B1): compression helpers moved into qa/memory.py, service.py carries the orchestration and the memory-aware cache key.",
   "modules": {
     "workbench/api/handler.py": 482,
     "workbench/api/http.py": 35,
@@ -69,7 +69,7 @@
     "workbench/platform/dictionary.py": 90,
     "workbench/platform/pickers.py": 333,
     "workbench/platform/security.py": 252,
-    "workbench/qa/service.py": 894,
+    "workbench/qa/service.py": 1039,
     "workbench/render/inject.py": 310,
     "workbench/render/renderer.py": 130,
     "workbench/render/study_bridge.py": 629,
@@ -80,6 +80,7 @@
     "workbench/search/schema.py": 178,
     "workbench/search/state.py": 216,
     "workbench/search/suggest.py": 160,
-    "server.py": 218
+    "server.py": 218,
+    "workbench/qa/memory.py": 197
   }
 }
