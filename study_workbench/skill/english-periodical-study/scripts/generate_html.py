@@ -1001,6 +1001,17 @@ def load_asset(name: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def load_brand_mark() -> str:
+    """Inline the Margin mark so the page stays a single self-contained file."""
+    try:
+        svg = load_asset("logo-mark.svg").strip()
+    except OSError:
+        return '<span class="brand-mark">M</span>'
+    svg = svg.replace('fill="#172033"', 'fill="currentColor"')
+    svg = svg.replace('fill="#d85a43"', 'class="mark-accent"')
+    return f'<span class="brand-mark">{svg}</span>'
+
+
 def render_dictionary_mode_notice(mode: str, source_path: str = "") -> str:
     if mode == "embedded":
         return """
@@ -1071,6 +1082,7 @@ def build_html(
     )
     css = load_asset("study.css")
     js = load_asset("study.js")
+    brand_mark = load_brand_mark()
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -1084,7 +1096,7 @@ def build_html(
   <div class="reading-progress" aria-hidden="true"><span id="reading-progress-bar"></span></div>
   <header class="topbar">
     <a class="brand" href="#top" aria-label="返回文章顶部">
-      <span class="brand-mark">M</span>
+      {brand_mark}
       <span><strong>MARGIN</strong><small>深读工作台</small></span>
     </a>
     <nav class="main-tabs" aria-label="学习视图">

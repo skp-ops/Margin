@@ -394,18 +394,6 @@
   display: none;
 }
 
-.command-empty-mark {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  margin: 0 auto 11px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
-  font-size: 25px;
-}
-
 .command-search-empty strong {
   font-family: var(--serif);
   font-size: 18px;

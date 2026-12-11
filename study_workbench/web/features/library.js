@@ -272,7 +272,7 @@
   window.libraryEmptyMarkup = function libraryEmptyMarkup() {
     return `
       <div class="library-empty">
-        <span class="empty-glyph">¶</span>
+        <span class="empty-illus illus-library illus-on-dark" aria-hidden="true"></span>
         <strong>文章库还是空的</strong>
         <p>粘贴一篇英文，或导入已有精读 JSON。</p>
       </div>`;
@@ -306,7 +306,7 @@
           <span class="article-item-copy">
             <span class="article-item-title-row">
               <span class="article-item-title">${escapeHTML(articleTitle(article))}</span>
-              ${isFavorite(article.id) ? '<span class="sidebar-favorite" title="已收藏">★</span>' : ""}
+              ${isFavorite(article.id) ? '<svg class="sidebar-favorite" aria-hidden="true"><use href="#i-star-fill"/></svg>' : ""}
             </span>
             <span class="article-item-meta">
               <span class="article-item-source">${escapeHTML(publisherOf(article))}</span>
@@ -543,6 +543,7 @@
     if (!recent.length) {
       container.innerHTML = `
         <div class="recent-empty">
+          <span class="empty-illus illus-library" aria-hidden="true"></span>
           <strong>从第一篇精读开始</strong>
           <p>生成后的 JSON 会自动出现在这里。</p>
           <button class="hero-secondary" type="button" data-empty-new>

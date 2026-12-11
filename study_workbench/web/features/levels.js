@@ -329,7 +329,10 @@
             ? `<ul class="achievement-list achievement-dialog-list">${visible
                 .map(achievementDialogItemMarkup)
                 .join("")}</ul>`
-            : `<p class="achievement-dialog-empty">${items.length ? "当前筛选下还没有成就。" : "正在读取成就…"}</p>`
+            : `<div class="achievement-dialog-empty">
+                 <span class="empty-illus illus-achievements illus-sm" aria-hidden="true"></span>
+                 <p>${items.length ? "当前筛选下还没有成就。" : "正在读取成就…"}</p>
+               </div>`
         }
       </div>`;
   }

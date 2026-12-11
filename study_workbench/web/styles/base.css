@@ -567,19 +567,6 @@ body.sidebar-collapsed #openSidebar {
   }
 }
 
-.brand-mark {
-  display: grid;
-  width: 37px;
-  height: 37px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  font-family: var(--serif);
-  font-size: 21px;
-  font-style: italic;
-}
-
 .brand-copy {
   display: flex;
   flex-direction: column;
@@ -1027,12 +1014,6 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   padding: 25px;
   color: rgba(255, 255, 255, 0.38);
   text-align: center;
-}
-
-.empty-glyph {
-  color: rgba(255, 255, 255, 0.18);
-  font-family: var(--serif);
-  font-size: 40px;
 }
 
 .library-empty strong {

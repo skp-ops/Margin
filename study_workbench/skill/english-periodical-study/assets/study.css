@@ -122,16 +122,20 @@ p {
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 34px;
   height: 34px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: white;
-  font-family: var(--serif);
-  font-size: 19px;
-  font-style: italic;
+  color: var(--ink);
+}
+
+.brand-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.brand-mark .mark-accent {
+  fill: var(--accent);
 }
 
 .brand > span:last-child {

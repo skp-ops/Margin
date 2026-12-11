@@ -184,7 +184,6 @@
           border-bottom-color: var(--line);
           background: var(--workbench-topbar);
         }
-        .brand-mark,
         .main-tab.active,
         .btn-primary,
         .filter-pill.active {

@@ -26,6 +26,7 @@
     })();
   </script>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
@@ -57,6 +58,13 @@
     <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5V12a4 4 0 0 0 4 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13Z"/><path d="M16 12h4l-8 8v-4a4 4 0 0 1 4-4Z"/></symbol>
     <symbol id="i-level" viewBox="0 0 24 24"><path d="M4 20v-6m5 6V4m5 16v-9m5 9V8"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3.5 6.5v13L9 17l6 2.5 5.5-2.5v-13L15 6.5 9 4Z"/><path d="M9 4v13m6-10.5v13"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6l7-2.5Z"/><path d="m9 12 2.2 2.2L15.2 10"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M16.5 4.5a2.6 2.6 0 0 1 3.7 3.7L8 20.6 3 21l.4-5L16.5 4.5Z"/><path d="M12.5 21H21"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="12.5" height="12.5" rx="2"/><path d="M8 20h10.5a2 2 0 0 0 2-2V8"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.5h7l4.5 4.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z"/><path d="M14 3.5V8h4.5M8.5 13h7M8.5 16.5h4.5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3.5 8.5 4.3L12 12 3.5 7.8 12 3.5Z"/><path d="m3.5 12 8.5 4.2 8.5-4.2M3.5 16.2 12 20.5l8.5-4.3"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5S9.6 5.8 12 3.5Z"/></symbol>
     <symbol id="level-tier-0" viewBox="0 0 64 64"><path d="M32 5 52 17v17c0 12-8 21-20 26-12-5-20-14-20-26V17L32 5Z"/><path d="M22 27h20M32 20v27"/><circle cx="32" cy="27" r="4"/></symbol>
     <symbol id="level-tier-1" viewBox="0 0 64 64"><path d="M32 5 52 17v17c0 12-8 21-20 26-12-5-20-14-20-26V17L32 5Z"/><path d="m22 25 10 13 10-13M32 17v8"/></symbol>
     <symbol id="level-tier-2" viewBox="0 0 64 64"><path d="M32 8 49 18v15c0 11-7 19-17 24-10-5-17-13-17-24V18L32 8Z"/><path d="M15 24 5 18v13l10 7m34-14 10-6v13l-10 7M24 28l8 9 8-9"/></symbol>
@@ -75,7 +83,7 @@
       <div class="sidebar-upper-scroll" id="sidebarUpperScroll">
         <div class="brand-row">
           <button class="brand" type="button" data-go-home aria-label="回到工作台首页">
-            <span class="brand-mark">M</span>
+            <img class="brand-logo" src="/assets/brand/logo-mark-on-dark.svg" alt="" width="38" height="38">
             <span class="brand-copy">
               <strong>MARGIN</strong>
               <small>深读工作台</small>
@@ -94,7 +102,7 @@
         </div>
 
         <button class="library-manager-entry" id="openLibraryManager" type="button">
-          <span class="library-manager-icon"><svg><use href="#i-book"/></svg></span>
+          <span class="library-manager-icon"><svg><use href="#i-library"/></svg></span>
           <span>
             <strong>文章管理</strong>
             <small><span id="libraryCount">0</span> 篇文章 · 卡片视图</small>
@@ -104,7 +112,7 @@
 
         <div class="sidebar-workflows">
           <button id="learningStatsButton" type="button">
-            <svg><use href="#i-book"/></svg>
+            <svg><use href="#i-map"/></svg>
             <span><strong>学习地图</strong><small>可编排卡片中心</small></span>
           </button>
           <button id="openImportManager" type="button">
@@ -112,14 +120,14 @@
             <span><strong>导入管理</strong><small>JSON · Markdown · 来源</small></span>
           </button>
           <button id="openDataSafety" type="button">
-            <svg><use href="#i-book"/></svg>
+            <svg><use href="#i-shield"/></svg>
             <span><strong>数据安全</strong><small>备份 · 恢复 · 回收区</small></span>
           </button>
         </div>
 
         <div class="sidebar-library-actions">
           <button id="openFavorites" type="button">
-            <span class="favorite-glyph">★</span>
+            <svg class="favorite-glyph" aria-hidden="true"><use href="#i-star-fill"/></svg>
             收藏夹
             <b id="favoriteCount">0</b>
           </button>
@@ -207,7 +215,7 @@
             </button>
             <button class="toolbar-button annotation-toolbar-button" id="openAnnotations" type="button"
                     aria-controls="annotationDrawer" aria-expanded="false" title="查看本篇批注">
-              <svg><use href="#i-book"/></svg>
+              <svg><use href="#i-pen"/></svg>
               <span>批注</span>
               <b class="annotation-count" id="annotationCount" hidden>0</b>
             </button>
@@ -373,6 +381,7 @@
 
           <div class="management-grid" id="managementGrid"></div>
           <div class="management-empty" id="managementEmpty" hidden>
+            <span class="empty-illus illus-library" aria-hidden="true"></span>
             <strong>没有符合条件的文章</strong>
             <p>清空搜索、切换状态，或新建一篇精读。</p>
           </div>
@@ -397,7 +406,7 @@
 
           <section class="import-method-grid" aria-label="导入方式">
             <article class="import-method-card">
-              <span class="import-method-icon"><svg><use href="#i-code"/></svg></span>
+              <span class="import-method-icon"><svg><use href="#i-file"/></svg></span>
               <div>
                 <span class="section-kicker">JSON</span>
                 <h2>已有精读文件</h2>
@@ -410,7 +419,7 @@
             </article>
 
             <article class="import-method-card">
-              <span class="import-method-icon"><svg><use href="#i-book"/></svg></span>
+              <span class="import-method-icon"><svg><use href="#i-layers"/></svg></span>
               <div>
                 <span class="section-kicker">BATCH</span>
                 <h2>批量生成精读</h2>
@@ -423,7 +432,7 @@
             </article>
 
             <article class="import-method-card">
-              <span class="import-method-icon"><svg><use href="#i-upload"/></svg></span>
+              <span class="import-method-icon"><svg><use href="#i-globe"/></svg></span>
               <div>
                 <span class="section-kicker">SOURCE</span>
                 <h2>从来源读取</h2>
@@ -694,7 +703,7 @@
             <span class="stats-snap-guide is-horizontal" data-stats-snap-guide="y" aria-hidden="true"></span>
             <section class="stats-card" data-stats-card="overview" data-category="progress" data-size="lg">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整学习总览的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整学习总览的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>OVERVIEW</span><h2>学习总览</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -703,7 +712,7 @@
 
             <section class="stats-card" data-stats-card="level" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整等级与经验的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整等级与经验的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>LEVEL &amp; XP</span><h2>等级与经验</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -714,7 +723,7 @@
 
             <section class="stats-card" data-stats-card="achievements" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整成就的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整成就的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>ACHIEVEMENTS</span><h2>成就</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -725,7 +734,7 @@
 
             <section class="stats-card" data-stats-card="retest" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整记忆复测的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整记忆复测的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>SPACED RE-TEST</span><h2>记忆复测</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -736,7 +745,7 @@
 
             <section class="stats-card" data-stats-card="weekly" data-category="progress" data-size="lg">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整本周学习报告的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整本周学习报告的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>WEEKLY REPORT</span><h2>本周学习报告</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -763,7 +772,7 @@
 
             <section class="stats-card" data-stats-card="trend" data-category="progress" data-size="lg">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整最近 30 天趋势的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整最近 30 天趋势的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>RECENT RHYTHM</span><h2>最近 30 天学习节奏</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -775,7 +784,7 @@
 
             <section class="stats-card" data-stats-card="accuracy" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整题型正确率的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整题型正确率的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>ACCURACY BY TYPE</span><h2>题型正确率 · 近 7 天</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -784,7 +793,7 @@
 
             <section class="stats-card" data-stats-card="practice" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整练习类型的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整练习类型的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>PRACTICE MIX</span><h2>练习类型分布</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -793,7 +802,7 @@
 
             <section class="stats-card" data-stats-card="completion" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整文章完成分布的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整文章完成分布的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>READING DISTRIBUTION</span><h2>文章完成分布</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -802,7 +811,7 @@
 
             <section class="stats-card" data-stats-card="highFrequency" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整高频但未掌握的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整高频但未掌握的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>REPEATED, NOT YET MASTERED</span><h2>高频但未掌握</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -811,7 +820,7 @@
 
             <section class="stats-card" data-stats-card="writing" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整写作升级表达的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整写作升级表达的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>WRITING UPGRADES</span><h2>跨文章写作表达</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -820,7 +829,7 @@
 
             <section class="stats-card" data-stats-card="mastered" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整已掌握但复现少的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整已掌握但复现少的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>RARE REPETITION</span><h2>已掌握但复现少</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -829,7 +838,7 @@
 
             <section class="stats-card" data-stats-card="mistakes" data-category="progress" data-size="md">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整反复练错的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整反复练错的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>REPEATED MISTAKES</span><h2>反复练错</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -838,7 +847,7 @@
 
             <section class="stats-card" data-stats-card="vocabulary" data-category="assets" data-size="lg">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整词汇本的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整词汇本的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>VOCABULARY CARDS</span><h2>词汇本</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -883,6 +892,7 @@
                 </div>
                 <div class="stats-nested-grid" id="vocabularyCardGrid"></div>
                 <div class="jobs-empty" id="vocabularyEmpty" hidden>
+                  <span class="empty-illus illus-vocab illus-sm" aria-hidden="true"></span>
                   <strong>还没有可展示的词汇</strong>
                   <p>在精读页收藏表达，或完成几篇精读后回来查看跨文章词汇卡片。</p>
                 </div>
@@ -892,13 +902,14 @@
 
             <section class="stats-card" data-stats-card="patterns" data-category="assets" data-size="lg">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整句型收藏的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整句型收藏的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>PATTERN COLLECTION</span><h2>句型收藏</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
               <div class="stats-card-body">
                 <div class="stats-nested-grid" id="statsPatternGrid"></div>
                 <div class="jobs-empty" id="statsPatternEmpty" hidden>
+                  <span class="empty-illus illus-patterns illus-sm" aria-hidden="true"></span>
                   <strong>还没有收藏的句型</strong>
                   <p>在精读页语法卡片上点击“收藏句式”，这里会显示可仿写的模板。</p>
                 </div>
@@ -907,7 +918,7 @@
 
             <section class="stats-card" data-stats-card="qa" data-category="insights" data-size="lg">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整 AI 对话历史的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整 AI 对话历史的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>AI CONVERSATIONS</span><h2>AI 对话历史</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -915,6 +926,7 @@
                 <div class="stats-nested-grid" id="statsQaList"></div>
                 <div class="vocabulary-pagination stats-feed-pagination" id="statsQaPagination" hidden></div>
                 <div class="jobs-empty" id="statsQaEmpty" hidden>
+                  <span class="empty-illus illus-chat illus-sm" aria-hidden="true"></span>
                   <strong>还没有 AI 问答</strong>
                   <p>在精读页点击“AI 问答”，对话会自动保存在这里。</p>
                 </div>
@@ -929,7 +941,7 @@
 
             <section class="stats-card" data-stats-card="annotations" data-category="insights" data-size="lg">
               <header class="stats-card-header">
-                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整批注的位置" title="拖动排序">⠿</button>
+                <button class="stats-drag-handle" type="button" draggable="true" aria-label="拖动调整批注的位置" title="拖动排序"><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
                 <div class="stats-card-heading"><span>ANNOTATIONS</span><h2>批注</h2></div>
                 <div class="stats-card-tools"></div>
               </header>
@@ -937,6 +949,7 @@
                 <div class="stats-nested-grid" id="statsAnnotationList"></div>
                 <div class="vocabulary-pagination stats-feed-pagination" id="statsAnnotationPagination" hidden></div>
                 <div class="jobs-empty" id="statsAnnotationEmpty" hidden>
+                  <span class="empty-illus illus-notes illus-sm" aria-hidden="true"></span>
                   <strong>还没有批注</strong>
                   <p>在精读页选中原文写笔记，批注会汇总到这里。</p>
                 </div>
@@ -1011,6 +1024,7 @@
           <div class="notebook-list" id="notebookList"></div>
           <nav class="vocabulary-pagination notebook-pagination" id="notebookPagination" aria-label="词汇本分页" hidden></nav>
           <div class="jobs-empty" id="notebookEmpty" hidden>
+            <span class="empty-illus illus-vocab" aria-hidden="true"></span>
             <strong id="notebookEmptyTitle">还没有可展示的词汇</strong>
             <p id="notebookEmptyText">导入并完成一篇精读后，文章里的词汇与短语会出现在这里。</p>
           </div>
@@ -1038,6 +1052,7 @@
           </div>
           <div class="pattern-grid" id="patternGrid"></div>
           <div class="jobs-empty" id="patternEmpty" hidden>
+            <span class="empty-illus illus-patterns" aria-hidden="true"></span>
             <strong>还没有收藏的句型</strong>
             <p>在精读页点击语法卡片上的“收藏句式”，模板、原文与用法说明会自动带入。</p>
           </div>
@@ -1130,6 +1145,7 @@
             </section>
           </div>
           <div class="jobs-empty" id="conversationEmpty" hidden>
+            <span class="empty-illus illus-chat" aria-hidden="true"></span>
             <strong>暂无对话</strong>
             <p>在原文提问后，完整问答会显示在这里。</p>
           </div>
@@ -2225,7 +2241,7 @@
       </div>
       <div class="command-search-results" id="commandSearchResults"></div>
       <div class="command-search-empty" id="commandSearchEmpty" hidden>
-        <span class="command-empty-mark" aria-hidden="true">⌕</span>
+        <span class="empty-illus illus-search illus-sm" aria-hidden="true"></span>
         <strong>没有找到匹配内容</strong>
         <p>可以清除筛选、换一个表达，或重建本机搜索索引。</p>
         <div>
@@ -2310,7 +2326,7 @@
 
   <template id="emptyLibraryTemplate">
     <div class="library-empty">
-      <span class="empty-glyph">¶</span>
+      <span class="empty-illus illus-library illus-on-dark" aria-hidden="true"></span>
       <strong>文章库还是空的</strong>
       <p>粘贴一篇英文，或导入已有精读 JSON。</p>
     </div>

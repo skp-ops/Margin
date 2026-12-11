@@ -1,0 +1,182 @@
+/* ===== Brand mark, generated illustrations, and glyph replacements ===== */
+
+.brand-logo {
+  display: block;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+}
+
+/* Empty-state illustrations: a transparent two-colour drawing on a square
+   canvas. Each drawing ships in a light and a dark ink so it stays readable
+   on every theme; the sidebar is dark in all themes, hence .illus-on-dark. */
+
+.empty-illus {
+  display: block;
+  flex: 0 0 auto;
+  width: 150px;
+  height: 150px;
+  margin: 0 auto 4px;
+  background: var(--illus-image) center / contain no-repeat;
+}
+
+.empty-illus.illus-sm {
+  width: 96px;
+  height: 96px;
+}
+
+.illus-library {
+  --illus-image: url("/assets/brand/illus/library.png");
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.illus-vocab {
+  --illus-image: url("/assets/brand/illus/vocab.png");
+}
+
+.illus-patterns {
+  --illus-image: url("/assets/brand/illus/patterns.png");
+}
+
+.illus-search {
+  --illus-image: url("/assets/brand/illus/search.png");
+}
+
+.illus-notes {
+  --illus-image: url("/assets/brand/illus/notes.png");
+}
+
+.illus-chat {
+  --illus-image: url("/assets/brand/illus/chat.png");
+}
+
+.illus-achievements {
+  --illus-image: url("/assets/brand/illus/achievements.png");
+}
+
+html[data-theme="midnight"] .illus-library {
+  --illus-image: url("/assets/brand/illus/library-dark.png");
+}
+
+html[data-theme="midnight"] .illus-vocab {
+  --illus-image: url("/assets/brand/illus/vocab-dark.png");
+}
+
+html[data-theme="midnight"] .illus-patterns {
+  --illus-image: url("/assets/brand/illus/patterns-dark.png");
+}
+
+html[data-theme="midnight"] .illus-search {
+  --illus-image: url("/assets/brand/illus/search-dark.png");
+}
+
+html[data-theme="midnight"] .illus-notes {
+  --illus-image: url("/assets/brand/illus/notes-dark.png");
+}
+
+html[data-theme="midnight"] .illus-chat {
+  --illus-image: url("/assets/brand/illus/chat-dark.png");
+}
+
+html[data-theme="midnight"] .illus-achievements {
+  --illus-image: url("/assets/brand/illus/achievements-dark.png");
+}
+
+.illus-library.illus-on-dark {
+  --illus-image: url("/assets/brand/illus/library-dark.png");
+}
+
+/* The sidebar panel is short, so the drawing sits beside the copy. */
+.library-empty {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "art title"
+    "art text";
+  align-content: center;
+  align-items: center;
+  column-gap: 16px;
+  text-align: left;
+}
+
+.library-empty .empty-illus {
+  grid-area: art;
+  width: 116px;
+  margin: 0;
+}
+
+.library-empty strong {
+  grid-area: title;
+  align-self: end;
+  margin-top: 0;
+}
+
+.library-empty p {
+  grid-area: text;
+  align-self: start;
+}
+
+.jobs-empty {
+  padding: 22px 20px;
+}
+
+.jobs-empty .empty-illus {
+  width: 132px;
+  height: 132px;
+  margin-bottom: 8px;
+}
+
+.jobs-empty .empty-illus.illus-sm {
+  width: 92px;
+  height: 92px;
+}
+
+.recent-empty .empty-illus {
+  width: 250px;
+  margin-bottom: 2px;
+}
+
+.management-empty .empty-illus {
+  width: 210px;
+  margin-bottom: 4px;
+}
+
+.command-search-empty .empty-illus {
+  width: 104px;
+  height: 104px;
+  margin-bottom: 0;
+}
+
+.achievement-dialog-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.achievement-dialog-empty p {
+  margin: 0;
+}
+
+.qa-empty-line::before {
+  content: "";
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 4px;
+  background: url("/assets/brand/illus/chat.png") center / contain no-repeat;
+}
+
+html[data-theme="midnight"] .qa-empty-line::before {
+  background-image: url("/assets/brand/illus/chat-dark.png");
+}
+
+.sidebar-favorite {
+  width: 12px;
+  height: 12px;
+}
+
+.stats-drag-handle svg {
+  width: 16px;
+  height: 16px;
+}

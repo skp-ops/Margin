@@ -297,7 +297,7 @@
       try {
         new Notification("精读解析完成", {
           body: message,
-          icon: "/assets/favicon.svg",
+          icon: "/assets/brand/apple-touch-icon.png",
           tag: `periodical-job-${first.id}`,
         });
       } catch (_) {
