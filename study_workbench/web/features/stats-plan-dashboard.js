@@ -132,7 +132,7 @@
           <strong>${formatNumber(total)}</strong>
           <span>次学习活动</span>
         </div>
-        <p>${formatNumber(activeDays)} 天留下记录${activeDays ? "。稳定出现，比偶尔冲刺更接近长期进步。" : "。开始一次精读后，这里会形成你的学习节奏。"}</p>
+        <p>${formatNumber(activeDays)} 天留下记录</p>
       </div>
       <div class="learning-trail-bars" role="img"
            aria-label="最近 30 天共 ${formatNumber(total)} 次学习活动，${formatNumber(activeDays)} 天有记录">
@@ -808,6 +808,7 @@
     "importsView",
     "studyView",
     "learningView",
+    "achievementsView",
     "notebookView",
     "patternsView",
     "insightsView",
@@ -823,6 +824,7 @@
     ".import-method-grid > *",
     ".management-grid > *",
     ".achievement-grid > *",
+    ".achievement-card-grid > *",
     ".stats-card",
   ].join(", ");
 
@@ -981,6 +983,7 @@
       libraryView: "openLibraryManager",
       importsView: "openImportManager",
       learningView: "learningStatsButton",
+      achievementsView: "learningStatsButton",
     }[viewId] || "";
     for (const button of $$(
       "#openLibraryManager, #openImportManager, #learningStatsButton"
@@ -1157,7 +1160,7 @@
         nextStep.innerHTML = `
           <span class="learning-next-label">下一步 · ${formatNumber(nextTask.estimated_minutes)} 分钟</span>
           <h2 id="learningNextHeading">${escapeHTML(nextTask.title)}</h2>
-          <p>${escapeHTML(nextTask.reason || "按当前学习节奏推进。")}</p>
+          ${nextTask.reason ? `<p>${escapeHTML(nextTask.reason)}</p>` : ""}
           <div class="learning-next-actions">
             <button class="learning-route-primary" type="button"
                     data-learning-plan-open="${escapeHTML(nextTask.id)}">
@@ -1172,7 +1175,6 @@
         nextStep.innerHTML = `
           <span class="learning-next-label">今日路线 · ${progressValue}%</span>
           <h2 id="learningNextHeading">今天的计划已经走完。</h2>
-          <p>保留这份节奏。也可以再读一篇，但不把额外投入变成新的压力。</p>
           <div class="learning-next-actions">
             <button class="learning-route-primary" type="button" data-learning-new-study>
               再读一篇

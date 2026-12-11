@@ -13,17 +13,20 @@
     const today = profile?.today || {};
     const cap = Number(today.cap) || 150;
     const earned = Number(today.earned) || 0;
-    const remaining = Math.max(0, cap - earned);
+    const totalXp = Number(level.xp) || 0;
     const isMax = current >= maxLevel;
     return `
       <article class="dashboard-card level-card level-card-showcase ${extraClass} level-theme-${tier}"
                style="--level-progress-angle:${progress * 3.6}deg"
                data-level-card>
+        <span class="level-card-aura" aria-hidden="true"></span>
+        <span class="level-card-ornament" aria-hidden="true"></span>
         <span class="level-particles" aria-hidden="true">
           ${"<i></i>".repeat(LEVEL_PARTICLE_COUNT)}
         </span>
         <div class="level-card-topline">
           <span class="section-kicker">CURRENT LEVEL</span>
+          <span class="level-tier-chip">TIER ${tier + 1} / ${LEVEL_TIER_COUNT}</span>
         </div>
         <div class="level-hero">
           <span class="level-emblem level-emblem-large">${levelIconMarkup(current)}</span>
@@ -36,20 +39,30 @@
                 : `距离 Lv.${current + 1} 还差 ${formatNumber(level.xp_to_next)} XP`
             }</p>
           </div>
-          <div class="level-score-orbit">
-            <div>
-              <strong>${formatNumber(level.xp)}</strong>
-              <span>累计 XP</span>
-            </div>
+          <div class="level-seal" role="img"
+               aria-label="Lv.${current} 本级进度 ${progress}%${isMax ? "，已满级" : ""}">
+            <span class="level-seal-core">
+              <strong>${progress}<i>%</i></strong>
+              <small>本级进度</small>
+            </span>
           </div>
         </div>
         <div class="level-progress">
-          <span>${isMax ? "最高等级" : `Lv.${current} → Lv.${current + 1}`}</span>
-          <i><b style="width:${progress}%"></b></i>
+          <div class="level-progress-legend">
+            <span>Lv.${current}</span>
+            <span>${isMax ? "最高等级" : `Lv.${current + 1}`}</span>
+          </div>
+          <i class="level-progress-track"><b style="width:${progress}%"></b></i>
         </div>
         <div class="level-card-footer">
-          <span>今日经验 ${formatNumber(earned)} / ${formatNumber(cap)}</span>
-          <span>${remaining ? `今日还可获得 ${formatNumber(remaining)} XP` : "今日已达上限"}</span>
+          <span class="level-stat">
+            <small>今日经验</small>
+            <strong>${formatNumber(earned)} <i>/ ${formatNumber(cap)}</i></strong>
+          </span>
+          <span class="level-stat">
+            <small>累计 XP</small>
+            <strong>${formatNumber(totalXp)}</strong>
+          </span>
         </div>
       </article>`;
   }
@@ -93,11 +106,13 @@
     window.renderDashboard?.();
     window.renderLearningLevel?.();
     window.renderAchievementsPanel?.();
+    window.renderAchievementsPage?.();
   }
 
   const ACHIEVEMENT_PREVIEW_LIMIT = 3;
   const ACHIEVEMENT_FILTERS = ["all", "unlocked", "locked"];
-  let achievementsDialogFilter = "all";
+  let achievementsPageFilter = "all";
+  const achievementsExpanded = new Set();
 
   function achievementsItems() {
     return Array.isArray(state.profile?.achievements)
@@ -133,19 +148,19 @@
     const { current, target, percent } = achievementProgressOf(item);
     const title = String(item?.title || "成就");
     const aria = `${title}进度 ${current} / ${target}`;
-    return `<div class="achievement-progress ${extraClass}"
+    return `<span class="achievement-progress ${extraClass}"
                  role="progressbar"
                  aria-valuemin="0"
                  aria-valuemax="${target}"
                  aria-valuenow="${current}"
                  aria-label="${escapeHTML(aria)}">
               <i class="achievement-progress-fill" style="width:${percent}%"></i>
-            </div>`;
+            </span>`;
   }
 
-  function achievementIconMarkup(item) {
+  function achievementMedalMarkup(item, className = "") {
     const href = item?.unlocked ? "#i-star-fill" : "#i-star";
-    return `<span class="achievement-item-icon" aria-hidden="true"><svg><use href="${href}"/></svg></span>`;
+    return `<span class="achievement-card-medal ${className}" aria-hidden="true"><svg><use href="${href}"/></svg></span>`;
   }
 
   function achievementStatusText(item) {
@@ -162,7 +177,12 @@
       0
     );
     const percent = total ? Math.round((progressSum / total) * 100) : 0;
-    return { total, unlocked, percent };
+    const xpTotal = items.reduce((sum, item) => sum + (Number(item.xp) || 0), 0);
+    const xpEarned = items.reduce(
+      (sum, item) => sum + (item.unlocked ? Number(item.xp) || 0 : 0),
+      0
+    );
+    return { total, unlocked, percent, xpTotal, xpEarned };
   }
 
   function achievementsPreview(items) {
@@ -200,120 +220,138 @@
 
   function achievementPreviewItemMarkup(item) {
     const progress = achievementProgressOf(item);
-    return `
-      <li class="achievement-item ${item.unlocked ? "is-unlocked" : ""}"
-          data-achievement-id="${escapeHTML(item.id)}">
-        ${achievementIconMarkup(item)}
-        <div class="achievement-item-main">
-          <div class="achievement-item-heading">
-            <strong>${escapeHTML(item.title)}</strong>
-            <span class="achievement-item-count">${formatNumber(progress.current)} / ${formatNumber(progress.target)}</span>
-          </div>
-          ${achievementBarMarkup(item, "achievement-progress-sm")}
-        </div>
-      </li>`;
-  }
-
-  function achievementDialogItemMarkup(item) {
-    const progress = achievementProgressOf(item);
     const unlocked = Boolean(item.unlocked);
     return `
-      <li class="achievement-item achievement-dialog-item ${unlocked ? "is-unlocked" : ""}"
-          data-achievement-id="${escapeHTML(item.id)}">
-        ${achievementIconMarkup(item)}
-        <div class="achievement-item-main">
-          <div class="achievement-item-heading">
-            <strong>${escapeHTML(item.title)}</strong>
-            <span class="achievement-xp">+${formatNumber(item.xp)} XP</span>
-          </div>
-          <p class="achievement-item-description">${escapeHTML(item.description)}</p>
-          <div class="achievement-item-meter">
-            ${achievementBarMarkup(item, "achievement-progress-sm")}
-            <small class="achievement-item-count">${formatNumber(progress.current)} / ${formatNumber(progress.target)}</small>
+      <button class="achievement-card achievement-card-compact ${unlocked ? "is-unlocked" : ""}"
+              type="button"
+              data-open-achievement="${escapeHTML(item.id)}"
+              aria-label="查看成就：${escapeHTML(item.title)}，${unlocked ? "已解锁" : `进度 ${formatNumber(progress.current)} / ${formatNumber(progress.target)}`}">
+        <span class="achievement-card-topline">
+          ${achievementMedalMarkup(item)}
+          <span class="achievement-xp">+${formatNumber(item.xp)} XP</span>
+        </span>
+        <strong class="achievement-card-title">${escapeHTML(item.title)}</strong>
+        ${achievementBarMarkup(item, "achievement-progress-sm")}
+        <span class="achievement-card-foot">
+          <span class="achievement-card-count">${formatNumber(progress.current)} / ${formatNumber(progress.target)}</span>
+          <span class="achievement-card-state ${unlocked ? "is-unlocked" : ""}">${unlocked ? "已解锁" : "进行中"}</span>
+        </span>
+      </button>`;
+  }
+
+  function achievementPageCardMarkup(item) {
+    const progress = achievementProgressOf(item);
+    const unlocked = Boolean(item.unlocked);
+    const expanded = achievementsExpanded.has(item.id);
+    const detailId = `achievement-detail-${escapeHTML(item.id)}`;
+    const unlockedDate = unlocked ? formatDate(item.unlocked_at || "") : "";
+    return `
+      <article class="achievement-card achievement-card-page ${unlocked ? "is-unlocked" : ""} ${expanded ? "is-expanded" : ""}"
+               data-achievement-id="${escapeHTML(item.id)}">
+        <button class="achievement-card-toggle" type="button"
+                aria-expanded="${expanded ? "true" : "false"}"
+                aria-controls="${detailId}"
+                data-achievement-toggle="${escapeHTML(item.id)}">
+          <span class="achievement-card-topline">
+            ${achievementMedalMarkup(item)}
+            <span class="achievement-card-heading">
+              <strong>${escapeHTML(item.title)}</strong>
+              <span class="achievement-xp">+${formatNumber(item.xp)} XP</span>
+            </span>
+            <svg class="achievement-card-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+          </span>
+          ${achievementBarMarkup(item, "achievement-progress-sm")}
+          <span class="achievement-card-foot">
+            <span class="achievement-card-count">${formatNumber(progress.current)} / ${formatNumber(progress.target)} · ${progress.percent}%</span>
+            <span class="achievement-card-state ${unlocked ? "is-unlocked" : ""}">${escapeHTML(achievementStatusText(item))}</span>
+          </span>
+        </button>
+        <div class="achievement-card-detail" id="${detailId}" ${expanded ? "" : "hidden"}>
+          <p class="achievement-card-description">${escapeHTML(item.description)}</p>
+          <div class="achievement-card-facts">
+            <span><small>奖励</small><strong>+${formatNumber(item.xp)} XP · 一次性</strong></span>
+            <span><small>${unlocked ? "解锁时间" : "解锁状态"}</small><strong>${escapeHTML(unlocked ? unlockedDate || "已解锁" : "尚未解锁")}</strong></span>
           </div>
         </div>
-        <span class="achievement-item-status ${unlocked ? "is-unlocked" : ""}">${escapeHTML(achievementStatusText(item))}</span>
-      </li>`;
+      </article>`;
   }
 
-  function syncAchievementsDialog() {
-    const dialog = document.getElementById("achievementsDialog");
-    if (dialog?.open) renderAchievementsDialog();
+  function toggleAchievement(id) {
+    if (!id) return;
+    const expanded = !achievementsExpanded.has(id);
+    if (expanded) achievementsExpanded.add(id);
+    else achievementsExpanded.delete(id);
+    const card = document.querySelector(
+      `#achievementsPageGrid .achievement-card[data-achievement-id="${CSS.escape(id)}"]`
+    );
+    if (!card) return;
+    card.classList.toggle("is-expanded", expanded);
+    card
+      .querySelector("[data-achievement-toggle]")
+      ?.setAttribute("aria-expanded", expanded ? "true" : "false");
+    const detail = card.querySelector(".achievement-card-detail");
+    if (detail) detail.hidden = !expanded;
   }
 
-  function ensureAchievementsDialog() {
-    let dialog = document.getElementById("achievementsDialog");
-    if (dialog) return dialog;
-    dialog = document.createElement("dialog");
-    dialog.id = "achievementsDialog";
-    dialog.className = "app-dialog achievement-dialog dialog-stack";
-    document.body.appendChild(dialog);
-    dialog.addEventListener("click", (event) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("[data-achievement-dialog-close]")) {
-        closeDialog(dialog);
-        return;
-      }
-      const filter = target?.closest("[data-achievement-filter]");
-      if (filter) {
-        achievementsDialogFilter = ACHIEVEMENT_FILTERS.includes(
-          filter.dataset.achievementFilter
-        )
-          ? filter.dataset.achievementFilter
-          : "all";
-        renderAchievementsDialog();
-      }
+  function focusAchievementCard(id) {
+    const card = document.querySelector(
+      `#achievementsPageGrid .achievement-card[data-achievement-id="${CSS.escape(id)}"]`
+    );
+    if (!card) return;
+    card.scrollIntoView({
+      block: "center",
+      behavior: prefersReducedMotion?.() ? "auto" : "smooth",
     });
-    return dialog;
+    card
+      .querySelector("[data-achievement-toggle]")
+      ?.focus({ preventScroll: true });
   }
 
-  function renderAchievementsDialog() {
-    const dialog = document.getElementById("achievementsDialog");
-    if (!dialog) return;
+  window.renderAchievementsPage = function renderAchievementsPage() {
+    const grid = $("#achievementsPageGrid");
+    const overview = $("#achievementsOverview");
+    if (!grid || !overview) return;
     const items = achievementsItems();
-    const totals = achievementsTotals(items);
-    const filter = ACHIEVEMENT_FILTERS.includes(achievementsDialogFilter)
-      ? achievementsDialogFilter
+    const filter = ACHIEVEMENT_FILTERS.includes(achievementsPageFilter)
+      ? achievementsPageFilter
       : "all";
-    const visible = items.filter((item) => {
-      if (filter === "unlocked") return Boolean(item.unlocked);
-      if (filter === "locked") return !item.unlocked;
-      return true;
-    });
+    if (!items.length) {
+      overview.innerHTML = "";
+      grid.innerHTML = `
+        <div class="achievement-page-empty">
+          <span class="empty-illus illus-achievements illus-sm" aria-hidden="true"></span>
+          <p>正在读取成就…</p>
+        </div>`;
+      return;
+    }
+    const totals = achievementsTotals(items);
     const filterLabels = {
       all: `全部 ${formatNumber(totals.total)}`,
       unlocked: `已解锁 ${formatNumber(totals.unlocked)}`,
       locked: `未解锁 ${formatNumber(totals.total - totals.unlocked)}`,
     };
-    dialog.innerHTML = `
-      <div class="dialog-header achievement-dialog-header">
-        <div>
-          <span class="section-kicker">ACHIEVEMENTS</span>
-          <h2 id="achievementsDialogTitle">全部成就</h2>
-          <p>每项成就只会解锁一次，解锁后发放一次性 XP。当前平均进度 ${totals.percent}%，已解锁 ${formatNumber(totals.unlocked)} / ${formatNumber(totals.total)}。</p>
+    const visible = items.filter((item) => {
+      if (filter === "unlocked") return Boolean(item.unlocked);
+      if (filter === "locked") return !item.unlocked;
+      return true;
+    });
+    overview.innerHTML = `
+      <div class="achievements-overview-row">
+        <div class="achievement-stat-row">
+          <span class="achievement-stat">
+            <small>已解锁</small>
+            <strong>${formatNumber(totals.unlocked)}<i> / ${formatNumber(totals.total)}</i></strong>
+          </span>
+          <span class="achievement-stat">
+            <small>平均进度</small>
+            <strong>${totals.percent}<i>%</i></strong>
+          </span>
+          <span class="achievement-stat">
+            <small>已获得成就 XP</small>
+            <strong>${formatNumber(totals.xpEarned)}<i> / ${formatNumber(totals.xpTotal)}</i></strong>
+          </span>
         </div>
-        <button class="dialog-close" type="button"
-                data-achievement-dialog-close
-                aria-label="关闭全部成就弹窗">
-          <svg aria-hidden="true"><use href="#i-close"/></svg>
-        </button>
-      </div>
-      <div class="dialog-body achievement-dialog-body">
-        <div class="achievement-dialog-overview">
-          <div class="achievement-dialog-overview-copy">
-            <p class="achievement-summary">已解锁 <strong>${formatNumber(totals.unlocked)}</strong> / ${formatNumber(totals.total)}</p>
-            <span class="achievement-total-percent">平均进度 ${totals.percent}%</span>
-          </div>
-          <div class="achievement-progress achievement-progress-lg"
-               role="progressbar"
-               aria-valuemin="0"
-               aria-valuemax="100"
-               aria-valuenow="${totals.percent}"
-               aria-label="全部成就平均进度 ${totals.percent}%">
-            <i class="achievement-progress-fill" style="width:${totals.percent}%"></i>
-          </div>
-        </div>
-        <div class="achievement-dialog-filters" role="group" aria-label="筛选成就">
+        <div class="achievement-filter-group" role="group" aria-label="筛选成就">
           ${ACHIEVEMENT_FILTERS.map(
             (key) => `
             <button type="button"
@@ -324,34 +362,93 @@
             </button>`
           ).join("")}
         </div>
-        ${
-          visible.length
-            ? `<ul class="achievement-list achievement-dialog-list">${visible
-                .map(achievementDialogItemMarkup)
-                .join("")}</ul>`
-            : `<div class="achievement-dialog-empty">
-                 <span class="empty-illus illus-achievements illus-sm" aria-hidden="true"></span>
-                 <p>${items.length ? "当前筛选下还没有成就。" : "正在读取成就…"}</p>
-               </div>`
-        }
+      </div>
+      <div class="achievement-progress achievement-progress-lg"
+           role="progressbar"
+           aria-valuemin="0"
+           aria-valuemax="100"
+           aria-valuenow="${totals.percent}"
+           aria-label="全部成就平均进度 ${totals.percent}%">
+        <i class="achievement-progress-fill" style="width:${totals.percent}%"></i>
       </div>`;
+    grid.innerHTML = visible.length
+      ? visible.map(achievementPageCardMarkup).join("")
+      : `<div class="achievement-page-empty">
+           <span class="empty-illus illus-achievements illus-sm" aria-hidden="true"></span>
+           <p>当前筛选下还没有成就。</p>
+         </div>`;
+  };
+
+  function bindAchievementsPage() {
+    const view = $("#achievementsView");
+    if (!view || view.dataset.achievementsBound === "true") return;
+    view.dataset.achievementsBound = "true";
+    view.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest("#achievementsBackToMap")) {
+        window.showLearningView?.();
+        return;
+      }
+      const filter = target.closest("[data-achievement-filter]");
+      if (filter) {
+        achievementsPageFilter = ACHIEVEMENT_FILTERS.includes(
+          filter.dataset.achievementFilter
+        )
+          ? filter.dataset.achievementFilter
+          : "all";
+        window.renderAchievementsPage();
+        return;
+      }
+      const toggle = target.closest("[data-achievement-toggle]");
+      if (toggle) toggleAchievement(toggle.dataset.achievementToggle || "");
+    });
   }
 
-  window.openAchievementsDialog = function openAchievementsDialog() {
-    const dialog = ensureAchievementsDialog();
-    achievementsDialogFilter = "all";
-    renderAchievementsDialog();
-    openDialog(dialog);
-  }
+  window.showAchievementsView = function showAchievementsView({
+    updateHistory = true,
+    focusId = "",
+  } = {}) {
+    setImmersiveMode(false);
+    state.view = "achievements";
+    state.activeId = "";
+    state.activeArticle = null;
+    showMainView("achievementsView");
+    $("#studyActions").hidden = true;
+    $("#breadcrumbTitle").textContent = "成就";
+    document.title = "成就 · Margin";
+    if (updateHistory && window.location.hash !== "#/achievements") {
+      history.pushState({}, "", "#/achievements");
+    }
+    closeMobileSidebar();
+    achievementsPageFilter = "all";
+    achievementsExpanded.clear();
+    if (focusId) achievementsExpanded.add(focusId);
+    window.renderAchievementsPage();
+    bindAchievementsPage();
+    void loadProfile({ silent: true }).finally(() => {
+      window.renderAchievementsPage();
+      if (focusId) window.setTimeout(() => focusAchievementCard(focusId), 40);
+    });
+  };
 
   function bindAchievementsPanel(container) {
     if (container.dataset.achievementsBound === "true") return;
     container.dataset.achievementsBound = "true";
     container.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("[data-open-achievements]")) {
+      if (!target) return;
+      const card = target.closest("[data-open-achievement]");
+      if (card) {
         event.preventDefault();
-        window.openAchievementsDialog();
+        window.showAchievementsView?.({
+          focusId: card.dataset.openAchievement || "",
+        });
+        return;
+      }
+      if (target.closest("[data-open-achievements]")) {
+        event.preventDefault();
+        window.showAchievementsView?.();
       }
     });
   }
@@ -378,7 +475,6 @@
     const items = achievementsItems();
     if (!items.length) {
       container.innerHTML = '<div class="chart-empty">正在读取成就…</div>';
-      syncAchievementsDialog();
       return;
     }
     const totals = achievementsTotals(items);
@@ -401,20 +497,19 @@
           ? `
         <div class="achievement-preview">
           <p class="achievement-preview-title">${preview.label}</p>
-          <ul class="achievement-list">
+          <div class="achievement-preview-cards">
             ${preview.items.map(achievementPreviewItemMarkup).join("")}
-          </ul>
+          </div>
         </div>`
           : ""
       }
       <button class="secondary-button achievement-open-button" type="button"
               data-open-achievements
-              aria-label="查看全部 ${formatNumber(totals.total)} 个成就，已解锁 ${formatNumber(totals.unlocked)} 个">
+              aria-label="打开成就页，查看全部 ${formatNumber(totals.total)} 个成就，已解锁 ${formatNumber(totals.unlocked)} 个">
         查看全部成就
         <svg aria-hidden="true"><use href="#i-arrow"/></svg>
       </button>`;
     bindAchievementsPanel(container);
-    syncAchievementsDialog();
   }
 
   window.loadRetest = async function loadRetest() {

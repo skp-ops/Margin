@@ -277,6 +277,8 @@ class FrontendLayoutTests(unittest.TestCase):
         for control_id in (
             "learningLevelRow",
             "achievementsPanel",
+            "achievementsView",
+            "achievementsPageGrid",
             "retestPanel",
             "retestDialog",
             "retestForm",
@@ -296,7 +298,7 @@ class FrontendLayoutTests(unittest.TestCase):
             self.assertIn(marker, script)
         for selector in (
             ".level-card",
-            ".achievement-item",
+            ".achievement-card",
             ".retest-question",
             ".retest-result",
         ):

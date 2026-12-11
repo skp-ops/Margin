@@ -25,8 +25,9 @@
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", colors[theme]);
     })();
   </script>
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="icon" href="/assets/favicon.svg?v=2" type="image/svg+xml" sizes="any">
+  <link rel="icon" href="/assets/brand/favicon-32.png?v=2" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png?v=2">
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
@@ -270,7 +271,7 @@
                   <strong>Argument · stance · rhythm</strong>
                 </div>
                 <div class="paper-lines"><i></i><i></i><i></i><i></i></div>
-                <div class="paper-stamp">P</div>
+                <div class="paper-stamp" aria-hidden="true">M</div>
               </article>
               <div class="floating-card floating-card-top">
                 <span>今日状态</span>
@@ -672,7 +673,6 @@
                 YOUR LEARNING TRAIL
               </span>
               <h1 data-view-heading>学习地图</h1>
-              <p>先走好下一步，再回看自己如何积累。进度、判断与学习材料都在这里连成一条线。</p>
             </div>
             <div class="learning-map-header-actions">
               <span class="learning-local-badge">
@@ -724,7 +724,6 @@
                     <span>GROWTH COORDINATE</span>
                     <h2>成长坐标</h2>
                   </div>
-                  <small>会随每次有效学习前进</small>
                 </div>
                 <div class="level-overview-row" id="learningLevelRow"></div>
               </aside>
@@ -736,7 +735,6 @@
                 <div>
                   <span>PROGRESS PULSE</span>
                   <h2 id="learningProgressHeading">进度脉搏</h2>
-                  <p>四个信号足够判断当前学习是否在前进。</p>
                 </div>
                 <p class="learning-generated-at" id="learningGeneratedAt"></p>
               </header>
@@ -752,7 +750,6 @@
                     <span>RECENT RHYTHM</span>
                     <h2 id="learningRhythmHeading">最近 30 天学习节奏</h2>
                   </div>
-                  <small>按每天有学习记录的篇目统计</small>
                 </header>
                 <div class="learning-trail-chart" id="learningTrend"></div>
               </section>
@@ -793,7 +790,6 @@
                 <div>
                   <span>LEARNING DIAGNOSIS</span>
                   <h2 id="learningDiagnosisHeading">学习诊断</h2>
-                  <p>把错题、正确率和语言盲点放在一起，决定下一步练什么。</p>
                 </div>
               </header>
 
@@ -804,7 +800,6 @@
                       <span>ACCURACY BY TYPE</span>
                       <h3>题型正确率 · 近 7 天</h3>
                     </div>
-                    <small>点击原文可继续练习</small>
                   </header>
                   <div class="type-accuracy-chart" id="typeAccuracyChart"></div>
                   <div class="learning-inline-heading">
@@ -820,7 +815,6 @@
                       <span>REPEATED MISTAKES</span>
                       <h3>反复练错</h3>
                     </div>
-                    <small>优先处理跨文章重复出现的问题</small>
                   </header>
                   <div class="insight-list" id="repeatedMistakes"></div>
                 </article>
@@ -873,7 +867,6 @@
                 <div>
                   <span>LONG GAME</span>
                   <h2 id="learningGrowthHeading">成长与复查</h2>
-                  <p>成就是里程碑，记忆复测负责把已经学过的内容留下来。</p>
                 </div>
               </header>
               <div class="learning-growth-grid">
@@ -910,8 +903,7 @@
             <header class="learning-library-header">
               <div>
                 <span>LEARNING ASSETS</span>
-                <h2>学过的，都留在这里。</h2>
-                <p>词汇、句型、问答和批注按用途分开。需要时再展开，主视图不再同时争抢注意力。</p>
+                <h2>知识库</h2>
               </div>
               <button class="secondary-button" type="button" id="learningLibraryRefresh">
                 <svg aria-hidden="true"><use href="#i-refresh"/></svg>
@@ -958,7 +950,6 @@
                   <div>
                     <span>VOCABULARY CARDS</span>
                     <h3>词汇本</h3>
-                    <p>从跨文章复现的语境开始，找到最值得优先掌握的表达。</p>
                   </div>
                   <div class="learning-library-primary-actions">
                     <button class="secondary-button" id="statsOpenNotebook" type="button">打开完整词汇本</button>
@@ -1016,7 +1007,6 @@
                   <div>
                     <span>PATTERN COLLECTION</span>
                     <h3>句型收藏</h3>
-                    <p>把值得迁移的句式练到能独立仿写。</p>
                   </div>
                   <button class="secondary-button" type="button" data-stats-open-patterns>
                     管理全部句型
@@ -1038,7 +1028,6 @@
                   <div>
                     <span>AI CONVERSATIONS</span>
                     <h3>AI 对话</h3>
-                    <p>把曾经追问过的论证、语境和表达重新接上。</p>
                   </div>
                   <button class="secondary-button" type="button" data-stats-open-conversations>
                     打开完整对话
@@ -1061,7 +1050,6 @@
                   <div>
                     <span>ANNOTATIONS</span>
                     <h3>批注</h3>
-                    <p>回看证据、转折和疑问，把阅读痕迹变成自己的判断。</p>
                   </div>
                   <button class="secondary-button" type="button" data-stats-open-insights>
                     查看全部批注
@@ -1078,6 +1066,24 @@
               </section>
             </div>
           </section>
+        </div>
+      </section>
+
+      <section class="achievements-view" id="achievementsView" hidden>
+        <div class="achievements-scroll">
+          <header class="achievements-header">
+            <div>
+              <span class="section-kicker">ACHIEVEMENT GALLERY</span>
+              <h1 data-view-heading>成就</h1>
+            </div>
+            <button class="secondary-button achievements-back" id="achievementsBackToMap" type="button">
+              <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+              返回学习地图
+            </button>
+          </header>
+          <section class="achievements-overview" id="achievementsOverview"
+                   aria-label="成就概览与筛选"></section>
+          <div class="achievement-card-grid" id="achievementsPageGrid"></div>
         </div>
       </section>
 

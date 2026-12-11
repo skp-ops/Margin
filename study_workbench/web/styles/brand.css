@@ -148,16 +148,6 @@ html[data-theme="midnight"] .illus-achievements {
   margin-bottom: 0;
 }
 
-.achievement-dialog-empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-}
-
-.achievement-dialog-empty p {
-  margin: 0;
-}
-
 .qa-empty-line::before {
   content: "";
   display: block;

@@ -126,11 +126,18 @@ class AchievementSurfaceStaticTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-    def test_achievements_card_renders_summary_and_dialog_trigger(self):
+    def test_achievements_are_cards_and_expand_on_a_dedicated_page(self):
         self.assertIn("data-open-achievements", self.levels_js)
         self.assertIn("achievement-progress", self.levels_js)
-        self.assertIn("achievementsDialog", self.levels_js)
+        self.assertIn("achievement-card", self.levels_js)
         self.assertIn("role=\"progressbar\"", self.levels_js)
+        self.assertIn("showAchievementsView", self.levels_js)
+        self.assertIn("achievement-card-detail", self.levels_js)
+        # The expandable surface is a real page, not a dialog.
+        self.assertNotIn("achievementsDialog", self.levels_js)
+        self.assertIn('id="achievementsView"', self.index_html)
+        self.assertIn('id="achievementsPageGrid"', self.index_html)
+        self.assertIn('id="achievementsBackToMap"', self.index_html)
 
     def test_learning_map_uses_fixed_narrative_and_separate_library_surfaces(self):
         self.assertIn("setLearningMapSurface", self.center_js)

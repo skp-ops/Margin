@@ -87,6 +87,20 @@ test("learning map overview and knowledge library pass WCAG A/AA automated check
   }
 });
 
+test("achievements page passes WCAG A/AA automated checks", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await openWorkbench(page);
+  await page.click("#learningStatsButton");
+  await page.locator("#achievementsPanel [data-open-achievements]").click();
+  await expect(page.locator("#achievementsView")).toBeVisible();
+  await expect(page.locator("#achievementsPageGrid .achievement-card").first()).toBeVisible();
+  await page.waitForTimeout(320);
+  expect(await runAxe(page, "#achievementsView"), "achievements page").toEqual([]);
+  await page.locator("[data-achievement-toggle]").first().click();
+  await page.waitForTimeout(200);
+  expect(await runAxe(page, "#achievementsView"), "expanded achievement card").toEqual([]);
+});
+
 test("vocabulary expression popover passes automated checks and closes with Escape", async ({
   page,
 }) => {

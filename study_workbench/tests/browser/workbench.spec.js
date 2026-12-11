@@ -2947,7 +2947,7 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
   await page.click("#learningStatsButton");
   await page.waitForSelector("#learningLevelRow .level-card");
   await expect(page.locator("#learningLevelRow .level-card")).toContainText("Lv.12");
-  // The achievements card is a compact summary, not the full 19-item list.
+  // The achievements card shows compact achievement cards, not the full list.
   await expect(page.locator("#achievementsPanel .achievement-summary")).toContainText(
     "已解锁"
   );
@@ -2955,23 +2955,45 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
     page.locator("#achievementsPanel .achievement-progress-lg[role='progressbar']")
   ).toHaveCount(1);
   await expect(
-    page.locator("#achievementsPanel .achievement-preview .achievement-item")
+    page.locator("#achievementsPanel .achievement-preview .achievement-card")
   ).toHaveCount(2);
   await page.click("#achievementsPanel [data-open-achievements]");
-  await expect(page.locator("#achievementsDialog")).toBeVisible();
+  await expect(page.locator("#achievementsView")).toBeVisible();
+  await expect(page).toHaveURL(/#\/achievements$/);
   await expect(
-    page.locator("#achievementsDialog .achievement-dialog-item")
+    page.locator("#achievementsPageGrid .achievement-card")
   ).toHaveCount(3);
   await expect(
-    page.locator("#achievementsDialog .achievement-progress-sm[role='progressbar']")
+    page.locator("#achievementsPageGrid .achievement-progress-sm[role='progressbar']")
   ).toHaveCount(3);
+  await expect(page.locator("#achievementsPageGrid .achievement-card-detail")).toHaveCount(3);
+  await expect(
+    page.locator("#achievementsPageGrid .achievement-card-detail:visible")
+  ).toHaveCount(0);
+  // Clicking a card expands its detail on the dedicated achievements page.
+  await page.locator('[data-achievement-toggle="articles_10"]').click();
+  await expect(page.locator("#achievement-detail-articles_10")).toBeVisible();
+  await expect(
+    page.locator('[data-achievement-toggle="articles_10"]')
+  ).toHaveAttribute("aria-expanded", "true");
+  await page.locator('[data-achievement-toggle="articles_10"]').click();
+  await expect(page.locator("#achievement-detail-articles_10")).toBeHidden();
   await page.click('[data-achievement-filter="unlocked"]');
   await expect(
-    page.locator("#achievementsDialog .achievement-dialog-item")
+    page.locator("#achievementsPageGrid .achievement-card")
   ).toHaveCount(1);
   await page.click('[data-achievement-filter="all"]');
-  await page.locator("[data-achievement-dialog-close]").click();
-  await expect(page.locator("#achievementsDialog")).toBeHidden();
+  await page.click("#achievementsBackToMap");
+  await expect(page.locator("#learningView")).toBeVisible();
+  await expect(page.locator("#learningOverviewPanel")).toBeVisible();
+  // A preview card jumps straight to the same page and expands that achievement.
+  await page.locator("#achievementsPanel [data-open-achievement]").first().click();
+  await expect(page.locator("#achievementsView")).toBeVisible();
+  await expect(
+    page.locator("#achievementsPageGrid .achievement-card-detail:visible")
+  ).toHaveCount(1);
+  await page.click("#achievementsBackToMap");
+  await expect(page.locator("#learningView")).toBeVisible();
   await page.click("[data-retest-start]");
   await expect(page.locator("#retestDialog")).toBeVisible();
   await page.locator('#retestQuestions input[value="A"]').check();

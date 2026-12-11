@@ -616,6 +616,10 @@
           showLearningView({ updateHistory: false });
           return;
         }
+        if (window.location.hash === "#/achievements") {
+          showAchievementsView({ updateHistory: false });
+          return;
+        }
         if (window.location.hash === "#/notebook") {
           showNotebookView({ updateHistory: false });
           return;
