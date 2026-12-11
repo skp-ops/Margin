@@ -22,7 +22,7 @@ from workbench.app.services import (
 )
 from workbench.app.workspace import configure_library
 from workbench.api.http import Response, handled_response, json_response
-from workbench.core.common import utc_date
+from workbench.core.common import utc_date, utc_now
 from workbench.learner.dashboard import (
     article_with_difficulty,
     dashboard_overview,
@@ -38,6 +38,7 @@ from workbench.learner.xp import (
     xp_for_attempt_result,
     xp_for_sync_results,
 )
+from workbench.api.routes.learner import _public_xp
 from workbench.library.exporter import HtmlExportError
 from workbench.library.importer import ImportServiceError
 from workbench.library.store import LibraryError
@@ -162,9 +163,11 @@ def _post_qa_and_annotations(handler: Any, path: str, body: dict, ctx: AppContex
             thread_id=str(body.get("thread_id") or ""),
             selection=selection,
         )
+        qa_key = f"qa:{answer.get('thread_id') or article_uid}:{utc_now()}"
+        xp = apply_xp_events(ctx, [{"key": qa_key, "source": "qa_ask"}])
         return json_response(
             200 if answer.get("cache_hit") else 201,
-            {**answer, "article_uid": article_uid, "estimate": estimate},
+            {**answer, "article_uid": article_uid, "estimate": estimate, "xp": _public_xp(xp)},
         )
     if path == "/api/annotations":
         article_uid = str(body.get("article_uid") or "").strip()
@@ -174,7 +177,9 @@ def _post_qa_and_annotations(handler: Any, path: str, body: dict, ctx: AppContex
         data, entry = library.read(article_uid)
         canonical_uid = str(entry.get("article_uid") or entry.get("id") or "")
         annotation = ctx.annotations.create({**body, "article_uid": canonical_uid}, data)
-        return json_response(201, {"annotation": annotation})
+        note_key = f"annotation:{annotation.get('id') or utc_now()}"
+        xp = apply_xp_events(ctx, [{"key": note_key, "source": "annotation_create"}])
+        return json_response(201, {"annotation": annotation, "xp": _public_xp(xp)})
     return None
 
 

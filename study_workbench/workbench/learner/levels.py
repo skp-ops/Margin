@@ -17,8 +17,17 @@ import math
 
 
 MAX_LEVEL = 999
-LEVEL_XP_BASE = 15.0
-LEVEL_XP_EXPONENT = 1.4
+# The curve is steeper than before: every level costs more than the last, and
+# the early levels no longer feel free. ``xp_for_level`` is cumulative, so the
+# step from one level to the next is ``base * ((n) ** exponent - (n-1) ** exponent)``
+# and keeps growing with ``n``.
+LEVEL_XP_BASE = 40.0
+LEVEL_XP_EXPONENT = 1.55
+
+# The curve this project shipped with before the 2026-12 pacing change. Kept so
+# an existing profile can be re-expressed without losing its level.
+PREVIOUS_LEVEL_XP_BASE = 15.0
+PREVIOUS_LEVEL_XP_EXPONENT = 1.4
 
 # Default ability for a learner with no finished articles yet (CEFR B1/B2).
 DEFAULT_ABILITY = 1180.0
@@ -39,24 +48,64 @@ def clamp_score(score: float) -> float:
     return max(0.0, min(3000.0, float(score)))
 
 
-def xp_for_level(level: int) -> int:
-    """Cumulative XP needed to reach ``level`` (level 1 needs nothing)."""
+def _xp_for_level_with(level: int, base: float, exponent: float) -> int:
     bounded = max(1, min(MAX_LEVEL, int(level)))
     if bounded == 1:
         return 0
-    return int(round(LEVEL_XP_BASE * (bounded - 1) ** LEVEL_XP_EXPONENT))
+    return int(round(base * (bounded - 1) ** exponent))
+
+
+def _level_for_xp_with(xp: float, base: float, exponent: float) -> int:
+    total = max(0, int(xp or 0))
+    guess = int((total / base) ** (1.0 / exponent)) + 1
+    level = max(1, min(MAX_LEVEL, guess))
+    while level > 1 and _xp_for_level_with(level, base, exponent) > total:
+        level -= 1
+    while level < MAX_LEVEL and _xp_for_level_with(level + 1, base, exponent) <= total:
+        level += 1
+    return level
+
+
+def xp_for_level(level: int) -> int:
+    """Cumulative XP needed to reach ``level`` (level 1 needs nothing)."""
+    return _xp_for_level_with(level, LEVEL_XP_BASE, LEVEL_XP_EXPONENT)
 
 
 def level_for_xp(xp: float) -> int:
     """Highest level whose XP threshold is covered by ``xp``."""
+    return _level_for_xp_with(xp, LEVEL_XP_BASE, LEVEL_XP_EXPONENT)
+
+
+def xp_for_next_level(level: int) -> int:
+    """XP the step from ``level`` to ``level + 1`` costs."""
+    bounded = max(1, min(MAX_LEVEL, int(level)))
+    if bounded >= MAX_LEVEL:
+        return 0
+    return xp_for_level(bounded + 1) - xp_for_level(bounded)
+
+
+def migrate_xp_to_current_curve(xp: float) -> int:
+    """Re-express XP earned under the previous curve on the current one.
+
+    The level is preserved exactly and the progress inside that level is kept
+    as a ratio, so a pacing change never demotes a learner.
+    """
     total = max(0, int(xp or 0))
-    guess = int((total / LEVEL_XP_BASE) ** (1.0 / LEVEL_XP_EXPONENT)) + 1
-    level = max(1, min(MAX_LEVEL, guess))
-    while level > 1 and xp_for_level(level) > total:
-        level -= 1
-    while level < MAX_LEVEL and xp_for_level(level + 1) <= total:
-        level += 1
-    return level
+    level = _level_for_xp_with(
+        total, PREVIOUS_LEVEL_XP_BASE, PREVIOUS_LEVEL_XP_EXPONENT
+    )
+    floor_now = xp_for_level(level)
+    if level >= MAX_LEVEL:
+        return max(total, floor_now)
+    old_floor = _xp_for_level_with(
+        level, PREVIOUS_LEVEL_XP_BASE, PREVIOUS_LEVEL_XP_EXPONENT
+    )
+    old_next = _xp_for_level_with(
+        level + 1, PREVIOUS_LEVEL_XP_BASE, PREVIOUS_LEVEL_XP_EXPONENT
+    )
+    ratio = min(1.0, max(0.0, (total - old_floor) / max(1, old_next - old_floor)))
+    new_next = xp_for_level(level + 1)
+    return floor_now + int(round(ratio * (new_next - floor_now)))
 
 
 def level_progress(xp: float) -> dict:

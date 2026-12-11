@@ -27,65 +27,90 @@ from workbench.learner.levels import (
     legacy_score_to_xp,
     level_for_xp,
     level_progress,
+    migrate_xp_to_current_curve,
     update_ability,
 )
 from workbench.core.persistence import StateStorageError, atomic_write_json, recover_json_file
 
 
-PROFILE_VERSION = 2
-DAILY_XP_CAP = 150
+PROFILE_VERSION = 3
+DAILY_XP_CAP = 400
 PLAN_BONUS_MIN_LEARNING_XP = 20
 
 # XP paid for each kind of event. ``daily_cap`` is per source per day; the
 # shared DAILY_XP_CAP applies on top. Achievements ignore both caps.
 XP_RULES: dict[str, dict[str, Any]] = {
     "exercise_first_correct": {
-        "xp": 2,
-        "daily_cap": 30,
+        "xp": 3,
+        "daily_cap": 45,
         "label": "首次答对练习",
         "description": "自动判分的选择题第一次就答对。",
     },
     "article_complete": {
-        "xp": 30,
+        "xp": 40,
         "daily_cap": None,
         "label": "完成精读",
         "description": "首次读完一篇文章并作答练习；按文章难度乘 0.6 / 1.0 / 1.4。",
     },
     "redo_correct": {
-        "xp": 5,
-        "daily_cap": 30,
+        "xp": 6,
+        "daily_cap": 40,
         "label": "错题重做答对",
         "description": "之前答错的选择题，重做时答对。",
     },
     "review": {
-        "xp": 2,
-        "daily_cap": 40,
+        "xp": 3,
+        "daily_cap": 60,
         "label": "复习词汇或句型",
         "description": "完成一次间隔复习。",
     },
     "pattern_output": {
-        "xp": 10,
-        "daily_cap": 20,
+        "xp": 15,
+        "daily_cap": 30,
         "label": "句型仿写达标",
         "description": "用自己的话仿写句型，AI 评分达到 80 分。",
     },
     "plan_complete": {
-        "xp": 30,
-        "daily_cap": 30,
+        "xp": 40,
+        "daily_cap": 40,
         "label": "完成今日计划",
         "description": "今日计划全部完成，且当天已有实际学习经验。",
     },
     "reread": {
-        "xp": 10,
-        "daily_cap": 20,
+        "xp": 15,
+        "daily_cap": 30,
         "label": "间隔重读",
         "description": "至少间隔 7 天后重读一篇已完成的文章并再次作答。",
     },
     "retest_correct": {
-        "xp": 3,
-        "daily_cap": 30,
+        "xp": 4,
+        "daily_cap": 45,
         "label": "记忆复测答对",
         "description": "在延迟复测中答对文章自带的练习。",
+    },
+    "vocab_collect": {
+        "xp": 3,
+        "daily_cap": 30,
+        "label": "收藏词汇",
+        "description": "把精读里的词汇或短语收进词汇本。",
+    },
+    "pattern_collect": {
+        "xp": 5,
+        "daily_cap": 25,
+        "label": "收藏句型",
+        "description": "把值得仿写的句式收进句型本。",
+    },
+    "annotation_create": {
+        "xp": 4,
+        "daily_cap": 24,
+        "label": "写批注",
+        "description": "在精读原文上高亮或写一条批注。",
+    },
+    "qa_ask": {
+        "xp": 5,
+        "daily_cap": 20,
+        "label": "原文问答",
+        "description": "基于原文向 AI 提问并拿到有引用的回答。",
     },
     "achievement": {
         "xp": 0,
@@ -346,7 +371,8 @@ class LearnerProfile:
     @staticmethod
     def _normalize(stored: dict) -> dict:
         profile = _default_profile()
-        profile["xp"] = _as_int(stored.get("xp"))
+        stored_xp = _as_int(stored.get("xp"))
+        profile["xp"] = stored_xp
         try:
             profile["ability"] = round(
                 clamp_score(stored.get("ability", DEFAULT_ABILITY)), 1
@@ -413,6 +439,11 @@ class LearnerProfile:
                 for key, value in migration.items()
                 if isinstance(value, (str, bool, int))
             }
+        if _as_int(stored.get("version")) < PROFILE_VERSION:
+            # The pacing curve changed: keep the level, keep the progress ratio.
+            profile["xp"] = migrate_xp_to_current_curve(stored_xp)
+            profile["migration"]["xp_curve"] = f"v{PROFILE_VERSION}"
+            profile["migration"]["xp_before_curve"] = stored_xp
         return profile
 
     def _migrate_legacy(self, stored: dict) -> dict:

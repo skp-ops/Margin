@@ -1181,7 +1181,7 @@ class WorkbenchSystemTests(unittest.TestCase):
             [award["source"] for award in awards],
             ["exercise_first_correct", "exercise_first_correct"],
         )
-        self.assertEqual(sum(award["granted"] for award in awards), 4)
+        self.assertEqual(sum(award["granted"] for award in awards), 6)
 
         remaining = [_attempt_operation(f"xp-attempt-{index}", article_id, f"exercise-{index}", True) for index in (3, 4, 5)]
         status, synced = self.request("POST", "/api/state/sync", {"operations": remaining})
@@ -1197,7 +1197,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         )
         self.assertGreater(completion["granted"], 0)
         profile = synced["xp"]["profile"]
-        first_xp = 4 + sum(award["granted"] for award in synced["xp"]["awards"])
+        first_xp = 6 + sum(award["granted"] for award in synced["xp"]["awards"])
         self.assertEqual(profile["xp"], first_xp)
         self.assertEqual(profile["level"]["level"], level_for_xp(first_xp))
         self.assertEqual(profile["level_ups"][0]["to_level"], profile["level"]["level"])
@@ -1225,7 +1225,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertEqual(
             [award["source"] for award in redone["xp"]["awards"]], ["redo_correct"]
         )
-        self.assertEqual(redone["xp"]["awards"][0]["granted"], 5)
+        self.assertEqual(redone["xp"]["awards"][0]["granted"], 6)
 
     def test_retest_quiz_and_submission_over_http(self):
         status, created = self.request(
@@ -1284,7 +1284,7 @@ class WorkbenchSystemTests(unittest.TestCase):
                 for award in submitted["xp"]["awards"]
                 if award["source"] == "retest_correct"
             ),
-            9,
+            12,
         )
         wrong = workbench_server.CTX.learning_state.wrong_attempts()
         self.assertEqual(len(wrong), 2)

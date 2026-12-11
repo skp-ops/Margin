@@ -24,8 +24,10 @@ from workbench.learner.levels import (
     legacy_score_to_xp,
     level_for_xp,
     level_progress,
+    migrate_xp_to_current_curve,
     update_ability,
     xp_for_level,
+    xp_for_next_level,
 )
 from workbench.learner.profile import DAILY_XP_CAP, LearnerProfile  # noqa: E402
 from workbench.learner.stats import StatsAggregator  # noqa: E402
@@ -434,6 +436,26 @@ class LevelCurveTests(unittest.TestCase):
         self.assertEqual(progress["progress"], 1.0)
         self.assertEqual(progress["xp_to_next"], 0)
 
+    def test_every_level_costs_more_than_the_one_before(self):
+        costs = [xp_for_next_level(level) for level in range(1, 60)]
+        self.assertEqual(costs[0], xp_for_level(2) - xp_for_level(1))
+        for previous, current in zip(costs, costs[1:]):
+            self.assertGreater(current, previous)
+        self.assertEqual(xp_for_next_level(MAX_LEVEL), 0)
+
+    def test_curve_migration_keeps_the_level_and_its_progress(self):
+        def previous_threshold(level: int) -> int:
+            return 0 if level <= 1 else int(round(15.0 * (level - 1) ** 1.4))
+
+        for xp in (0, 15, 40, 120, 326, 2000, 20000):
+            level = 1
+            while level < MAX_LEVEL and previous_threshold(level + 1) <= xp:
+                level += 1
+            migrated = migrate_xp_to_current_curve(xp)
+            self.assertEqual(level_for_xp(migrated), level)
+            self.assertGreaterEqual(migrated, xp_for_level(level))
+            self.assertLess(migrated, xp_for_level(level + 1))
+
     def test_level_progress_reports_xp_to_next_level(self):
         progress = level_progress(xp_for_level(5) + 1)
         self.assertEqual(progress["level"], 5)
@@ -581,13 +603,13 @@ class XpLedgerTests(unittest.TestCase):
             first = profile.apply_events(
                 [{"key": "exercise:a:1", "source": "exercise_first_correct"}]
             )
-            self.assertEqual(first["awards"][0]["granted"], 2)
-            self.assertEqual(profile.xp(), 2)
+            self.assertEqual(first["awards"][0]["granted"], 3)
+            self.assertEqual(profile.xp(), 3)
             duplicate = profile.apply_events(
                 [{"key": "exercise:a:1", "source": "exercise_first_correct"}]
             )
             self.assertEqual(duplicate["awards"], [])
-            self.assertEqual(profile.xp(), 2)
+            self.assertEqual(profile.xp(), 3)
 
             capped = profile.apply_events(
                 [
@@ -595,12 +617,12 @@ class XpLedgerTests(unittest.TestCase):
                     for index in range(2, 40)
                 ]
             )
-            self.assertEqual(sum(award["granted"] for award in capped["awards"]), 28)
-            self.assertEqual(profile.day_totals()["sources"]["exercise_first_correct"], 30)
+            self.assertEqual(sum(award["granted"] for award in capped["awards"]), 42)
+            self.assertEqual(profile.day_totals()["sources"]["exercise_first_correct"], 45)
 
             overflow = profile.apply_events(
                 [
-                    {"key": f"article:{index}", "source": "article_complete", "amount": 30}
+                    {"key": f"article:{index}", "source": "article_complete", "amount": 60}
                     for index in range(10)
                 ]
             )
@@ -609,9 +631,11 @@ class XpLedgerTests(unittest.TestCase):
                 for award in overflow["awards"]
                 if award["source"] == "article_complete"
             ]
-            self.assertEqual(sum(award["granted"] for award in article_awards), 120)
-            self.assertFalse(any(award["capped"] for award in article_awards[:4]))
-            self.assertTrue(all(award["capped"] for award in article_awards[4:]))
+            self.assertEqual(
+                sum(award["granted"] for award in article_awards), DAILY_XP_CAP - 45
+            )
+            self.assertFalse(any(award["capped"] for award in article_awards[:5]))
+            self.assertTrue(all(award["capped"] for award in article_awards[5:]))
             self.assertEqual(profile.day_totals()["total"], DAILY_XP_CAP)
             self.assertEqual(profile.view()["today"]["remaining"], 0)
 
@@ -654,7 +678,7 @@ class XpLedgerTests(unittest.TestCase):
             profile.apply_events([{"key": "review:1", "source": "review"}])
             view = profile.view()
             self.assertEqual(view["level"]["max_level"], MAX_LEVEL)
-            self.assertEqual(view["today"]["earned"], 2)
+            self.assertEqual(view["today"]["earned"], 3)
             self.assertEqual(view["today"]["cap"], DAILY_XP_CAP)
             self.assertEqual(view["rules"]["daily_cap"], DAILY_XP_CAP)
             self.assertIn("exercise_first_correct", view["rules"]["sources"])
@@ -663,8 +687,37 @@ class XpLedgerTests(unittest.TestCase):
             self.assertNotIn("transitions", view)
             history = profile.xp_history(3)
             self.assertEqual(len(history), 3)
-            self.assertEqual(history[-1]["xp"], 2)
+            self.assertEqual(history[-1]["xp"], 3)
             self.assertEqual(history[0]["xp"], 0)
+
+    def test_collection_sources_pay_xp_once_per_item(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = LearnerProfile(Path(temporary))
+            result = profile.apply_events(
+                [
+                    {"key": "vocab:term", "source": "vocab_collect"},
+                    {"key": "pattern:1", "source": "pattern_collect"},
+                    {"key": "annotation:1", "source": "annotation_create"},
+                    {"key": "qa:1", "source": "qa_ask"},
+                ]
+            )
+            self.assertEqual(
+                [award["granted"] for award in result["awards"]], [3, 5, 4, 5]
+            )
+            again = profile.apply_events(
+                [{"key": "vocab:term", "source": "vocab_collect"}]
+            )
+            self.assertEqual(again["awards"], [])
+            self.assertEqual(profile.xp(), 17)
+
+    def test_profile_saved_on_the_previous_curve_keeps_its_level(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._stored_profile(root, version=2, xp=326)
+            profile = LearnerProfile(root)
+            self.assertEqual(profile.level(), 10)
+            self.assertGreaterEqual(profile.xp(), xp_for_level(10))
+            self.assertLess(profile.xp(), xp_for_level(11))
 
     def test_legacy_hidden_score_profile_migrates_to_levels_with_a_backup(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -696,7 +749,7 @@ class XpLedgerTests(unittest.TestCase):
             )
             for key in ("history", "last_exam_at", "protection_until", "demotion_watch", "rank"):
                 self.assertNotIn(key, stored)
-            self.assertEqual(stored["version"], 2)
+            self.assertEqual(stored["version"], 3)
             self.assertEqual(
                 json.loads(backup_path.read_text(encoding="utf-8")), backup
             )

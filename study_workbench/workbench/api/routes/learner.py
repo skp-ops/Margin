@@ -22,7 +22,7 @@ from workbench.app.services import (
 )
 from workbench.app.workspace import configure_library
 from workbench.api.http import Response, handled_response, json_response
-from workbench.core.common import utc_date
+from workbench.core.common import utc_date, utc_now
 from workbench.learner.dashboard import (
     article_with_difficulty,
     dashboard_overview,
@@ -75,6 +75,19 @@ def _public_xp(result: Any) -> dict:
     if payload["changed"] and result.get("profile"):
         payload["profile"] = result["profile"]
     return payload
+
+
+def _collect_event(source: str, record: Any, body: dict | None = None) -> dict:
+    """One XP event per collected item, keyed so re-collecting never pays twice."""
+    identity = ""
+    if isinstance(record, dict):
+        identity = str(
+            record.get("id") or record.get("term") or record.get("pattern") or ""
+        )
+    if not identity and isinstance(body, dict):
+        identity = str(body.get("term") or body.get("pattern") or "")
+    key = f"{source}:{identity.strip().lower()}" if identity else f"{source}:{utc_now()}"
+    return {"key": key, "source": source}
 
 
 
@@ -320,7 +333,11 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: AppCon
         return json_response(200, ctx.learning_state.migrate_local(body))
     if path == "/api/notebook/items":
         item = ctx.notebook.add_item(body)
-        return json_response(201, {"item": item, "summary": ctx.notebook.summary()})
+        xp = apply_xp_events(ctx, [_collect_event("vocab_collect", item, body)])
+        return json_response(
+            201,
+            {"item": item, "summary": ctx.notebook.summary(), "xp": _public_xp(xp)},
+        )
     if path == "/api/notebook/items/remove-batch":
         terms = body.get("terms")
         if not isinstance(terms, list) or not terms:
@@ -358,12 +375,20 @@ def _post_learning_and_notebook(handler: Any, path: str, body: dict, ctx: AppCon
             }
         )
         ctx.stats.record_activity({"vocab_saved": 1})
+        xp = apply_xp_events(ctx, [_collect_event("vocab_collect", item, {"term": term})])
         return json_response(
             201,
-            {"item": item, "dictionary": entry, "summary": ctx.notebook.summary()},
+            {
+                "item": item,
+                "dictionary": entry,
+                "summary": ctx.notebook.summary(),
+                "xp": _public_xp(xp),
+            },
         )
     if path == "/api/notebook/patterns":
-        return json_response(201, {"pattern": ctx.notebook.add_pattern(body)})
+        pattern = ctx.notebook.add_pattern(body)
+        xp = apply_xp_events(ctx, [_collect_event("pattern_collect", pattern, body)])
+        return json_response(201, {"pattern": pattern, "xp": _public_xp(xp)})
     if path.startswith("/api/notebook/patterns/") and path.endswith("/attempts"):
         pattern_id = path[len("/api/notebook/patterns/") : -len("/attempts")].strip("/")
         if not pattern_id or "/" in pattern_id:
