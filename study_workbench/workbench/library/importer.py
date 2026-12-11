@@ -20,6 +20,7 @@ from workbench.core.common import text_value as _text, utc_now as _now
 from typing import Callable  # noqa: F401 - injected estimator type
 from workbench.core.persistence import atomic_write_json
 from workbench.library.store import StudyLibrary
+from workbench.llm.limits import MAX_ARTICLE_CHARS
 
 
 MAX_URL_BYTES = 10 * 1024 * 1024
@@ -43,15 +44,22 @@ from workbench.core.text import word_count as _word_count
 
 
 def _empty_chain() -> list[dict]:
+    """Placeholder model chain for import preview cost estimates.
+
+    The preview request carries no user model config, so the estimate uses
+    neutral default prices; the caller's disclaimer already marks the number
+    as heuristic. The API key is a non-empty placeholder so chain
+    normalization does not reject the request before pricing (spec 8.2#2).
+    """
     return [
         {
             "model_id": "import-estimate",
             "base_url": "https://import-estimate.invalid/v1",
             "model": "estimate-only",
             "api_mode": "chat",
-            "api_key": "",
-            "input_price_per_million": 0.0,
-            "output_price_per_million": 0.0,
+            "api_key": "import-estimate",
+            "input_price_per_million": 2.0,
+            "output_price_per_million": 8.0,
             "currency": "USD",
         }
     ]
@@ -72,7 +80,12 @@ def _estimate_cost(text: str, title: str = "", source: str = "", estimator=None)
             fallback_limit=0,
             max_attempts=1,
         )
-        return round(float(estimate.get("cost") or 0), 8)
+        currencies = estimate.get("currencies") if isinstance(estimate, dict) else {}
+        total = 0.0
+        for values in (currencies or {}).values():
+            if isinstance(values, dict):
+                total += float(values.get("maximum") or 0)
+        return round(total, 8)
     except Exception:
         return 0.0
 
@@ -235,6 +248,8 @@ class ImportService:
         articles = self._epub_articles(path)
         if selection == "single" and articles:
             articles = articles[:1]
+        elif selection == "merged" and articles:
+            articles = [self._merge_epub_articles(articles, path.stem)]
         previews = []
         duplicate_count = 0
         for article in articles:
@@ -253,6 +268,7 @@ class ImportService:
                         article.get("body") or "",
                         article.get("title") or "",
                         article.get("source") or "",
+                        self._estimator,
                     ),
                     "staged": False,
                 }
@@ -276,6 +292,39 @@ class ImportService:
             "created_at": _now(),
         }
         return self._store_record(record)
+
+    def _merge_epub_articles(self, articles: list[dict], book_title: str) -> dict:
+        """Merge every chapter into one body with heading lines (spec 2.12).
+
+        Chapter titles stay as Markdown heading lines so the segment planner
+        recognizes them as section boundaries. The merged body is capped at
+        :data:`MAX_ARTICLE_CHARS`; the merge is not subject to the 50-chapter
+        cap.
+        """
+        parts: list[str] = []
+        for article in articles:
+            title = _text(article.get("title") or "")
+            body = _text(article.get("body") or "")
+            if not body:
+                continue
+            if title:
+                parts.append(f"## {title}\n\n{body}")
+            else:
+                parts.append(body)
+        merged = "\n\n".join(parts)
+        truncated = False
+        if len(merged) > MAX_ARTICLE_CHARS:
+            merged = merged[:MAX_ARTICLE_CHARS]
+            truncated = True
+        return {
+            "article_index": 0,
+            "title": book_title or (articles[0].get("title") if articles else ""),
+            "source": _text((articles[0].get("source") if articles else "") or book_title),
+            "body": merged,
+            "merged": True,
+            "chapter_count": len(articles),
+            "merged_truncated": truncated,
+        }
 
     def _epub_articles(self, path: Path) -> list[dict]:
         try:
@@ -396,7 +445,7 @@ class ImportService:
         for row in articles:
             row["word_count"] = _word_count(row["body"])
             row["estimated_model_cost"] = _estimate_cost(
-                row["body"], row["title"], row["source"]
+                row["body"], row["title"], row["source"], self._estimator
             )
         return self._store_record(
             {

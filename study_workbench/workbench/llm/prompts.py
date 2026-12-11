@@ -23,7 +23,7 @@ import re
 from workbench.llm.focus import build_focus_hint
 
 
-PROMPT_VERSION = "english-periodical-study-workbench-v3"
+PROMPT_VERSION = "english-periodical-study-workbench-v4"
 
 
 ANALYSIS_DEPTHS = ("basic", "standard", "advanced")

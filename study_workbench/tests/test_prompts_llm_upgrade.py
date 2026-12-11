@@ -123,7 +123,12 @@ class ExerciseCountContractTests(unittest.TestCase):
         self.assertEqual(MAX_EXERCISE_COUNT, 40)
         self.assertEqual(DEFAULT_EXERCISE_COUNT, 14)
         self.assertEqual(DEFAULT_ANALYSIS_DEPTH, "standard")
-        self.assertEqual(PROMPT_VERSION, "english-periodical-study-workbench-v3")
+        # The version number itself is bumped by the feature stages (A1-A3 keep
+        # v3; segmented analysis bumps it to v4), so only pin the stable prefix.
+        self.assertRegex(
+            PROMPT_VERSION,
+            r"^english-periodical-study-workbench-v\d+$",
+        )
 
     def test_none_and_blank_fall_back_to_depth_default(self):
         self.assertEqual(normalize_exercise_count(None), DEFAULT_EXERCISE_COUNT)
@@ -337,12 +342,18 @@ class EstimateAndAnalyzeCountTests(unittest.TestCase):
         short = estimate_article_request(ARTICLE, chain, exercise_level="medium")
         long_text = " ".join(["analysis"] * 1800)
         long = estimate_article_request(long_text, chain, exercise_level="medium")
+        self.assertEqual(short["analysis_mode"], "single")
         self.assertEqual(long["exercise_count_min"], 14)
         self.assertEqual(long["exercise_count_max"], 22)
-        self.assertGreater(
-            long["estimated_output_tokens_min"],
-            short["estimated_output_tokens_min"],
+        # A 1800-word article no longer fits one default call, so the estimate
+        # plans a segmented run; per-segment output budgets are much smaller
+        # than a single-call budget for the whole article.
+        self.assertEqual(long["analysis_mode"], "segmented")
+        self.assertGreaterEqual(
+            long["estimated_calls_max"],
+            long["estimated_calls_expected"],
         )
+        self.assertGreaterEqual(len(long["segment_plan"]["segments"]), 1)
 
     def test_estimate_precise_mode_keeps_integer_count_and_min_max(self):
         chain = [api_config()]
@@ -397,31 +408,37 @@ class OutputLimitRecoveryTests(unittest.TestCase):
         self.assertTrue(any("自动提升" in warning for warning in warnings))
 
     def test_no_retry_when_model_already_at_ceiling(self):
+        # At the model ceiling the single-call path converts to segmented mode
+        # (spec 2.4 runtime fallback); the segment calls still truncate, the
+        # recursive halving gives up after two levels, and the final error
+        # names the failing segment.
         config = api_config(max_tokens=16_000, model_max_tokens=16_000)
         with patch("workbench.llm.analyze.call_model", side_effect=truncation_error()) as mocked:
             with self.assertRaises(ModelError) as caught:
                 analyze_article(ARTICLE, config)
-        self.assertEqual(mocked.call_count, 1)
+        self.assertEqual(mocked.call_count, 4)
         self.assertEqual(caught.exception.kind, "output_limit")
-        self.assertIn("单次最大输出 tokens", str(caught.exception))
-        self.assertIn("设置 → 模型中心 → 大模型上下文与输出", str(caught.exception))
+        self.assertIn("第 1 段解析失败", str(caught.exception))
 
-    def test_second_output_limit_raises_actionable_message_and_merges_usage(self):
+    def test_second_output_limit_converts_to_segmented_mode(self):
         first = truncation_error(input_tokens=100, output_tokens=16_000)
         second = truncation_error(input_tokens=100, output_tokens=32_000)
-        with patch("workbench.llm.analyze.call_model", side_effect=[first, second]) as mocked:
-            with self.assertRaises(ModelError) as caught:
-                analyze_article(ARTICLE, api_config())
-        exception = caught.exception
-        self.assertEqual(mocked.call_count, 2)
-        self.assertEqual(exception.kind, "output_limit")
-        message = str(exception)
-        self.assertIn("设置 → 模型中心 → 大模型上下文与输出", message)
-        self.assertIn("单次最大输出 tokens", message)
-        self.assertIn("32000", message)
-        self.assertEqual(exception.calls, 2)
-        self.assertEqual(exception.usage["total_tokens"], 48_200)
-        self.assertEqual(exception.usage["output_tokens"], 48_000)
+        raw = json.dumps(sample_study(), ensure_ascii=False)
+        with patch(
+            "workbench.llm.analyze.call_model",
+            side_effect=[first, second, raw],
+        ) as mocked, patch(
+            "workbench.llm.merge.call_model",
+            return_value=raw,
+        ) as meta_mocked:
+            data, warnings, meta = analyze_article(ARTICLE, api_config())
+        self.assertEqual(data["meta"]["title_en"], "A test article")
+        self.assertEqual(meta["analysis_mode"], "segmented")
+        self.assertTrue(any("自动转为分段解析" in w for w in warnings), warnings)
+        # Single call, escalated retry, one segment call; the meta synthesis
+        # goes through the merge module's own transport import.
+        self.assertEqual(mocked.call_count, 3)
+        self.assertTrue(meta_mocked.called)
 
     def test_normal_path_is_not_retried(self):
         raw = json.dumps(sample_study(), ensure_ascii=False)

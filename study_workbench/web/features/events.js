@@ -113,6 +113,28 @@
       }
     });
     $("#jobsList").addEventListener("click", async (event) => {
+      const cancelButton = event.target.closest("[data-cancel-job-id]");
+      if (cancelButton) {
+        cancelButton.disabled = true;
+        try {
+          await cancelAnalysisJob(cancelButton.dataset.cancelJobId);
+        } catch (error) {
+          cancelButton.disabled = false;
+          showToast("取消失败", error.message, "error");
+        }
+        return;
+      }
+      const resumeButton = event.target.closest("[data-resume-job-id]");
+      if (resumeButton) {
+        resumeButton.disabled = true;
+        try {
+          await resumeAnalysisJob(resumeButton.dataset.resumeJobId);
+        } catch (error) {
+          resumeButton.disabled = false;
+          showToast("续跑失败", error.message, "error");
+        }
+        return;
+      }
       const loadButton = event.target.closest("[data-load-job-details]");
       if (loadButton) {
         loadButton.disabled = true;
@@ -167,14 +189,22 @@
       }
       const retryButton = event.target.closest("[data-retry-job-id]");
       if (retryButton) {
+        const retryJob = state.jobs.find(
+          (item) => item.id === retryButton.dataset.retryJobId
+        );
         retryButton.disabled = true;
         try {
-          const payload = await requestJSON(
-            `/api/analyze-jobs/${encodeURIComponent(retryButton.dataset.retryJobId)}/retry`,
-            { method: "POST", body: JSON.stringify({ models: modelChainForTask() }) }
-          );
-          await processJobSnapshot({ jobs: payload.jobs, batches: state.batches }, { notify: false });
-          showToast("已重新加入队列", "任务会按当前模型链重新执行。", "success");
+          if (retryJob?.analysis_mode === "segmented" && retryJob.raw_input_saved) {
+            // 分段任务已保留断点：重试复用断点续跑，而不是从头重新执行。
+            await resumeAnalysisJob(retryJob.id);
+          } else {
+            const payload = await requestJSON(
+              `/api/analyze-jobs/${encodeURIComponent(retryButton.dataset.retryJobId)}/retry`,
+              { method: "POST", body: JSON.stringify({ models: modelChainForTask() }) }
+            );
+            await processJobSnapshot({ jobs: payload.jobs, batches: state.batches }, { notify: false });
+            showToast("已重新加入队列", "任务会按当前模型链重新执行。", "success");
+          }
         } catch (error) {
           retryButton.disabled = false;
           showToast("重试失败", error.message, "error");

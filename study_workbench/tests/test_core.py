@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import gc
 import json
+import re
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -26,7 +28,7 @@ from workbench.llm.client import (
 )
 from workbench.jobs.analysis import AnalysisJobManager  # noqa: E402
 from workbench.jobs.batches import BatchManager  # noqa: E402
-from workbench.core.persistence import UsageLedger  # noqa: E402
+from workbench.core.persistence import UsageLedger, atomic_write_json  # noqa: E402
 
 
 def sample_study() -> dict:
@@ -257,7 +259,7 @@ class NormalizationTests(unittest.TestCase):
             "api_key": "fake",
             "model": "fake-model",
             "api_mode": "chat",
-            "max_tokens": 1000,
+            "max_tokens": 16000,
             "timeout_seconds": 30,
         }
         article = "This is a complete sentence. " * 20
@@ -274,7 +276,7 @@ class NormalizationTests(unittest.TestCase):
             "api_key": "fake",
             "model": "fake-model",
             "api_mode": "chat",
-            "max_tokens": 1000,
+            "max_tokens": 16000,
             "timeout_seconds": 30,
             "auto_repair_json": True,
         }
@@ -292,7 +294,7 @@ class NormalizationTests(unittest.TestCase):
             "api_key": "fake",
             "model": "fake-model",
             "api_mode": "chat",
-            "max_tokens": 1000,
+            "max_tokens": 16000,
             "timeout_seconds": 30,
             "auto_repair_json": True,
         }
@@ -309,7 +311,7 @@ class NormalizationTests(unittest.TestCase):
                 "base_url": "https://example.invalid/v1",
                 "api_key": "primary",
                 "model": "primary-model",
-                "max_tokens": 1000,
+                "max_tokens": 16000,
                 "timeout_seconds": 30,
                 "auto_repair_json": False,
             },
@@ -317,7 +319,7 @@ class NormalizationTests(unittest.TestCase):
                 "base_url": "https://example.invalid/v1",
                 "api_key": "backup",
                 "model": "backup-model",
-                "max_tokens": 1000,
+                "max_tokens": 16000,
                 "timeout_seconds": 30,
                 "auto_repair_json": False,
             },
@@ -348,7 +350,7 @@ class NormalizationTests(unittest.TestCase):
             "base_url": "https://example.invalid/v1",
             "api_key": "fake",
             "model": "repair-model",
-            "max_tokens": 1000,
+            "max_tokens": 16000,
             "timeout_seconds": 30,
             "auto_repair_json": True,
         }
@@ -369,7 +371,7 @@ class NormalizationTests(unittest.TestCase):
                 "api_key": "primary-secret",
                 "model": "primary-model",
                 "api_mode": "chat",
-                "max_tokens": 1000,
+                "max_tokens": 16000,
                 "timeout_seconds": 30,
             },
             {
@@ -377,7 +379,7 @@ class NormalizationTests(unittest.TestCase):
                 "api_key": "backup-secret",
                 "model": "backup-model",
                 "api_mode": "chat",
-                "max_tokens": 1000,
+                "max_tokens": 16000,
                 "timeout_seconds": 30,
             },
         ]
@@ -403,14 +405,14 @@ class NormalizationTests(unittest.TestCase):
                 "base_url": "https://example.invalid/v1",
                 "api_key": "primary",
                 "model": "primary-model",
-                "max_tokens": 1000,
+                "max_tokens": 16000,
                 "timeout_seconds": 30,
             },
             {
                 "base_url": "https://example.invalid/v1",
                 "api_key": "backup",
                 "model": "backup-model",
-                "max_tokens": 1000,
+                "max_tokens": 16000,
                 "timeout_seconds": 30,
             },
         ]
@@ -449,7 +451,7 @@ class NormalizationTests(unittest.TestCase):
             "base_url": "https://example.invalid/v1",
             "api_key": "fake",
             "model": "repair-model",
-            "max_tokens": 1000,
+            "max_tokens": 16000,
             "timeout_seconds": 30,
             "auto_repair_json": True,
         }
@@ -485,7 +487,7 @@ class NormalizationTests(unittest.TestCase):
             "base_url": "https://example.invalid/v1",
             "api_key": "fake",
             "model": "repair-model",
-            "max_tokens": 1000,
+            "max_tokens": 16000,
             "timeout_seconds": 30,
             "auto_repair_json": True,
         }
@@ -565,6 +567,80 @@ class BackgroundJobTests(unittest.TestCase):
             self.assertNotIn("must-not-leak", json.dumps(manager.list(), ensure_ascii=False))
             self.assertEqual(manager.clear_finished(), 1)
             self.assertEqual(manager.list(), [])
+
+    def test_submit_with_resume_from_restores_source_text_from_checkpoints(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            study_dir = root / "data" / "studies"
+            checkpoints_root = root / "segments"
+            job_id = "resumejob01"
+            plan_dir = checkpoints_root / job_id
+            plan_dir.mkdir(parents=True)
+            atomic_write_json(
+                plan_dir / "plan.json",
+                {
+                    "plan_hash": "sha256:abc",
+                    "plan": {"mode": "segmented", "total": 2},
+                    "blocks": [
+                        "First block of the article text, long enough for analysis.",
+                        "Second block with more sentences and content.",
+                    ],
+                },
+            )
+            manager = AnalysisJobManager(checkpoints_root=checkpoints_root)
+            manager.pause()
+            api_config = {
+                "base_url": "https://example.invalid/v1",
+                "api_key": "k",
+                "model": "fake-model",
+                "api_mode": "chat",
+                "max_tokens": 16000,
+                "timeout_seconds": 30,
+            }
+            library = StudyLibrary(root, study_dir, [study_dir])
+            submitted = manager.submit(
+                article_text="",
+                title_hint="",
+                source_hint="",
+                focus="",
+                api_config=api_config,
+                library=library,
+                save_raw_input=False,
+                resume_from=job_id,
+            )
+            internal = manager._jobs[submitted["id"]]
+            self.assertTrue(submitted["raw_input_saved"])
+            self.assertTrue(
+                internal["_article_text"].startswith("First block")
+            )
+            self.assertEqual(internal["_resume_from"], str(plan_dir.resolve()))
+            manager.cancel_queued(job_id=submitted["id"])
+
+    def test_submit_with_unknown_resume_from_raises(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            study_dir = root / "data" / "studies"
+            manager = AnalysisJobManager(checkpoints_root=root / "segments")
+            manager.pause()
+            api_config = {
+                "base_url": "https://example.invalid/v1",
+                "api_key": "k",
+                "model": "fake-model",
+                "api_mode": "chat",
+                "max_tokens": 16000,
+                "timeout_seconds": 30,
+            }
+            library = StudyLibrary(root, study_dir, [study_dir])
+            with self.assertRaises(ModelError):
+                manager.submit(
+                    article_text="",
+                    title_hint="",
+                    source_hint="",
+                    focus="",
+                    api_config=api_config,
+                    library=library,
+                    resume_from="missing01",
+                )
 
     def test_finished_job_persistence_contains_usage_but_not_api_key(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -767,6 +843,219 @@ class BackgroundJobTests(unittest.TestCase):
             # Let the background worker flush its final job snapshot before
             # TemporaryDirectory deletes the folder on Windows.
             time.sleep(0.2)
+
+    def test_segmented_job_resumes_only_missing_segments(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = StudyLibrary(root, root / "data" / "studies", [root / "data" / "studies"])
+            checkpoints_root = root / "data" / "jobs" / "segments"
+            manager = AnalysisJobManager(checkpoints_root=checkpoints_root)
+            api_config = {
+                "base_url": "https://example.invalid/v1",
+                "api_key": "fake",
+                "model": "seg-model",
+                "api_mode": "chat",
+                "max_tokens": 256,
+                "timeout_seconds": 30,
+                "auto_repair_json": True,
+            }
+            article = "\n\n".join(
+                " ".join(f"word{index}" for index in range(80))
+                for _ in range(3)
+            )
+            state = {"segment_calls": 0, "fail_at": 2, "fail_done": False}
+            stages = []
+
+            def fake_call(config, messages, **kwargs):
+                system = str((messages or [{}])[0].get("content") or "")
+                user = str((messages or [{}, {}])[-1].get("content") or "")
+                if "ONE SEGMENT" in system:
+                    state["segment_calls"] += 1
+                    if not state["fail_done"] and state["segment_calls"] == state["fail_at"]:
+                        state["fail_done"] = True
+                        raise ModelError("模拟分段失败", 502, kind="server")
+                    match = re.search(r"\[B1\]\s*(.*?)(?=\n\n\[B2\]|\n*</SEGMENT>)", user, re.DOTALL)
+                    block = match.group(1).strip() if match else "source"
+                    return json.dumps(
+                        {
+                            "segment": {"index": 1, "total": 3, "word_count": 156},
+                            "segment_summary": "本段摘要。",
+                            "key_terms": ["term"],
+                            "paragraphs": [
+                                {
+                                    "index": 1,
+                                    "topic": "主题",
+                                    "reading_note": "",
+                                    "en": block,
+                                    "cn": "中文译文",
+                                    "vocab": [],
+                                    "short_sentences": [],
+                                    "grammar": [],
+                                    "exercises": [],
+                                    "c2e_practice": [],
+                                }
+                            ],
+                            "exercises": [],
+                        },
+                        ensure_ascii=False,
+                    )
+                if "overview of a long text" in system:
+                    return json.dumps(
+                        {
+                            "meta": {
+                                "title_en": "Segmented book",
+                                "title_cn": "分段书",
+                                "source": "Test",
+                                "difficulty": "外刊进阶 / C1",
+                                "category": "Testing",
+                                "background": "",
+                                "reading_question": "整篇在讲什么？",
+                                "argument_map": [{"label": "一", "text": "第一步。"}],
+                            },
+                            "vocab_summary": {"notes": "整体词汇。"},
+                        },
+                        ensure_ascii=False,
+                    )
+                return "{}"
+
+            with patch("workbench.llm.analyze.call_model", side_effect=fake_call), patch(
+                "workbench.llm.merge.call_model", side_effect=fake_call
+            ):
+                submitted = manager.submit(
+                    article_text=article,
+                    title_hint="Segmented resume",
+                    source_hint="",
+                    focus="",
+                    exercise_count=8,
+                    api_config=api_config,
+                    library=library,
+                    save_raw_input=True,
+                )
+                deadline = time.time() + 5
+                first = submitted
+                while time.time() < deadline:
+                    first = manager.get(submitted["id"]) or submitted
+                    if first["status"] in {"failed", "completed", "canceled"}:
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(first["status"], "failed")
+                self.assertIn("第 2 段解析失败", first["error"])
+                first_calls = state["segment_calls"]
+                state["segment_calls"] = 0
+                retried = manager.retry(submitted["id"], api_config=api_config, library=library)
+                deadline = time.time() + 5
+                result = retried
+                while time.time() < deadline:
+                    result = manager.get(retried["id"]) or retried
+                    if result["status"] in {"completed", "failed", "canceled"}:
+                        break
+                    time.sleep(0.02)
+                    stages.append(result["stage"])
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(result["analysis_mode"], "segmented")
+                self.assertEqual(first_calls, 2)
+                self.assertEqual(state["segment_calls"], 2)
+                self.assertTrue(any("分段解析" in stage for stage in stages))
+                saved, _entry = library.read(result["article"]["id"])
+                self.assertEqual(len(saved["paragraphs"]), 3)
+
+    def test_running_segmented_job_can_be_cancelled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = StudyLibrary(root, root / "data" / "studies", [root / "data" / "studies"])
+            checkpoints_root = root / "data" / "jobs" / "segments"
+            manager = AnalysisJobManager(checkpoints_root=checkpoints_root)
+            api_config = {
+                "base_url": "https://example.invalid/v1",
+                "api_key": "fake",
+                "model": "cancel-model",
+                "api_mode": "chat",
+                "max_tokens": 256,
+                "timeout_seconds": 30,
+                "auto_repair_json": True,
+            }
+            article = "\n\n".join(
+                " ".join(f"word{index}" for index in range(80))
+                for _ in range(3)
+            )
+            release = threading.Event()
+            stages = []
+
+            def fake_call(config, messages, **kwargs):
+                system = str((messages or [{}])[0].get("content") or "")
+                user = str((messages or [{}, {}])[-1].get("content") or "")
+                if "ONE SEGMENT" in system:
+                    match = re.search(r"Segment (\d+) of (\d+)", user)
+                    segment_number = int(match.group(1)) if match else 1
+                    if segment_number == 2:
+                        release.wait(timeout=10)
+                    match = re.search(r"\[B1\]\s*(.*?)(?=\n\n\[B2\]|\n*</SEGMENT>)", user, re.DOTALL)
+                    block = match.group(1).strip() if match else "source"
+                    return json.dumps(
+                        {
+                            "segment": {"index": 1, "total": 3, "word_count": 156},
+                            "segment_summary": "本段摘要。",
+                            "key_terms": ["term"],
+                            "paragraphs": [
+                                {
+                                    "index": 1,
+                                    "topic": "主题",
+                                    "reading_note": "",
+                                    "en": block,
+                                    "cn": "中文译文",
+                                    "vocab": [],
+                                    "short_sentences": [],
+                                    "grammar": [],
+                                    "exercises": [],
+                                    "c2e_practice": [],
+                                }
+                            ],
+                            "exercises": [],
+                        },
+                        ensure_ascii=False,
+                    )
+                return "{}"
+
+            with patch("workbench.llm.analyze.call_model", side_effect=fake_call), patch(
+                "workbench.llm.merge.call_model", side_effect=fake_call
+            ):
+                submitted = manager.submit(
+                    article_text=article,
+                    title_hint="Segmented cancel",
+                    source_hint="",
+                    focus="",
+                    exercise_count=8,
+                    api_config=api_config,
+                    library=library,
+                    save_raw_input=True,
+                )
+                deadline = time.time() + 5
+                while time.time() < deadline:
+                    job = manager.get(submitted["id"]) or submitted
+                    stages.append(job["stage"])
+                    progress = job.get("segment_progress") or {}
+                    if progress.get("completed", 0) >= 1:
+                        break
+                    time.sleep(0.02)
+                cancelled = manager.cancel(submitted["id"])
+                self.assertEqual(cancelled["status"], "running")
+                release.set()
+                deadline = time.time() + 5
+                job = cancelled
+                while time.time() < deadline:
+                    job = manager.get(submitted["id"]) or cancelled
+                    if job["status"] in {"canceled", "failed", "completed"}:
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(job["status"], "canceled")
+                self.assertIn("断点已保留", job["stage"])
+                self.assertTrue(any("分段解析" in stage for stage in stages))
+                checkpoint_dir = checkpoints_root / submitted["id"]
+                self.assertTrue((checkpoint_dir / "plan.json").exists())
+                self.assertTrue(list(checkpoint_dir.glob("seg-*.json")))
+                # Clearing finished jobs also deletes the checkpoints (spec 2.10).
+                manager.clear_finished()
+                self.assertFalse(checkpoint_dir.exists())
 
     def test_legacy_exam_jobs_are_dropped_when_persisted_jobs_load(self):
         with tempfile.TemporaryDirectory() as temporary:

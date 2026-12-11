@@ -1409,12 +1409,20 @@
               <div><span>最多调用</span><strong>—</strong></div>
             </div>
             <p class="option-help" id="analysisEstimateNote">填写文章后实时估算，不代表实际账单。</p>
+            <div class="segmented-notice" id="analysisSegmentedNotice" hidden>
+              <span id="analysisSegmentedNoticeText"></span>
+              <button type="button" class="segmented-notice-link" data-open-api-settings
+                      aria-label="前往设置调整单次最大输出 tokens">调整设置</button>
+            </div>
           </div>
 
           <label class="inline-check compact-check">
             <input id="analysisSaveRawInput" type="checkbox">
             <span><strong>保存本次原始文章输入</strong><small>仅在本机数据目录保留，默认关闭。</small></span>
           </label>
+          <p class="option-help save-raw-reason" id="analysisSaveRawInputReason" hidden>
+            分段任务需要保存原文才能断点续跑。
+          </p>
 
         </aside>
       </div>
@@ -1641,6 +1649,35 @@
                 <div><span>当前默认</span><strong id="studyDefaultsPreview">标准解析 · 「中」档练习</strong></div>
                 <p>新建精读和批量导入会带入这组默认值，不会覆盖已经手工调整的当前表单。</p>
               </div>
+              <section class="settings-subsection segmented-settings-subsection"
+                       aria-labelledby="segmentedDefaultsHeading">
+                <div class="settings-subsection-heading">
+                  <span class="section-kicker">LONG TEXT · SEGMENTED</span>
+                  <h4 id="segmentedDefaultsHeading">长文与分段</h4>
+                  <p>超长文章会自动拆成多段逐段解析；以下为分段解析的固定边界与保留策略。</p>
+                </div>
+                <div class="settings-field-grid">
+                  <div class="field">
+                    <span>分段上限</span>
+                    <strong class="settings-static-value">240 段</strong>
+                    <small>单篇文章最多拆成 240 段，超出时会自动调整每段长度。</small>
+                  </div>
+                  <div class="field">
+                    <span>并行度 <small>高级</small></span>
+                    <select id="maxParallelSegments" aria-label="分段并行度">
+                      <option value="1">1 段（串行 · 默认）</option>
+                      <option value="2">2 段并行</option>
+                      <option value="3">3 段并行</option>
+                    </select>
+                    <small>并行解析更快，但更容易触发模型供应商限流。</small>
+                  </div>
+                  <div class="field">
+                    <span>断点保留天数</span>
+                    <strong class="settings-static-value">7 天</strong>
+                    <small>任务完成 7 天后自动清理断点；“清除已结束任务”会立即删除。</small>
+                  </div>
+                </div>
+              </section>
             </section>
 
             <section class="settings-panel" id="settingsModels" role="tabpanel"
@@ -2047,10 +2084,26 @@
             <button class="secondary-button" id="chooseEpubFile" type="button">选择文件…</button>
           </div>
         </label>
-        <label class="inline-check">
-          <input id="sourceImportWholeBook" type="checkbox" checked>
-          <span><strong>导入整本书</strong><small>取消勾选时只预览第一篇。</small></span>
-        </label>
+        <fieldset class="epub-selection-field">
+          <legend>导入范围</legend>
+          <div class="epub-selection-options" id="epubSelectionOptions">
+            <label class="inline-check">
+              <input type="radio" name="epubSelection" value="single">
+              <span><strong>仅第一篇</strong><small>只预览并导入第一篇。</small></span>
+            </label>
+            <label class="inline-check">
+              <input type="radio" name="epubSelection" value="all" checked>
+              <span><strong>整本书</strong><small>每章独立成篇，逐篇解析。</small></span>
+            </label>
+            <label class="inline-check">
+              <input type="radio" name="epubSelection" value="merged">
+              <span><strong>合并为一篇</strong><small>所有章节按顺序拼成一篇超长精读。</small></span>
+            </label>
+          </div>
+          <p class="option-help epub-merged-hint" id="epubMergedHint" hidden>
+            所有章节将按顺序合并为一篇超长精读（分段解析）。
+          </p>
+        </fieldset>
       </div>
       <div class="source-import-panel" data-import-panel="rss" hidden>
         <label class="field"><span>RSS 地址</span><input id="sourceImportRssUrl" type="url" placeholder="https://example.com/feed.xml"></label>

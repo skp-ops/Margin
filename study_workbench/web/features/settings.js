@@ -1,4 +1,22 @@
 /** Settings, model configuration, and cost estimates. */
+  // Segmented long-text analysis preferences. The storage key is fixed by the
+  // interface contract and is not part of STORAGE (defined in core/runtime.js).
+  const MAX_PARALLEL_SEGMENTS_KEY = "periodical_workbench_max_parallel_segments_v1";
+  const MAX_PARALLEL_SEGMENTS_DEFAULT = 1;
+  const MAX_PARALLEL_SEGMENTS_MAX = 3;
+
+  function clampMaxParallelSegments(value) {
+    const parsed = Math.round(Number(value));
+    if (!Number.isFinite(parsed)) return MAX_PARALLEL_SEGMENTS_DEFAULT;
+    return Math.max(1, Math.min(MAX_PARALLEL_SEGMENTS_MAX, parsed));
+  }
+
+  window.readMaxParallelSegments = function readMaxParallelSegments() {
+    return clampMaxParallelSegments(
+      state.maxParallelSegments ?? MAX_PARALLEL_SEGMENTS_DEFAULT
+    );
+  }
+
   window.populateModelFields = function populateModelFields(config) {
     const model = config || DEFAULT_CONFIG;
     $("#modelProfileName").value = model.name || "";
@@ -137,6 +155,9 @@
   }
 
   function loadStoredStudyDefaults() {
+    state.maxParallelSegments = clampMaxParallelSegments(
+      Number(safeStorageGet(localStorage, MAX_PARALLEL_SEGMENTS_KEY))
+    );
     const storedLevel = safeStorageGet(localStorage, STORAGE.defaultExerciseLevel);
     if (EXERCISE_LEVELS.includes(storedLevel)) {
       state.defaultExerciseLevel = storedLevel;
@@ -308,6 +329,7 @@
       "defaultAnalysisDepth",
       "defaultExerciseLevel",
       "defaultFocusPresets",
+      "maxParallelSegments",
     ],
     settingsModels: [
       "name",
@@ -486,6 +508,9 @@
     $("#defaultAnalysisDepth").value =
       state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
     window.syncExerciseCountPickers();
+    $("#maxParallelSegments").value = String(
+      clampMaxParallelSegments(state.maxParallelSegments)
+    );
     updateStudyDefaultsPreview();
     $("#libraryPathHint").textContent = appConfig.library_dir
       ? `当前文章库：${appConfig.library_dir}`
@@ -552,6 +577,9 @@
         : DEFAULT_ANALYSIS_DEPTH,
       defaultExerciseLevel: readExerciseLevel("settings"),
       defaultFocusPresets: readFocusPresets("settings"),
+      maxParallelSegments: clampMaxParallelSegments(
+        Number($("#maxParallelSegments")?.value)
+      ),
     };
   }
 
@@ -650,6 +678,9 @@
     )
       ? formValues.defaultAnalysisDepth
       : DEFAULT_ANALYSIS_DEPTH;
+    state.maxParallelSegments = clampMaxParallelSegments(
+      formValues.maxParallelSegments
+    );
     safeStorageSet(
       localStorage,
       STORAGE.defaultExerciseLevel,
@@ -664,6 +695,11 @@
       localStorage,
       STORAGE.defaultAnalysisDepth,
       state.defaultAnalysisDepth
+    );
+    safeStorageSet(
+      localStorage,
+      MAX_PARALLEL_SEGMENTS_KEY,
+      String(state.maxParallelSegments)
     );
     window.syncExerciseLevelPickers();
     window.syncFocusPresetGroups();
@@ -923,7 +959,11 @@
         )}解析和「${
           EXERCISE_LEVEL_LABELS[formValues.defaultExerciseLevel] ||
           EXERCISE_LEVEL_LABELS[DEFAULT_EXERCISE_LEVEL]
-        }」档练习。`;
+        }」档练习${
+          clampMaxParallelSegments(formValues.maxParallelSegments) > 1
+            ? `，分段解析并行 ${clampMaxParallelSegments(formValues.maxParallelSegments)} 段`
+            : ""
+        }。`;
       } else if (panelId === "settingsModels") {
         const config = buildSettingsModelConfig(formValues);
         const validationError = settingsModelValidationError(formValues, config);
@@ -1107,10 +1147,51 @@
     return Number.isFinite(count) ? `${count} 道` : "—";
   }
 
+  function renderSegmentedNotice(estimate) {
+    const notice = $("#analysisSegmentedNotice");
+    const text = $("#analysisSegmentedNoticeText");
+    if (!notice || !text) return;
+    const plan = estimate?.segment_plan || {};
+    const total = Number(plan.total) || 0;
+    if (estimate?.analysis_mode !== "segmented" || !total) {
+      notice.hidden = true;
+      return;
+    }
+    const callBudget = Number(plan.call_budget) || 0;
+    const expected = Number(estimate.estimated_calls_expected);
+    const maximum = Number(estimate.estimated_calls_max);
+    const calls =
+      Number.isFinite(expected) && expected > 0
+        ? `${formatNumber(expected)} 次调用${
+            Number.isFinite(maximum) && maximum !== expected
+              ? `（最坏 ${formatNumber(maximum)} 次）`
+              : ""
+          }`
+        : "";
+    text.textContent =
+      `预计分 ${formatNumber(total)} 段调用模型（单次输出上限 ${formatNumber(callBudget)} tokens），` +
+      `预计 ${calls}，预计费用 ${estimateCostText(estimate.currencies)}；` +
+      "分段解析耗时较长，可关闭窗口在后台任务中跟进。" +
+      "提高「单次最大输出 tokens」可减少调用次数。";
+    notice.hidden = false;
+  }
+
+  function syncSaveRawInputForSegments(estimate) {
+    const plan = estimate?.segment_plan || {};
+    const total = Number(plan.total) || 0;
+    const needsCheckpoint = total > 8;
+    const checkbox = $("#analysisSaveRawInput");
+    const reason = $("#analysisSaveRawInputReason");
+    if (needsCheckpoint && checkbox && !checkbox.checked) checkbox.checked = true;
+    if (reason) reason.hidden = !needsCheckpoint;
+  }
+
   window.renderAnalysisEstimate = function renderAnalysisEstimate(estimate) {
     state.analysisEstimate = estimate;
     const container = $("#analysisEstimate");
     if (!container) return;
+    renderSegmentedNotice(estimate);
+    syncSaveRawInputForSegments(estimate);
     if (!estimate) {
       container.innerHTML = `
         <div><span>预计输入</span><strong>—</strong></div>
@@ -1153,6 +1234,7 @@
       focus: $("#analysisFocus").value.trim(),
       fallback_limit: state.route.fallbackLimit,
       max_attempts: state.route.maxAttempts,
+      max_parallel_segments: readMaxParallelSegments(),
     };
     if (includeRawInput) {
       options.save_raw_input = $("#analysisSaveRawInput").checked;
@@ -1346,4 +1428,11 @@
     const next = settingsNavButtons[nextIndex];
     showSettingsPanel(next.dataset.settingsTarget || "");
     next.focus();
+  });
+  $("#maxParallelSegments")?.addEventListener("change", (event) => {
+    // Keep the in-memory value live so submissions right after a change are
+    // correct; persistence follows the shared auto-save flow for the panel.
+    state.maxParallelSegments = clampMaxParallelSegments(
+      Number(event.target.value)
+    );
   });

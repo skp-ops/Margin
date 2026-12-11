@@ -3776,3 +3776,255 @@ test("expanded conversation page keeps a composer, quotes paragraphs, and shows 
   await page.click("#conversationQuoteClear");
   await expect(page.locator("#conversationQuoteBar")).toBeHidden();
 });
+
+test("segmented estimate shows the segment notice and auto-selects raw input saving", async ({ page }) => {
+  await configureBrowserModel(page);
+  await page.route("**/api/estimate", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        estimate: {
+          analysis_mode: "segmented",
+          segment_plan: {
+            total: 40,
+            call_budget: 16000,
+            safe_budget: 12800,
+            segments: [
+              { index: 0, words: 1800, est_output_min: 2000, est_output_max: 5000 },
+            ],
+          },
+          estimated_input_tokens: 160000,
+          estimated_output_tokens_min: 80000,
+          estimated_output_tokens_max: 200000,
+          estimated_calls_expected: 49,
+          estimated_calls_max: 81,
+          estimated_paragraphs: 400,
+          currencies: { USD: { minimum: 0.8, maximum: 2.4 } },
+          exercise_count_min: 20,
+          exercise_count_max: 40,
+        },
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#topbarNewStudy");
+  await page
+    .locator("#articleText")
+    .fill(
+      "This is a complete English article paragraph used for contract testing. ".repeat(12)
+    );
+  const notice = page.locator("#analysisSegmentedNotice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("预计分 40 段调用模型");
+  await expect(notice).toContainText("单次输出上限 16,000 tokens");
+  await expect(notice).toContainText("49 次调用");
+  await expect(notice).toContainText("预计费用 USD");
+  await expect(notice).toContainText("提高「单次最大输出 tokens」可减少调用次数");
+  await expect(notice.getByRole("button")).toHaveAttribute(
+    "aria-label",
+    "前往设置调整单次最大输出 tokens"
+  );
+  await expect(page.locator("#analysisSaveRawInput")).toBeChecked();
+  const reason = page.locator("#analysisSaveRawInputReason");
+  await expect(reason).toBeVisible();
+  await expect(reason).toContainText("分段任务需要保存原文才能断点续跑");
+  // The notice never blocks submission: the submit button stays enabled.
+  await expect(page.locator("#generateStudy")).toBeEnabled();
+});
+
+test("segmented job card shows progress, failed segments, and cancel requests the cancel route", async ({ page }) => {
+  let cancelCalls = 0;
+  const segmentedJob = {
+    id: "segmented-job-1",
+    status: "running",
+    stage: "分段解析 12/40 · 正在处理第 13 段",
+    progress: 30,
+    analysis_mode: "segmented",
+    segment_plan: {
+      total: 40,
+      call_budget: 16000,
+      safe_budget: 12800,
+      plan_hash: "sha256:test",
+      mode: "segmented",
+      reason: "text-too-long",
+    },
+    segment_progress: { completed: 12, reused: 2, failed: 1, running: 1 },
+    segment_states: [
+      { index: 0, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [] },
+      { index: 1, status: "reused", model: "qa-browser-v1", calls: 0, usage: {}, duration_ms: 0, warnings: [] },
+      { index: 2, status: "failed", model: "qa-browser-v1", calls: 2, usage: {}, duration_ms: 0, warnings: [] },
+      { index: 3, status: "completed", model: "qa-browser-v1", calls: 1, usage: {}, duration_ms: 0, warnings: [] },
+    ],
+    title_hint: "Segmented essay",
+    model: "qa-browser-v1",
+    model_chain: [{ name: "QA Browser Model", model: "qa-browser-v1" }],
+    analysis_depth: "standard",
+    exercise_level: "medium",
+    focus_presets: [],
+    fallback_limit: 0,
+    max_attempts: 3,
+    raw_input_saved: true,
+    created_at: "2026-12-11T09:00:00+00:00",
+    warnings: [],
+    error: "",
+    article: null,
+  };
+  await page.route("**/api/analyze-jobs", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ jobs: [segmentedJob], batches: [], queue_paused: false }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ job: segmentedJob, estimate: null }),
+    });
+  });
+  await page.route("**/api/analyze-jobs/*/cancel", async (route) => {
+    cancelCalls += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        job: { ...segmentedJob, status: "canceled", stage: "已取消" },
+        jobs: [{ ...segmentedJob, status: "canceled", stage: "已取消" }],
+      }),
+    });
+  });
+  // Keep the SSE stream silent so the mocked snapshot stays the source of truth.
+  await page.route("**/api/analyze-jobs/events", (route) => route.abort());
+  await waitForStartup(page);
+  await page.click("#jobCenterButton");
+  await expect(page.locator("#jobsDialog")).toBeVisible();
+  const card = page.locator(".job-card", { hasText: "Segmented essay" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("分段 12/40");
+  await expect(card).toContainText("复用 2 段");
+  await expect(card).toContainText("失败 1 段");
+  await expect(card).toContainText("失败段：第 3 段");
+  const cancelButton = card.getByRole("button", {
+    name: "取消任务《Segmented essay》",
+  });
+  await expect(cancelButton).toBeVisible();
+  await cancelButton.click();
+  await expect.poll(() => cancelCalls).toBe(1);
+  // After the mocked cancel response, the card switches to the resume footer
+  // (12 completed segments + 1 = resume from segment 13).
+  await expect(card.getByRole("button", { name: /从第 13 段继续解析/ })).toBeVisible();
+});
+
+test("EPUB import offers a merged selection that reaches the preview body", async ({ page }) => {
+  let previewBody = null;
+  await page.route("**/api/import/epub/preview", async (route) => {
+    previewBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        import_id: "epub-browser-import",
+        status: "preview",
+        preview: {
+          articles: [
+            {
+              title: "Merged book",
+              source: "book.epub",
+              word_count: 120000,
+              duplicate: false,
+              estimated_model_cost: 0.05,
+              staged: false,
+              body: "Merged chapter one text. Merged chapter two text.",
+            },
+          ],
+          duplicate_count: 0,
+          estimated_model_cost: 0.05,
+          staged: false,
+        },
+      }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openImportManager");
+  await page.click("#openSourceImportEntry");
+  await expect(page.locator("#sourceImportDialog")).toBeVisible();
+  await page.click('[data-import-kind="epub"]');
+  await expect(page.locator('[data-import-panel="epub"]')).toBeVisible();
+  const mergedOption = page.locator('input[name="epubSelection"][value="merged"]');
+  await expect(mergedOption).toBeVisible();
+  await expect(
+    page.locator(".epub-selection-options label", { hasText: "合并为一篇" })
+  ).toBeVisible();
+  await page.check('input[name="epubSelection"][value="merged"]');
+  const hint = page.locator("#epubMergedHint");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("所有章节将按顺序合并为一篇超长精读（分段解析）");
+  await page.fill("#sourceImportEpubPath", "book.epub");
+  await page.click("#previewSourceImport");
+  await expect.poll(() => previewBody).not.toBeNull();
+  expect(previewBody.selection).toBe("merged");
+  await expect(page.locator(".source-preview-row")).toContainText("Merged book");
+});
+
+test("parallel segments setting persists and reaches the analysis request body", async ({ page }) => {
+  await configureBrowserModel(page);
+  let requestBody = null;
+  await page.route("**/api/analyze-jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      requestBody = JSON.parse(route.request().postData() || "{}");
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          job: {
+            id: "parallel-contract-job",
+            status: "queued",
+            stage: "等待后台解析",
+            model: "qa-browser-v1",
+            model_chain: [{ name: "QA Browser Model", model: "qa-browser-v1" }],
+            article: null,
+            analysis_depth: "standard",
+            created_at: "2026-12-11T09:00:00+00:00",
+            progress: 0,
+            warnings: [],
+            error: "",
+          },
+          estimate: null,
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ jobs: [], batches: [], queue_paused: false }),
+    });
+  });
+  await waitForStartup(page);
+  await page.click("#openSettings");
+  await page.click('.settings-nav [data-settings-target="settingsLearning"]');
+  const subsection = page.locator(".segmented-settings-subsection");
+  await expect(subsection).toContainText("长文与分段");
+  await expect(subsection).toContainText("240 段");
+  await expect(subsection).toContainText("7 天");
+  await page.selectOption("#maxParallelSegments", "3");
+  await page.click("#saveSettingsButton");
+  await expect(page.locator("#settingsDialog")).toBeHidden();
+  const stored = await page.evaluate(() =>
+    localStorage.getItem("periodical_workbench_max_parallel_segments_v1")
+  );
+  expect(stored).toBe("3");
+
+  await page.click("#topbarNewStudy");
+  await page
+    .locator("#articleText")
+    .fill(
+      "This is a complete English article paragraph used for contract testing. ".repeat(4)
+    );
+  await page.click("#generateStudy");
+  await expect.poll(() => requestBody).not.toBeNull();
+  expect(requestBody.options.max_parallel_segments).toBe(3);
+});

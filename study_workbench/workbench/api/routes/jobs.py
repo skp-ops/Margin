@@ -74,9 +74,10 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
         if not isinstance(article, dict):
             raise LibraryError("缺少 article 输入。", 400)
         article_text = str(article.get("text") or "").strip()
-        if len(article_text) < 120:
-            raise LibraryError("文章内容太短，至少需要一段完整的英文正文。", 400)
         options = body.get("options") if isinstance(body.get("options"), dict) else {}
+        resume_from = str(options.get("resume_from") or "").strip()
+        if len(article_text) < 120 and not resume_from:
+            raise LibraryError("文章内容太短，至少需要一段完整的英文正文。", 400)
         analysis_depth = str(options.get("analysis_depth") or "standard")
         try:
             exercise_count = (
@@ -107,6 +108,10 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
                 fallback_limit=fallback_limit,
                 max_attempts=max_attempts,
                 save_raw_input=options.get("save_raw_input") is True,
+                resume_from=options.get("resume_from"),
+                max_parallel_segments=query_int(
+                    options.get("max_parallel_segments"), 1, 1, 3
+                ),
             )
         return json_response(202, {"job": job, "estimate": estimate})
     if path == "/api/batches":
@@ -207,6 +212,9 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
         if len(parts) == 2 and parts[1] == "retry":
             library, _ = get_library(ctx)
             job = ctx.jobs.retry(parts[0], api_config=body.get("models") or body.get("api"), library=library)
+            return json_response(200, {"job": job, "jobs": ctx.jobs.list()})
+        if len(parts) == 2 and parts[1] == "cancel":
+            job = ctx.jobs.cancel(parts[0])
             return json_response(200, {"job": job, "jobs": ctx.jobs.list()})
         if len(parts) == 2 and parts[1] == "resolve-repair":
             job = ctx.jobs.resolve_repair(parts[0], accept=body.get("accept") is True)

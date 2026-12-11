@@ -102,6 +102,7 @@ def build_context() -> AppContext:
         notify_callback=_desktop_notification,
         persist_path=DATA_ROOT / "jobs" / "jobs.json",
         usage_ledger=usage_ledger,
+        checkpoints_root=DATA_ROOT / "jobs" / "segments",
     )
     renderer = SkillRenderer()
     dictionary_registry = DictionaryRegistry(
