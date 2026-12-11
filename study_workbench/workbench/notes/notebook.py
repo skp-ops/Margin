@@ -112,7 +112,12 @@ class Notebook:
     def __init__(self, data_root: Path):
         self.path = Path(data_root) / "learning" / "notebook.json"
         self._lock = threading.RLock()
-        self._data = {"version": 1, "items": {}, "patterns": {}}
+        self._data = {
+            "version": 1,
+            "items": {},
+            "patterns": {},
+            "mastered_terms": {},
+        }
         self._load()
 
     def _load(self) -> None:
@@ -123,6 +128,9 @@ class Notebook:
         )
         items = stored.get("items") if isinstance(stored.get("items"), dict) else {}
         patterns = stored.get("patterns") if isinstance(stored.get("patterns"), dict) else {}
+        mastered_terms = stored.get("mastered_terms")
+        if not isinstance(mastered_terms, dict):
+            mastered_terms = {}
         self._data = {
             "version": int(stored.get("version") or 1),
             "items": {key: value for key, value in items.items() if isinstance(value, dict)},
@@ -136,10 +144,27 @@ class Notebook:
                 )
                 if isinstance(value, dict)
             },
+            "mastered_terms": {
+                str(key): str(value)
+                for key, value in mastered_terms.items()
+                if isinstance(value, str)
+            },
         }
+        # Profiles written before cumulative mastery existed only carry the
+        # current flag; seed the history from it without losing the timestamp.
+        for key, item in self._data["items"].items():
+            if item.get("mastered"):
+                self._data["mastered_terms"].setdefault(
+                    str(key), _now()
+                )
 
     def _persist(self) -> None:
         atomic_write_json(self.path, self._data)
+
+    def _remember_mastered(self, key: str, item: dict) -> None:
+        """Keep a cumulative set of terms that were ever marked mastered."""
+        if item.get("mastered"):
+            self._data["mastered_terms"].setdefault(str(key), _now())
 
     def _find_item(self, term: Any) -> str | None:
         key = normalize_term(term)
@@ -234,6 +259,7 @@ class Notebook:
                         }
                     )
             self._data["items"][key] = item
+            self._remember_mastered(key, item)
             self._persist()
             return copy.deepcopy(item)
 
@@ -280,6 +306,7 @@ class Notebook:
             item["srs"] = apply_srs(item.get("srs") or {}, quality)
             if quality >= 4 and int(item["srs"].get("repetitions") or 0) >= 3:
                 item["mastered"] = True
+                self._remember_mastered(key, item)
             self._persist()
             return copy.deepcopy(item)
 
@@ -539,6 +566,7 @@ class Notebook:
             return {
                 "items": len(items),
                 "mastered": sum(1 for item in items if item.get("mastered")),
+                "mastered_total": len(self._data["mastered_terms"]),
                 "due_today": sum(
                     1
                     for item in items

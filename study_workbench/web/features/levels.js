@@ -111,7 +111,17 @@
 
   const ACHIEVEMENT_PREVIEW_LIMIT = 3;
   const ACHIEVEMENT_FILTERS = ["all", "unlocked", "locked"];
+  const ACHIEVEMENT_CATEGORIES = [
+    "全部",
+    "深耕阅海",
+    "百炼成钢",
+    "遗忘对抗",
+    "自律成习",
+    "巅峰里程",
+    "隐秘微光",
+  ];
   let achievementsPageFilter = "all";
+  let achievementsPageCategory = "全部";
   const achievementsExpanded = new Set();
 
   function achievementsItems() {
@@ -187,7 +197,7 @@
 
   function achievementsPreview(items) {
     const locked = items
-      .filter((item) => !item.unlocked)
+      .filter((item) => !item.unlocked && !item.secret)
       .slice()
       .sort((left, right) => {
         const delta =
@@ -230,6 +240,7 @@
           ${achievementMedalMarkup(item)}
           <span class="achievement-xp">+${formatNumber(item.xp)} XP</span>
         </span>
+        <span class="achievement-card-series">${escapeHTML(item.series || item.category || "成就")}${item.hidden ? " · 隐藏彩蛋" : ` · 第 ${formatNumber(item.tier)} 阶`}</span>
         <strong class="achievement-card-title">${escapeHTML(item.title)}</strong>
         ${achievementBarMarkup(item, "achievement-progress-sm")}
         <span class="achievement-card-foot">
@@ -245,8 +256,15 @@
     const expanded = achievementsExpanded.has(item.id);
     const detailId = `achievement-detail-${escapeHTML(item.id)}`;
     const unlockedDate = unlocked ? formatDate(item.unlocked_at || "") : "";
+    const tierLabel = item.hidden
+      ? "隐藏彩蛋"
+      : `${escapeHTML(item.series || "")} · 第 ${formatNumber(item.tier)} 阶`;
+    const flavor =
+      item.hidden && unlocked && item.display
+        ? `<p class="achievement-card-flavor">${escapeHTML(item.display)}</p>`
+        : "";
     return `
-      <article class="achievement-card achievement-card-page ${unlocked ? "is-unlocked" : ""} ${expanded ? "is-expanded" : ""}"
+      <article class="achievement-card achievement-card-page ${unlocked ? "is-unlocked" : ""} ${expanded ? "is-expanded" : ""} ${item.hidden ? "is-hidden-achievement" : ""}"
                data-achievement-id="${escapeHTML(item.id)}">
         <button class="achievement-card-toggle" type="button"
                 aria-expanded="${expanded ? "true" : "false"}"
@@ -256,10 +274,12 @@
             ${achievementMedalMarkup(item)}
             <span class="achievement-card-heading">
               <strong>${escapeHTML(item.title)}</strong>
+              <span class="achievement-card-series">${tierLabel}</span>
               <span class="achievement-xp">+${formatNumber(item.xp)} XP</span>
             </span>
             <svg class="achievement-card-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>
           </span>
+          ${flavor}
           ${achievementBarMarkup(item, "achievement-progress-sm")}
           <span class="achievement-card-foot">
             <span class="achievement-card-count">${formatNumber(progress.current)} / ${formatNumber(progress.target)} · ${progress.percent}%</span>
@@ -270,10 +290,67 @@
           <p class="achievement-card-description">${escapeHTML(item.description)}</p>
           <div class="achievement-card-facts">
             <span><small>奖励</small><strong>+${formatNumber(item.xp)} XP · 一次性</strong></span>
+            <span><small>类型</small><strong>${escapeHTML(item.type_label || "成就")}</strong></span>
             <span><small>${unlocked ? "解锁时间" : "解锁状态"}</small><strong>${escapeHTML(unlocked ? unlockedDate || "已解锁" : "尚未解锁")}</strong></span>
           </div>
         </div>
       </article>`;
+  }
+
+  function achievementGroupedMarkup(items) {
+    const categories = [];
+    for (const category of ACHIEVEMENT_CATEGORIES.slice(1)) {
+      const categoryItems = items.filter((item) => item.category === category);
+      if (!categoryItems.length) continue;
+      const series = [];
+      for (const item of categoryItems) {
+        const key = item.series_id || item.series || item.id;
+        let row = series.find((entry) => entry.key === key);
+        if (!row) {
+          row = { key, name: item.series || item.title, type: item.type_label, items: [] };
+          series.push(row);
+        }
+        row.items.push(item);
+      }
+      categories.push({ category, series });
+    }
+    const knownCategories = new Set(ACHIEVEMENT_CATEGORIES.slice(1));
+    const other = items.filter((item) => !knownCategories.has(item.category));
+    if (other.length) {
+      categories.push({
+        category: "其他",
+        series: [{ key: "other", name: "其他成就", type: "", items: other }],
+      });
+    }
+    return categories
+      .map(({ category, series }) => {
+        const all = series.flatMap((entry) => entry.items);
+        const unlocked = all.filter((item) => item.unlocked).length;
+        return `
+          <section class="achievement-category-section" data-achievement-category="${escapeHTML(category)}">
+            <header class="achievement-category-head">
+              <h3>${escapeHTML(category)}</h3>
+              <span>${formatNumber(unlocked)} / ${formatNumber(all.length)} 阶</span>
+            </header>
+            ${series
+              .map((entry) => {
+                const seriesUnlocked = entry.items.filter((item) => item.unlocked).length;
+                return `
+                  <div class="achievement-series-section" data-achievement-series="${escapeHTML(entry.key)}">
+                    <header class="achievement-series-head">
+                      <strong>${escapeHTML(entry.name)}</strong>
+                      <span>${escapeHTML(entry.type || "")}</span>
+                      <small>${formatNumber(seriesUnlocked)} / ${formatNumber(entry.items.length)} 阶</small>
+                    </header>
+                    <div class="achievement-card-grid">
+                      ${entry.items.map(achievementPageCardMarkup).join("")}
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </section>`;
+      })
+      .join("");
   }
 
   function toggleAchievement(id) {
@@ -330,7 +407,11 @@
       unlocked: `已解锁 ${formatNumber(totals.unlocked)}`,
       locked: `未解锁 ${formatNumber(totals.total - totals.unlocked)}`,
     };
+    const category = ACHIEVEMENT_CATEGORIES.includes(achievementsPageCategory)
+      ? achievementsPageCategory
+      : "全部";
     const visible = items.filter((item) => {
+      if (category !== "全部" && item.category !== category) return false;
       if (filter === "unlocked") return Boolean(item.unlocked);
       if (filter === "locked") return !item.unlocked;
       return true;
@@ -363,6 +444,21 @@
           ).join("")}
         </div>
       </div>
+      <div class="achievement-category-filters" role="group" aria-label="按分类筛选成就">
+        ${ACHIEVEMENT_CATEGORIES.map((name) => {
+          const count =
+            name === "全部"
+              ? totals.total
+              : items.filter((item) => item.category === name).length;
+          return `
+            <button type="button"
+                    class="${category === name ? "active" : ""}"
+                    data-achievement-category-filter="${escapeHTML(name)}"
+                    aria-pressed="${category === name}">
+              ${escapeHTML(name)} <span>${formatNumber(count)}</span>
+            </button>`;
+        }).join("")}
+      </div>
       <div class="achievement-progress achievement-progress-lg"
            role="progressbar"
            aria-valuemin="0"
@@ -372,7 +468,7 @@
         <i class="achievement-progress-fill" style="width:${totals.percent}%"></i>
       </div>`;
     grid.innerHTML = visible.length
-      ? visible.map(achievementPageCardMarkup).join("")
+      ? achievementGroupedMarkup(visible)
       : `<div class="achievement-page-empty">
            <span class="empty-illus illus-achievements illus-sm" aria-hidden="true"></span>
            <p>当前筛选下还没有成就。</p>
@@ -400,6 +496,15 @@
         window.renderAchievementsPage();
         return;
       }
+      const category = target.closest("[data-achievement-category-filter]");
+      if (category) {
+        const value = category.dataset.achievementCategoryFilter || "全部";
+        achievementsPageCategory = ACHIEVEMENT_CATEGORIES.includes(value)
+          ? value
+          : "全部";
+        window.renderAchievementsPage();
+        return;
+      }
       const toggle = target.closest("[data-achievement-toggle]");
       if (toggle) toggleAchievement(toggle.dataset.achievementToggle || "");
     });
@@ -422,6 +527,7 @@
     }
     closeMobileSidebar();
     achievementsPageFilter = "all";
+    achievementsPageCategory = "全部";
     achievementsExpanded.clear();
     if (focusId) achievementsExpanded.add(focusId);
     window.renderAchievementsPage();

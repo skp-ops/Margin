@@ -86,6 +86,10 @@ class _EventsMixin:
             occurred_at, timezone_name
         )
         source = _clean_text(payload.get("source") or "workbench", limit=64) or "workbench"
+        try:
+            elapsed_ms = max(0, min(3_600_000, int(payload.get("elapsed_ms") or 0)))
+        except (TypeError, ValueError):
+            elapsed_ms = 0
 
         prior = connection.execute(
             """
@@ -97,7 +101,8 @@ class _EventsMixin:
             (article_uid, exercise_id),
         ).fetchone()
         first_attempt = int(prior["attempts"] or 0) == 0
-        previously_wrong = int(prior["wrong"] or 0) > 0
+        prior_wrong_count = int(prior["wrong"] or 0)
+        previously_wrong = prior_wrong_count > 0
 
         existing = connection.execute(
             "SELECT * FROM attempt_events WHERE event_id = ?",
@@ -116,18 +121,20 @@ class _EventsMixin:
                     "local_date": existing["local_date"],
                     "timezone": existing["timezone"],
                     "source": existing["source"],
+                    "elapsed_ms": int(existing["elapsed_ms"] or 0),
                 },
                 "first_attempt": first_attempt,
                 "previously_wrong": previously_wrong,
+                "prior_wrong_count": prior_wrong_count,
                 "duplicate": True,
             }
         connection.execute(
             """
             INSERT INTO attempt_events(
                 event_id, article_uid, exercise_id, exercise_type, correct,
-                prompt, occurred_at, local_date, timezone, source
+                prompt, occurred_at, local_date, timezone, source, elapsed_ms
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 event_id,
@@ -140,6 +147,7 @@ class _EventsMixin:
                 local_date,
                 timezone_name,
                 source,
+                elapsed_ms,
             ),
         )
         self._touch_existing_article(connection, article_uid, occurred_at)
@@ -155,9 +163,11 @@ class _EventsMixin:
                 "local_date": local_date,
                 "timezone": timezone_name,
                 "source": source,
+                "elapsed_ms": elapsed_ms,
             },
             "first_attempt": first_attempt,
             "previously_wrong": previously_wrong,
+            "prior_wrong_count": prior_wrong_count,
             "duplicate": False,
         }
 
@@ -225,6 +235,55 @@ class _EventsMixin:
         }
 
 
+
+    def first_attempts(self, article_uid: Any) -> list[dict[str, Any]]:
+        """The first attempt on every exercise of one article.
+
+        Hidden quiz achievements need the whole first-pass picture, not just
+        aggregate counts: correct/incorrect per item and how long the learner
+        took before the first click.
+        """
+        uid = _clean_identifier(article_uid, "article_uid")
+        with self._lock:
+            self._ensure_initialized()
+            try:
+                with self._database() as connection:
+                    rows = connection.execute(
+                        """
+                        SELECT event_id, exercise_id, exercise_type, correct,
+                               prompt, occurred_at, local_date, timezone,
+                               source, elapsed_ms
+                        FROM attempt_events AS attempt_first
+                        WHERE attempt_first.article_uid = ?
+                          AND attempt_first.rowid = (
+                              SELECT later.rowid
+                              FROM attempt_events AS later
+                              WHERE later.article_uid = attempt_first.article_uid
+                                AND later.exercise_id = attempt_first.exercise_id
+                              ORDER BY later.occurred_at, later.rowid
+                              LIMIT 1
+                          )
+                        ORDER BY attempt_first.occurred_at, attempt_first.rowid
+                        """,
+                        (uid,),
+                    ).fetchall()
+            except sqlite3.Error as exc:
+                raise LearningStateError("无法统计文章首次作答。", 500) from exc
+        return [
+            {
+                "op_id": row["event_id"],
+                "exercise_id": row["exercise_id"],
+                "exercise_type": row["exercise_type"],
+                "correct": bool(row["correct"]),
+                "prompt": row["prompt"],
+                "occurred_at": row["occurred_at"],
+                "local_date": row["local_date"],
+                "timezone": row["timezone"],
+                "source": row["source"],
+                "elapsed_ms": int(row["elapsed_ms"] or 0),
+            }
+            for row in rows
+        ]
 
     def wrong_attempts(self, limit: int = 5_000) -> list[dict[str, Any]]:
         """Return current wrong exercises: the latest attempt for an item must be wrong."""

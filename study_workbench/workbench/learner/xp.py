@@ -6,6 +6,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from workbench.core.common import utc_date, utc_now
+from workbench.learner.achievements import (
+    festival_label,
+    is_late_night,
+    is_morning,
+    local_moment,
+    normalize_topic,
+)
 from workbench.learner.levels import difficulty_factor, difficulty_fit
 from workbench.learner.plan import StudyPlanError
 from workbench.learner.profile import PLAN_BONUS_MIN_LEARNING_XP, XP_RULES
@@ -18,9 +25,19 @@ def article_difficulty(ctx: Any, article_uid: str) -> dict:
     difficulty = entry.get("difficulty_data")
     if not isinstance(difficulty, dict):
         difficulty = ctx.difficulty.get(article_uid) or {}
+    exercise_types = entry.get("exercise_types")
+    choice_count = 0
+    if isinstance(exercise_types, dict):
+        try:
+            choice_count = int(exercise_types.get("choice") or 0)
+        except (TypeError, ValueError):
+            choice_count = 0
     return {
         "score": float(difficulty.get("score") or 0.0),
         "title": str(entry.get("title") or ""),
+        "category": str(entry.get("category") or ""),
+        "word_count": int(entry.get("word_count") or 0),
+        "choice_count": choice_count,
     }
 
 
@@ -48,8 +65,12 @@ def xp_context(ctx: Any) -> dict:
     summary = ctx.notebook.summary()
     return {
         "streak_days": int(ctx.stats.streak() or 0),
+        "mastered_vocab": int(
+            summary.get("mastered_total", summary.get("mastered", 0)) or 0
+        ),
         "notebook_items": int(summary.get("items") or 0),
         "notebook_patterns": int(summary.get("patterns") or 0),
+        "days_since_activity": round(ctx.profile.days_since_activity(), 2),
     }
 
 
@@ -116,6 +137,9 @@ def collect_completion_xp(
     fit = difficulty_fit(info["score"], ability)
     amount = int(round(XP_RULES["article_complete"]["xp"] * difficulty_factor(info["score"], ability)))
     title = info["title"] or "精读文章"
+    first_completion = not ctx.profile.completed_articles()
+    moment = local_moment()
+    local_date = moment.date().isoformat()
     events.append(
         {
             "key": f"article:{article_uid}:complete",
@@ -124,7 +148,14 @@ def collect_completion_xp(
             "label": f"完成精读《{title}》",
         }
     )
-    update: dict[str, Any] = {"uid": article_uid, "completed_at": utc_now()}
+    update: dict[str, Any] = {
+        "uid": article_uid,
+        "completed_at": utc_now(),
+        "completed_local_date": local_date,
+        "topic": normalize_topic(info["category"]),
+        "word_count": int(info["word_count"]),
+        "difficulty_score": round(float(info["score"]), 1),
+    }
     if summary["choice_attempted"]:
         update["ability"] = {
             "score": info["score"],
@@ -135,6 +166,81 @@ def collect_completion_xp(
         events.append(
             {"key": f"hard:{article_uid}", "source": "hard_article", "label": title}
         )
+        if first_completion:
+            events.append(
+                {
+                    "key": f"hard-first:{article_uid}",
+                    "source": "hard_first",
+                    "label": "硬核首秀",
+                }
+            )
+    if int(info["word_count"]) > 3000:
+        events.append(
+            {
+                "key": f"long-article:{article_uid}",
+                "source": "long_article",
+                "label": "长篇巨制",
+            }
+        )
+    if is_late_night(moment):
+        events.append(
+            {
+                "key": f"late-night:{article_uid}",
+                "source": "late_night",
+                "label": "深夜灯火",
+            }
+        )
+    festival = festival_label(moment.date())
+    if festival:
+        events.append(
+            {
+                "key": f"festival:{article_uid}",
+                "source": "festival_reading",
+                "label": f"岁月刻度 · {festival}",
+            }
+        )
+    if ctx.profile.days_since_activity() > 30:
+        events.append(
+            {
+                "key": f"returning:{article_uid}",
+                "source": "returning_reader",
+                "label": "久别重逢",
+            }
+        )
+    try:
+        first_attempts = ctx.learning_state.first_attempts(article_uid)
+    except (AttributeError, LearningStateError):
+        first_attempts = []
+    choice_attempts = [
+        row
+        for row in first_attempts
+        if str(row.get("exercise_type") or "") == "choice"
+    ]
+    expected_choices = int(info.get("choice_count") or 0)
+    complete_choice_set = (
+        expected_choices <= 0 or len(choice_attempts) >= expected_choices
+    )
+    if (
+        choice_attempts
+        and complete_choice_set
+        and all(row.get("correct") for row in choice_attempts)
+    ):
+        events.append(
+            {
+                "key": f"perfect:{article_uid}",
+                "source": "perfect_quiz",
+                "label": "零失误通关",
+            }
+        )
+        elapsed = [int(row.get("elapsed_ms") or 0) for row in choice_attempts]
+        if all(elapsed) and (sum(elapsed) / len(elapsed)) < 10_000:
+            events.append(
+                {
+                    "key": f"fast-perfect:{article_uid}",
+                    "source": "fast_perfect",
+                    "label": "秒速破局",
+                }
+            )
 
 
 def collect_attempt_xp(
@@ -151,6 +257,30 @@ def collect_attempt_xp(
         return
     if str(event.get("source") or "") == "retest":
         return
+    if event.get("exercise_type") == "choice":
+        attempt_key = str(event.get("op_id") or f"{article_uid}:{exercise_id}:{event.get('occurred_at') or ''}")
+        if event.get("correct") is True:
+            events.append(
+                {
+                    "key": f"answer-correct:{attempt_key}",
+                    "source": "answer_correct",
+                }
+            )
+            if int(result.get("prior_wrong_count") or 0) >= 3:
+                events.append(
+                    {
+                        "key": f"stubborn:{attempt_key}",
+                        "source": "stubborn_correct",
+                        "label": "死磕到底",
+                    }
+                )
+        else:
+            events.append(
+                {
+                    "key": f"answer-wrong:{attempt_key}",
+                    "source": "answer_wrong",
+                }
+            )
     if event.get("exercise_type") == "choice" and event.get("correct") is True:
         if result.get("first_attempt"):
             events.append(
@@ -232,6 +362,14 @@ def apply_xp_events(
                     "source": "plan_complete",
                 }
             )
+            if is_morning(local_moment()):
+                events.append(
+                    {
+                        "key": f"morning-plan:{plan.get('session_id') or day}",
+                        "source": "morning_plan",
+                        "label": "晨读第一缕光",
+                    }
+                )
             break
     if not events and not article_updates:
         return {

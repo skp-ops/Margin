@@ -1190,7 +1190,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertIn("article_complete", sources)
         self.assertIn("achievement", sources)
         self.assertTrue(
-            any(item["id"] == "first_article" for item in synced["xp"]["achievements"])
+            any(item["id"] == "reading_volume_1" for item in synced["xp"]["achievements"])
         )
         completion = next(
             award for award in synced["xp"]["awards"] if award["source"] == "article_complete"
@@ -1222,9 +1222,8 @@ class WorkbenchSystemTests(unittest.TestCase):
             "/api/state/sync",
             {"operations": [_attempt_operation("xp-redo-right", article_id, "exercise-1", True)]},
         )
-        self.assertEqual(
-            [award["source"] for award in redone["xp"]["awards"]], ["redo_correct"]
-        )
+        redo_sources = [award["source"] for award in redone["xp"]["awards"]]
+        self.assertIn("redo_correct", redo_sources)
         self.assertEqual(redone["xp"]["awards"][0]["granted"], 6)
 
     def test_retest_quiz_and_submission_over_http(self):

@@ -130,7 +130,7 @@
     updateArticleProgress(articleId, { lastStudiedAt: new Date().toISOString() }, { touch: true });
   }
 
-  window.recordPracticeAttempt = function recordPracticeAttempt(articleId, exerciseId, exerciseType, correct, prompt = "") {
+  window.recordPracticeAttempt = function recordPracticeAttempt(articleId, exerciseId, exerciseType, correct, prompt = "", elapsedMs = 0) {
     if (!articleId || !exerciseId) return;
     const existing = state.progress[articleId] || {};
     const attempts = Array.isArray(existing.practiceAttempts) ? [...existing.practiceAttempts] : [];
@@ -167,6 +167,7 @@
       occurred_at: occurredAt,
       timezone: learningTimezone(),
       source: "workbench",
+      elapsed_ms: Math.max(0, Math.min(120000, Math.round(Number(elapsedMs) || 0))),
     });
     renderProgressViews();
   }

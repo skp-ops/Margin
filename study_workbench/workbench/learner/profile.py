@@ -15,11 +15,18 @@ from __future__ import annotations
 import copy
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from workbench.core.common import utc_date as _today, utc_now as _now
+from workbench.learner.achievements import (
+    ACHIEVEMENTS,
+    CATEGORY_ORDER,
+    migrate_legacy_unlocks,
+    topic_key,
+    weekend_start,
+)
 from workbench.learner.levels import (
     DEFAULT_ABILITY,
     clamp_score,
@@ -120,169 +127,30 @@ XP_RULES: dict[str, dict[str, Any]] = {
     },
 }
 
-# Sources that only move a counter and never pay XP.
-COUNTER_ONLY_SOURCES = {"retest", "hard_article"}
+# Sources that only move a counter and never pay XP. They feed achievement
+# metrics; ``answer_wrong`` also resets the consecutive-correct streak.
+COUNTER_ONLY_SOURCES = {
+    "retest",
+    "hard_article",
+    "answer_correct",
+    "answer_wrong",
+    "long_sentence",
+    "perfect_quiz",
+    "fast_perfect",
+    "late_night",
+    "morning_plan",
+    "returning_reader",
+    "stubborn_correct",
+    "hard_first",
+    "long_article",
+    "festival_reading",
+}
 
 # Sources that count as real learning when deciding the daily-plan bonus.
 LEARNING_SOURCES = tuple(
     source
     for source in XP_RULES
     if source not in {"plan_complete", "achievement"}
-)
-
-ACHIEVEMENTS: tuple[dict[str, Any], ...] = (
-    {
-        "id": "first_article",
-        "title": "第一篇精读",
-        "description": "完成第一篇精读文章。",
-        "xp": 100,
-        "counter": "article_complete",
-        "target": 1,
-    },
-    {
-        "id": "articles_10",
-        "title": "十篇精读",
-        "description": "累计完成 10 篇精读文章。",
-        "xp": 300,
-        "counter": "article_complete",
-        "target": 10,
-    },
-    {
-        "id": "articles_50",
-        "title": "五十篇精读",
-        "description": "累计完成 50 篇精读文章。",
-        "xp": 600,
-        "counter": "article_complete",
-        "target": 50,
-    },
-    {
-        "id": "hard_article",
-        "title": "迎难而上",
-        "description": "完成一篇难度高于自己水平的文章。",
-        "xp": 150,
-        "counter": "hard_article",
-        "target": 1,
-    },
-    {
-        "id": "exercises_100",
-        "title": "百题答对",
-        "description": "首次答对 100 道练习。",
-        "xp": 200,
-        "counter": "exercise_first_correct",
-        "target": 100,
-    },
-    {
-        "id": "exercises_500",
-        "title": "五百题答对",
-        "description": "首次答对 500 道练习。",
-        "xp": 400,
-        "counter": "exercise_first_correct",
-        "target": 500,
-    },
-    {
-        "id": "redo_10",
-        "title": "错题清道夫",
-        "description": "重做并答对 10 道错题。",
-        "xp": 150,
-        "counter": "redo_correct",
-        "target": 10,
-    },
-    {
-        "id": "reviews_100",
-        "title": "复习常客",
-        "description": "累计复习词汇或句型 100 次。",
-        "xp": 200,
-        "counter": "review",
-        "target": 100,
-    },
-    {
-        "id": "reviews_500",
-        "title": "复习达人",
-        "description": "累计复习词汇或句型 500 次。",
-        "xp": 400,
-        "counter": "review",
-        "target": 500,
-    },
-    {
-        "id": "patterns_10",
-        "title": "仿写能手",
-        "description": "句型仿写达标 10 次。",
-        "xp": 200,
-        "counter": "pattern_output",
-        "target": 10,
-    },
-    {
-        "id": "plan_7",
-        "title": "一周计划",
-        "description": "完成 7 次今日计划。",
-        "xp": 200,
-        "counter": "plan_complete",
-        "target": 7,
-    },
-    {
-        "id": "plan_30",
-        "title": "一月计划",
-        "description": "完成 30 次今日计划。",
-        "xp": 400,
-        "counter": "plan_complete",
-        "target": 30,
-    },
-    {
-        "id": "streak_7",
-        "title": "连续学习 7 天",
-        "description": "连续 7 天有学习记录。",
-        "xp": 150,
-        "context": "streak_days",
-        "target": 7,
-    },
-    {
-        "id": "streak_30",
-        "title": "连续学习 30 天",
-        "description": "连续 30 天有学习记录。",
-        "xp": 400,
-        "context": "streak_days",
-        "target": 30,
-    },
-    {
-        "id": "retest_5",
-        "title": "记忆复测",
-        "description": "完成 5 次记忆复测。",
-        "xp": 200,
-        "counter": "retest",
-        "target": 5,
-    },
-    {
-        "id": "reread_5",
-        "title": "温故知新",
-        "description": "间隔重读 5 篇旧文章。",
-        "xp": 150,
-        "counter": "reread",
-        "target": 5,
-    },
-    {
-        "id": "level_10",
-        "title": "10 级",
-        "description": "达到 10 级。",
-        "xp": 200,
-        "context": "level",
-        "target": 10,
-    },
-    {
-        "id": "level_50",
-        "title": "50 级",
-        "description": "达到 50 级。",
-        "xp": 500,
-        "context": "level",
-        "target": 50,
-    },
-    {
-        "id": "level_100",
-        "title": "100 级",
-        "description": "达到 100 级。",
-        "xp": 800,
-        "context": "level",
-        "target": 100,
-    },
 )
 
 LEGACY_KEYS = (
@@ -439,6 +307,10 @@ class LearnerProfile:
                 for key, value in migration.items()
                 if isinstance(value, (str, bool, int))
             }
+        migrated, changed = migrate_legacy_unlocks(profile["achievements"])
+        if changed:
+            profile["achievements"] = migrated
+            profile["migration"]["achievements_catalog"] = "v2"
         if _as_int(stored.get("version")) < PROFILE_VERSION:
             # The pacing curve changed: keep the level, keep the progress ratio.
             profile["xp"] = migrate_xp_to_current_curve(stored_xp)
@@ -507,6 +379,19 @@ class LearnerProfile:
     def ability(self) -> float:
         with self._lock:
             return float(self._profile.get("ability") or DEFAULT_ABILITY)
+
+    def last_activity_at(self) -> str:
+        with self._lock:
+            return str(self._profile.get("last_activity_at") or "")
+
+    def days_since_activity(self) -> float:
+        """Days since the last XP-bearing action; 0 for a brand-new profile."""
+        last = _parse_time(self.last_activity_at())
+        if last is None:
+            return 0.0
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        return max(0.0, (datetime.now(timezone.utc) - last).total_seconds() / 86400.0)
 
     def article_state(self, article_uid: Any) -> dict | None:
         uid = str(article_uid or "")
@@ -625,9 +510,16 @@ class LearnerProfile:
             return None
         if key:
             self._profile["award_keys"][key] = date
-        self._profile["counters"][source] = (
-            _as_int(self._profile["counters"].get(source)) + 1
-        )
+        counters = self._profile["counters"]
+        counters[source] = _as_int(counters.get(source)) + 1
+        if source == "answer_correct":
+            streak = _as_int(counters.get("answer_streak")) + 1
+            counters["answer_streak"] = streak
+            counters["max_answer_streak"] = max(
+                streak, _as_int(counters.get("max_answer_streak"))
+            )
+        elif source == "answer_wrong":
+            counters["answer_streak"] = 0
         if source not in XP_RULES:
             return {
                 "key": key,
@@ -696,23 +588,90 @@ class LearnerProfile:
                     changed = True
         return changed
 
+    def _completed_topic_keys(self) -> set[str]:
+        keys: set[str] = set()
+        for row in self._profile["articles"].values():
+            if not isinstance(row, dict) or not row.get("completed_at"):
+                continue
+            topic = str(row.get("topic") or "").strip()
+            if topic:
+                keys.add(topic_key(topic))
+        return keys
+
+    def _full_chain_count(self) -> int:
+        count = 0
+        for row in self._profile["articles"].values():
+            if not isinstance(row, dict):
+                continue
+            if (
+                row.get("completed_at")
+                and row.get("imitation_passed_at")
+                and row.get("last_retest_at")
+            ):
+                count += 1
+        return count
+
+    def _weekend_streak(self) -> int:
+        """Consecutive completed weekends (Saturday and Sunday both read)."""
+        days: set[date] = set()
+        for row in self._profile["articles"].values():
+            if not isinstance(row, dict) or not row.get("completed_at"):
+                continue
+            raw = str(row.get("completed_local_date") or "").strip()
+            if not raw:
+                moment = _parse_time(row.get("completed_at"))
+                if moment is None:
+                    continue
+                raw = moment.date().isoformat()
+            try:
+                days.add(date.fromisoformat(raw))
+            except ValueError:
+                continue
+        if not days:
+            return 0
+        anchor = weekend_start(max(days))
+        if anchor not in days or (anchor + timedelta(days=1)) not in days:
+            anchor -= timedelta(days=7)
+        streak = 0
+        while anchor in days and (anchor + timedelta(days=1)) in days:
+            streak += 1
+            anchor -= timedelta(days=7)
+        return streak
+
+    def _achievement_value(self, metric: Any, facts: dict) -> int:
+        name = str(metric or "")
+        if name == "level":
+            return level_for_xp(self._profile["xp"])
+        if name == "topics":
+            return max(
+                len(self._completed_topic_keys()),
+                _as_int(facts.get("topics")),
+            )
+        if name == "full_chain":
+            return self._full_chain_count()
+        if name == "weekend_streak":
+            return self._weekend_streak()
+        if name in {"streak_days", "mastered_vocab"}:
+            return _as_int(facts.get(name))
+        return _as_int(self._profile["counters"].get(name))
+
     def _unlock_achievements(
         self, context: dict | None, awards: list[dict]
     ) -> list[dict]:
         unlocked: list[dict] = []
-        for _ in range(4):
-            facts = dict(context or {})
+        facts = dict(context or {})
+        # A single batch can cross many tiers at once (importing a rich profile,
+        # or a level-up chain triggered by achievement XP), so keep evaluating
+        # until no new row qualifies instead of stopping after a fixed 4 rounds.
+        for _ in range(len(ACHIEVEMENTS) + 1):
             facts["level"] = level_for_xp(self._profile["xp"])
             new: list[dict] = []
             for achievement in ACHIEVEMENTS:
                 if achievement["id"] in self._profile["achievements"]:
                     continue
-                if "counter" in achievement:
-                    value = _as_int(
-                        self._profile["counters"].get(achievement["counter"])
-                    )
-                else:
-                    value = _as_int(facts.get(str(achievement.get("context"))))
+                value = self._achievement_value(
+                    achievement.get("metric"), facts
+                )
                 if value < int(achievement["target"]):
                     continue
                 self._profile["achievements"][achievement["id"]] = _now()
@@ -730,8 +689,15 @@ class LearnerProfile:
                 new.append(
                     {
                         "id": achievement["id"],
+                        "series": achievement["series"],
+                        "category": achievement["category"],
+                        "type": achievement["type"],
+                        "tier": achievement["tier"],
+                        "tier_title": achievement["tier_title"],
                         "title": achievement["title"],
                         "description": achievement["description"],
+                        "display": achievement["display"],
+                        "hidden": achievement["hidden"],
                         "xp": int(achievement["xp"]),
                     }
                 )
@@ -774,9 +740,10 @@ class LearnerProfile:
     def view(self, context: dict | None = None) -> dict:
         """Return the profile payload.
 
-        ``context`` carries facts the profile cannot derive on its own, such as
-        ``{"streak_days": 7}``; achievement progress falls back to 0 when a
-        context value is missing so callers can always omit it.
+        ``context`` carries facts the profile cannot derive on its own:
+        ``streak_days`` and the notebook's cumulative ``mastered_vocab``.
+        Achievement progress falls back to 0 when a value is missing so
+        callers can always omit it.
         """
         with self._lock:
             xp = _as_int(self._profile.get("xp"))
@@ -785,39 +752,173 @@ class LearnerProfile:
             unlocked = self._profile["achievements"]
             counters = dict(self._profile["counters"])
             context_values = dict(context) if isinstance(context, dict) else {}
-            current_level = level_for_xp(xp)
 
             def achievement_progress(achievement: dict) -> tuple[int, int, float]:
                 target = max(1, _as_int(achievement.get("target")) or 1)
                 if achievement["id"] in unlocked:
                     return target, target, 1.0
-                if "counter" in achievement:
-                    value = _as_int(counters.get(str(achievement["counter"])))
-                elif achievement.get("context") == "level":
-                    value = current_level
-                else:
-                    value = _as_int(
-                        context_values.get(str(achievement.get("context")))
-                    )
+                if achievement.get("hidden"):
+                    return 0, target, 0.0
+                value = self._achievement_value(
+                    achievement.get("metric"), context_values
+                )
                 current = max(0, min(target, value))
                 return current, target, round(current / target, 4)
 
             achievements_payload: list[dict[str, Any]] = []
             for achievement in ACHIEVEMENTS:
                 current, target, progress = achievement_progress(achievement)
+                is_unlocked = achievement["id"] in unlocked
+                hidden = bool(achievement.get("hidden"))
+                secret = hidden and not is_unlocked
                 achievements_payload.append(
                     {
                         "id": achievement["id"],
-                        "title": achievement["title"],
-                        "description": achievement["description"],
+                        "name": "隐藏成就" if secret else achievement["title"],
+                        "title": "？？？" if secret else achievement["title"],
+                        "series_id": achievement["series_id"],
+                        "series": "隐藏成就" if secret else achievement["series"],
+                        "category": achievement["category"],
+                        "type": achievement["type"],
+                        "type_label": achievement["type_label"],
+                        "tier": int(achievement["tier"]),
+                        "tier_title": achievement["tier_title"],
+                        "metric": achievement["metric"],
+                        "description": (
+                            "隐藏成就，达成后揭晓。"
+                            if secret
+                            else achievement["description"]
+                        ),
+                        "display": (
+                            achievement["display"] if hidden and is_unlocked else ""
+                        ),
+                        "hidden": hidden,
+                        "secret": secret,
                         "xp": int(achievement["xp"]),
-                        "unlocked": achievement["id"] in unlocked,
+                        "unlocked": is_unlocked,
                         "unlocked_at": unlocked.get(achievement["id"], ""),
                         "current": current,
                         "target": target,
                         "progress": progress,
                     }
                 )
+
+            grouped: dict[str, list[dict[str, Any]]] = {}
+            for row in achievements_payload:
+                grouped.setdefault(str(row["series_id"]), []).append(row)
+            series_payload: list[dict[str, Any]] = []
+            for series_id in dict.fromkeys(
+                str(row["series_id"]) for row in ACHIEVEMENTS
+            ):
+                rows = sorted(
+                    grouped.get(series_id, []),
+                    key=lambda item: int(item["target"]),
+                )
+                if not rows:
+                    continue
+                unlocked_rows = [row for row in rows if row["unlocked"]]
+                hidden = bool(rows[0]["hidden"])
+                secret = hidden and not unlocked_rows
+                metric_value = (
+                    0
+                    if secret
+                    else self._achievement_value(
+                        rows[0]["metric"], context_values
+                    )
+                )
+                final_target = max(int(row["target"]) for row in rows)
+                current_value = (
+                    final_target
+                    if unlocked_rows and len(unlocked_rows) == len(rows)
+                    else min(final_target, max(0, metric_value))
+                )
+                next_row = next(
+                    (row for row in rows if not row["unlocked"]), None
+                )
+                series_payload.append(
+                    {
+                        "id": series_id,
+                        "category": rows[0]["category"],
+                        "type": rows[0]["type"],
+                        "type_label": rows[0]["type_label"],
+                        "name": "隐藏成就" if secret else rows[0]["series"],
+                        "hidden": hidden,
+                        "secret": secret,
+                        "tiers": [
+                            {
+                                "id": row["id"],
+                                "target": row["target"],
+                                "title": row["title"],
+                                "tier_title": row["tier_title"],
+                                "xp": row["xp"],
+                                "unlocked": row["unlocked"],
+                                "unlocked_at": row["unlocked_at"],
+                                "current": row["current"],
+                                "progress": row["progress"],
+                            }
+                            for row in rows
+                        ],
+                        "unlocked": len(unlocked_rows),
+                        "total": len(rows),
+                        "current": current_value,
+                        "target": (
+                            next_row["target"] if next_row else final_target
+                        ),
+                        "next_target": (
+                            next_row["target"] if next_row else None
+                        ),
+                        "next_title": (
+                            next_row["title"] if next_row else ""
+                        ),
+                        "highest_title": (
+                            unlocked_rows[-1]["title"]
+                            if unlocked_rows
+                            else ""
+                        ),
+                        "progress": (
+                            round(
+                                min(
+                                    1.0,
+                                    current_value
+                                    / max(1, int(next_row["target"])),
+                                ),
+                                4,
+                            )
+                            if next_row
+                            else 1.0
+                        ),
+                        "xp_next": next_row["xp"] if next_row else 0,
+                    }
+                )
+
+            category_payload: list[dict[str, Any]] = []
+            for category in CATEGORY_ORDER:
+                rows = [
+                    item
+                    for item in series_payload
+                    if item["category"] == category
+                ]
+                if not rows:
+                    continue
+                category_payload.append(
+                    {
+                        "name": category,
+                        "series": len(rows),
+                        "completed_series": sum(
+                            1 for item in rows if not item["total"] - item["unlocked"]
+                        ),
+                        "tiers": sum(int(item["total"]) for item in rows),
+                        "unlocked_tiers": sum(
+                            int(item["unlocked"]) for item in rows
+                        ),
+                    }
+                )
+            xp_total = sum(int(row["xp"]) for row in achievements_payload)
+            xp_earned = sum(
+                int(row["xp"])
+                for row in achievements_payload
+                if row["unlocked"]
+            )
 
             return {
                 "profile_id": self._profile.get("profile_id"),
@@ -834,6 +935,24 @@ class LearnerProfile:
                 },
                 "counters": counters,
                 "achievements": achievements_payload,
+                "achievement_series": series_payload,
+                "achievement_categories": category_payload,
+                "achievement_totals": {
+                    "series": len(series_payload),
+                    "completed_series": sum(
+                        1
+                        for item in series_payload
+                        if int(item["unlocked"]) == int(item["total"])
+                    ),
+                    "tiers": len(achievements_payload),
+                    "unlocked_tiers": sum(
+                        1
+                        for row in achievements_payload
+                        if row["unlocked"]
+                    ),
+                    "xp_total": xp_total,
+                    "xp_earned": xp_earned,
+                },
                 "level_ups": copy.deepcopy(self._profile["level_ups"])[:10],
                 "rules": {
                     "daily_cap": DAILY_XP_CAP,

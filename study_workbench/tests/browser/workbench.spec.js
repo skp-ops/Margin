@@ -3071,10 +3071,17 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
     counters: {},
     achievements: [
       {
-        id: "first_article",
-        title: "第一篇精读",
-        description: "完成第一篇精读文章。",
-        xp: 100,
+        id: "reading_volume_1",
+        series_id: "reading_volume",
+        series: "精读里程",
+        category: "深耕阅海",
+        type: "regular",
+        type_label: "常规阶梯",
+        tier: 1,
+        tier_title: "初窥门径",
+        title: "初窥门径",
+        description: "完成 1 篇精读",
+        xp: 80,
         unlocked: true,
         unlocked_at: "2026-12-01T00:00:00+00:00",
         current: 1,
@@ -3082,10 +3089,17 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
         progress: 1,
       },
       {
-        id: "articles_10",
-        title: "十篇精读",
-        description: "累计完成 10 篇精读文章。",
-        xp: 300,
+        id: "reading_volume_10",
+        series_id: "reading_volume",
+        series: "精读里程",
+        category: "深耕阅海",
+        type: "regular",
+        type_label: "常规阶梯",
+        tier: 4,
+        tier_title: "十篇立基",
+        title: "十篇立基",
+        description: "完成 10 篇精读",
+        xp: 253,
         unlocked: false,
         unlocked_at: "",
         current: 3,
@@ -3093,10 +3107,17 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
         progress: 0.3,
       },
       {
-        id: "exercises_100",
-        title: "百题答对",
-        description: "首次答对 100 道练习。",
-        xp: 200,
+        id: "precise_answers_100",
+        series_id: "precise_answers",
+        series: "精准狙击",
+        category: "百炼成钢",
+        type: "regular",
+        type_label: "常规阶梯",
+        tier: 3,
+        tier_title: "百题校准",
+        title: "百题校准",
+        description: "累计答对 100 题",
+        xp: 800,
         unlocked: false,
         unlocked_at: "",
         current: 40,
@@ -3207,13 +3228,13 @@ test("learning map shows XP toasts and grades a delayed re-test quiz", async ({ 
     page.locator("#achievementsPageGrid .achievement-card-detail:visible")
   ).toHaveCount(0);
   // Clicking a card expands its detail on the dedicated achievements page.
-  await page.locator('[data-achievement-toggle="articles_10"]').click();
-  await expect(page.locator("#achievement-detail-articles_10")).toBeVisible();
+  await page.locator('[data-achievement-toggle="reading_volume_10"]').click();
+  await expect(page.locator("#achievement-detail-reading_volume_10")).toBeVisible();
   await expect(
-    page.locator('[data-achievement-toggle="articles_10"]')
+    page.locator('[data-achievement-toggle="reading_volume_10"]')
   ).toHaveAttribute("aria-expanded", "true");
-  await page.locator('[data-achievement-toggle="articles_10"]').click();
-  await expect(page.locator("#achievement-detail-articles_10")).toBeHidden();
+  await page.locator('[data-achievement-toggle="reading_volume_10"]').click();
+  await expect(page.locator("#achievement-detail-reading_volume_10")).toBeHidden();
   await page.click('[data-achievement-filter="unlocked"]');
   await expect(
     page.locator("#achievementsPageGrid .achievement-card")

@@ -649,11 +649,11 @@ class XpLedgerTests(unittest.TestCase):
                 context={"streak_days": 7},
             )
             unlocked = {item["id"] for item in result["achievements"]}
-            self.assertIn("first_article", unlocked)
+            self.assertIn("reading_volume_1", unlocked)
             self.assertIn("streak_7", unlocked)
             sources = [award["source"] for award in result["awards"]]
             self.assertEqual(sources.count("achievement"), 2)
-            self.assertEqual(profile.xp(), 30 + 100 + 150)
+            self.assertEqual(profile.xp(), 30 + 80 + 212)
             self.assertEqual(len(result["level_ups"]), 1)
             self.assertEqual(result["level_ups"][0]["from_level"], 1)
             self.assertEqual(
@@ -664,8 +664,8 @@ class XpLedgerTests(unittest.TestCase):
             self.assertEqual(view["counters"]["article_complete"], 1)
             self.assertEqual(view["level_ups"][0]["to_level"], view["level"]["level"])
             by_id = {item["id"]: item for item in view["achievements"]}
-            self.assertTrue(by_id["first_article"]["unlocked"])
-            self.assertFalse(by_id["articles_10"]["unlocked"])
+            self.assertTrue(by_id["reading_volume_1"]["unlocked"])
+            self.assertFalse(by_id["reading_volume_10"]["unlocked"])
             # Achievements are one-off: a second identical batch pays nothing.
             again = profile.apply_events(
                 [{"key": "article:first", "source": "article_complete", "amount": 30}],

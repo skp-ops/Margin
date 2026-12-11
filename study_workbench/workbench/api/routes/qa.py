@@ -30,6 +30,7 @@ from workbench.learner.dashboard import (
     today_plan,
 )
 from workbench.learner.records import synced_article_records
+from workbench.learner.achievements import is_long_sentence
 from workbench.learner.retest_flow import retest_next, retest_submit
 from workbench.learner.state import LearningStateError
 from workbench.learner.xp import (
@@ -178,7 +179,16 @@ def _post_qa_and_annotations(handler: Any, path: str, body: dict, ctx: AppContex
         canonical_uid = str(entry.get("article_uid") or entry.get("id") or "")
         annotation = ctx.annotations.create({**body, "article_uid": canonical_uid}, data)
         note_key = f"annotation:{annotation.get('id') or utc_now()}"
-        xp = apply_xp_events(ctx, [{"key": note_key, "source": "annotation_create"}])
+        events = [{"key": note_key, "source": "annotation_create"}]
+        if is_long_sentence(annotation.get("quote")):
+            events.append(
+                {
+                    "key": f"long-sentence:annotation:{annotation.get('id')}",
+                    "source": "long_sentence",
+                    "label": "长难句解剖师",
+                }
+            )
+        xp = apply_xp_events(ctx, events)
         return json_response(201, {"annotation": annotation, "xp": _public_xp(xp)})
     return None
 
