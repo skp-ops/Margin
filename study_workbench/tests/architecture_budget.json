@@ -1,10 +1,14 @@
 {
   "description": "Line-count ratchet for runtime modules. Values are the sizes recorded after the package migration; a module may shrink freely but must not grow without an explicit budget update.",
   "modules": {
-    "server.py": 2447,
-    "workbench/api/routes.py": 1456,
+    "server.py": 1186,
+    "workbench/api/http.py": 35,
+    "workbench/api/routes.py": 1395,
     "workbench/api/study_bridge.py": 625,
+    "workbench/app/context.py": 39,
+    "workbench/app/services.py": 1028,
     "workbench/core/common.py": 50,
+    "workbench/core/errors.py": 11,
     "workbench/core/paths.py": 31,
     "workbench/core/persistence.py": 360,
     "workbench/core/validation.py": 497,
@@ -28,6 +32,7 @@
     "workbench/notes/notebook.py": 554,
     "workbench/platform/data_safety.py": 699,
     "workbench/platform/dictionary.py": 90,
+    "workbench/platform/pickers.py": 333,
     "workbench/platform/security.py": 252,
     "workbench/qa/service.py": 903,
     "workbench/search/index.py": 1330

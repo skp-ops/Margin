@@ -44,11 +44,11 @@ class IntegratedStudyRuntimeTests(unittest.TestCase):
                 server.BUNDLED_SKILL_DIR.resolve(),
             )
         self.assertEqual(
-            server.RENDERER.skill_dir,
+            server.CTX.renderer.skill_dir,
             server.BUNDLED_SKILL_DIR.resolve(),
         )
         self.assertEqual(
-            server.HTML_EXPORT.skill_dir,
+            server.CTX.html_export.skill_dir,
             server.BUNDLED_SKILL_DIR.resolve(),
         )
 

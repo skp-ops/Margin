@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import contract_support
+import workbench.api.routes as api_routes
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -390,7 +391,7 @@ class SearchContracts(contract_support.PendingRequirementTestCase):
 
     def test_exact_dictionary_lookup_is_added_when_vocabulary_index_has_no_hit(self):
         with patch.object(
-            contract_support.workbench_server,
+            api_routes,
             "find_headword",
             return_value={
                 "term": "serendipity",
@@ -424,7 +425,7 @@ class SearchContracts(contract_support.PendingRequirementTestCase):
 class GroundedQuestionAnswerContracts(contract_support.PendingRequirementTestCase):
     def test_answer_schema_only_cites_existing_paragraphs(self):
         with patch.object(
-            contract_support.workbench_server.QA,
+            contract_support.workbench_server.CTX.qa,
             "model_caller",
             return_value=qa_call_result(
                 "作者先用政策目标建立前提，再转到论证方向。[P1]",
@@ -469,7 +470,7 @@ class GroundedQuestionAnswerContracts(contract_support.PendingRequirementTestCas
     def test_estimate_precedes_paid_answer_and_service_failure_does_not_block_reading(self):
         caller = Mock()
         with patch.object(
-            contract_support.workbench_server.QA,
+            contract_support.workbench_server.CTX.qa,
             "model_caller",
             caller,
         ):
@@ -515,7 +516,7 @@ class GroundedQuestionAnswerContracts(contract_support.PendingRequirementTestCas
             "models": qa_model_payload(),
         }
         with patch.object(
-            contract_support.workbench_server.QA,
+            contract_support.workbench_server.CTX.qa,
             "model_caller",
             caller,
         ):
@@ -592,7 +593,7 @@ class GroundedQuestionAnswerContracts(contract_support.PendingRequirementTestCas
             "selection": selection,
         }
         with patch.object(
-            contract_support.workbench_server.QA,
+            contract_support.workbench_server.CTX.qa,
             "model_caller",
             caller,
         ):

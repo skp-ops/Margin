@@ -147,29 +147,29 @@ class IsolatedWorkbench:
 
     def __enter__(self) -> "IsolatedWorkbench":
         names = (
-            "LIBRARY",
-            "WORKSPACE_SETTINGS",
-            "USAGE_LEDGER",
-            "JOBS",
-            "BATCHES",
-            "PROFILE",
-            "DIFFICULTY",
-            "ARTICLE_INDEX",
-            "SEARCH_INDEX",
-            "NOTEBOOK",
-            "ANNOTATIONS",
-            "STATS",
-            "LEARNING_STATE",
-            "DATA_SAFETY",
-            "IMPORT_SERVICE",
-            "DICTIONARY_REGISTRY",
-            "HTML_EXPORT",
-            "PLAN",
-            "WEEKLY",
-            "QA",
+            "library",
+            "settings",
+            "usage_ledger",
+            "jobs",
+            "batches",
+            "profile",
+            "difficulty",
+            "article_index",
+            "search_index",
+            "notebook",
+            "annotations",
+            "stats",
+            "learning_state",
+            "data_safety",
+            "import_service",
+            "dictionary_registry",
+            "html_export",
+            "plan",
+            "weekly",
+            "qa",
         )
         self._originals = {
-            name: getattr(workbench_server, name)
+            name: getattr(workbench_server.CTX, name)
             for name in names
         }
 
@@ -179,33 +179,33 @@ class IsolatedWorkbench:
             persist_path=self.root / "jobs" / "jobs.json",
             usage_ledger=usage,
         )
-        workbench_server.LIBRARY = library.StudyLibrary(
+        workbench_server.CTX.library = library.StudyLibrary(
             self.root,
             self.study_dir,
             [self.study_dir],
         )
-        workbench_server.WORKSPACE_SETTINGS = {
+        workbench_server.CTX.settings = {
             "library_dir": str(self.study_dir),
         }
-        workbench_server.USAGE_LEDGER = usage
-        workbench_server.JOBS = job_manager
-        workbench_server.BATCHES = batches.BatchManager(
+        workbench_server.CTX.usage_ledger = usage
+        workbench_server.CTX.jobs = job_manager
+        workbench_server.CTX.batches = batches.BatchManager(
             job_manager,
             self.root / "batches",
         )
-        workbench_server.PROFILE = profile.LearnerProfile(self.root)
-        workbench_server.DIFFICULTY = difficulty.DifficultyIndex(self.root)
-        workbench_server.ARTICLE_INDEX = article_index.ArticleIndex(self.root)
-        workbench_server.SEARCH_INDEX = search_index.SearchIndex(self.root)
-        workbench_server.NOTEBOOK = notebook.Notebook(self.root)
-        workbench_server.ANNOTATIONS = annotations.AnnotationManager(self.root)
-        workbench_server.STATS = stats.StatsAggregator(self.root)
-        workbench_server.LEARNING_STATE = learning_state.LearningStateStore(self.root)
-        workbench_server.DATA_SAFETY = data_safety.DataSafetyManager(
+        workbench_server.CTX.profile = profile.LearnerProfile(self.root)
+        workbench_server.CTX.difficulty = difficulty.DifficultyIndex(self.root)
+        workbench_server.CTX.article_index = article_index.ArticleIndex(self.root)
+        workbench_server.CTX.search_index = search_index.SearchIndex(self.root)
+        workbench_server.CTX.notebook = notebook.Notebook(self.root)
+        workbench_server.CTX.annotations = annotations.AnnotationManager(self.root)
+        workbench_server.CTX.stats = stats.StatsAggregator(self.root)
+        workbench_server.CTX.learning_state = learning_state.LearningStateStore(self.root)
+        workbench_server.CTX.data_safety = data_safety.DataSafetyManager(
             self.root,
             data_root=self.root,
         )
-        workbench_server.IMPORT_SERVICE = import_service.ImportService(self.root)
+        workbench_server.CTX.import_service = import_service.ImportService(self.root)
         builtin_gz = self.root / "data" / "dictionary-cache" / "contract-builtin.json.gz"
         builtin_gz.parent.mkdir(parents=True, exist_ok=True)
         builtin_entries = [
@@ -238,24 +238,24 @@ class IsolatedWorkbench:
             handle.write(
                 json.dumps(builtin_entries, ensure_ascii=False).encode("utf-8")
             )
-        workbench_server.DICTIONARY_REGISTRY = html_export.DictionaryRegistry(
+        workbench_server.CTX.dictionary_registry = html_export.DictionaryRegistry(
             self.root,
             builtin_script=builtin_gz.with_suffix(".js"),
             builtin_index=builtin_gz,
         )
-        workbench_server.HTML_EXPORT = html_export.HtmlExportService(
+        workbench_server.CTX.html_export = html_export.HtmlExportService(
             self.root,
-            workbench_server.DICTIONARY_REGISTRY,
-            skill_dir=workbench_server.RENDERER.skill_dir,
+            workbench_server.CTX.dictionary_registry,
+            skill_dir=workbench_server.CTX.renderer.skill_dir,
         )
-        workbench_server.PLAN = study_plan.TodayPlanManager(self.root)
-        workbench_server.WEEKLY = weekly_guidance.WeeklyGuidance(self.root)
-        workbench_server.QA = qa_service.QAService(
+        workbench_server.CTX.plan = study_plan.TodayPlanManager(self.root)
+        workbench_server.CTX.weekly = weekly_guidance.WeeklyGuidance(self.root)
+        workbench_server.CTX.qa = qa_service.QAService(
             self.root,
             usage_ledger=usage,
         )
 
-        entry = workbench_server.LIBRARY.save(
+        entry = workbench_server.CTX.library.save(
             study_payload(),
             filename_hint="contract-article.json",
         )
@@ -292,7 +292,7 @@ class IsolatedWorkbench:
         if self.thread is not None:
             self.thread.join(timeout=5)
         for name, value in self._originals.items():
-            setattr(workbench_server, name, value)
+            setattr(workbench_server.CTX, name, value)
         # SQLite connections are closed by CPython's cycle collector, which
         # may not have run by the time TemporaryDirectory tries to delete the
         # WAL sidecars on Windows.

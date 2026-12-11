@@ -20,18 +20,23 @@ import time
 import traceback
 import urllib.parse
 import urllib.request
-import uuid
 import webbrowser
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, NamedTuple
+from types import SimpleNamespace
+from typing import Any
 
+import workbench.api.http as api_http
 import workbench.api.routes as api_routes
 import workbench.api.study_bridge as study_bridge
-from workbench.core.common import utc_date, utc_now
+from workbench.app.context import AppContext
+from workbench.app.services import (
+    dictionary_index_path,
+    get_library,
+    hydrate_request_models,
+)
 from workbench.core.paths import (
     APP_DIR,
     BUNDLED_SKILL_DIR,
@@ -45,22 +50,10 @@ from workbench.core.paths import (
 from workbench.core.persistence import StateStorageError, UsageLedger
 from workbench.jobs.analysis import AnalysisJobManager
 from workbench.jobs.batches import BatchManager
-from workbench.learner.levels import MAX_LEVEL, difficulty_factor, difficulty_fit, xp_for_level
-from workbench.learner.plan import StudyPlanError, TodayPlanManager, build_plan_tasks
-from workbench.learner.profile import (
-    PLAN_BONUS_MIN_LEARNING_XP,
-    XP_RULES,
-    LearnerProfile,
-    ProfileError,
-)
-from workbench.learner.retest import (
-    RETEST_MIN_DAYS_AFTER_COMPLETION,
-    RETEST_MIN_DAYS_BETWEEN,
-    RetestError,
-    build_questions as build_retest_questions,
-    grade as grade_retest,
-    public_questions as public_retest_questions,
-)
+from workbench.learner.levels import MAX_LEVEL, xp_for_level
+from workbench.learner.plan import StudyPlanError, TodayPlanManager
+from workbench.learner.retest import RetestError
+from workbench.learner.profile import LearnerProfile, ProfileError
 from workbench.learner.state import LearningStateError, LearningStateStore
 from workbench.learner.stats import StatsAggregator
 from workbench.learner.weekly import WeeklyGuidance, WeeklyGuidanceError
@@ -69,29 +62,20 @@ from workbench.library.exporter import DictionaryRegistry, HtmlExportError, Html
 from workbench.library.importer import ImportService, ImportServiceError
 from workbench.library.index import ArticleIndex
 from workbench.library.store import LibraryError, StudyLibrary
-from workbench.llm.client import (
-    ModelError,
-    analyze_article,
-    assign_exercise_paragraphs,
-    estimate_article_request,
-    judge_free_answer,
-    normalize_model_chain,
-    test_model,
-)
+from workbench.llm.client import ModelError, assign_exercise_paragraphs
 from workbench.llm.prompts import PROMPT_VERSION
 from workbench.notes.annotations import AnnotationError, AnnotationManager
 from workbench.notes.notebook import Notebook, NotebookError
 from workbench.platform.data_safety import DataSafetyError, DataSafetyManager
-from workbench.platform.dictionary import find_headword
 from workbench.platform.security import (
     KeychainSecretStore,
     LocalRequestGuard,
     SecretStoreError,
     SecurityError,
-    hydrate_model_secrets,
 )
 from workbench.qa.service import QAService, QAServiceError
 from workbench.search.index import SearchIndex, SearchIndexError
+
 
 def _code_fingerprint() -> str:
     digest = hashlib.sha256()
@@ -109,8 +93,6 @@ def _code_fingerprint() -> str:
 
 SERVER_CODE_FINGERPRINT = _code_fingerprint()
 MAX_REQUEST_BYTES = 30 * 1024 * 1024
-_LIBRARY_LOCK = threading.RLock()
-_BUDGET_LOCK = threading.RLock()
 REQUEST_GUARD = LocalRequestGuard()
 SECRET_STORE = KeychainSecretStore()
 
@@ -237,32 +219,6 @@ def _load_workspace_settings() -> dict:
     return default
 
 
-def _normalize_library_dir(raw_path: Any) -> Path:
-    value = str(raw_path or "").strip()
-    if not value:
-        raise LibraryError("请填写文章库文件夹路径。", 400)
-    path = Path(os.path.expandvars(value)).expanduser()
-    if not path.is_absolute():
-        raise LibraryError("文章库路径必须是绝对路径，或使用“选择文件夹”。", 400)
-    try:
-        path = path.resolve(strict=True)
-    except OSError as exc:
-        raise LibraryError("文章库文件夹不存在，请重新选择。", 400) from exc
-    if not path.is_dir():
-        raise LibraryError("文章库路径必须指向一个文件夹。", 400)
-    if path == Path("/"):
-        raise LibraryError("不能把整个磁盘根目录作为文章库。", 400)
-    if not os.access(path, os.R_OK | os.X_OK):
-        raise LibraryError("没有权限读取这个文章库文件夹。", 403)
-    return path
-
-
-_INITIAL_WORKSPACE_SETTINGS = _load_workspace_settings()
-LIBRARY = _make_library(Path(_INITIAL_WORKSPACE_SETTINGS["library_dir"]))
-WORKSPACE_SETTINGS = _INITIAL_WORKSPACE_SETTINGS
-RENDERER = SkillRenderer()
-
-
 def _desktop_notification(title: str, message: str) -> None:
     if sys.platform != "darwin":
         return
@@ -279,705 +235,65 @@ def _desktop_notification(title: str, message: str) -> None:
     )
 
 
-def _dictionary_index_path() -> Path | None:
-    script = RENDERER.dictionary_script
-    if not script:
-        return None
-    gz_candidate = Path(str(script)).with_suffix(".json.gz")
-    return gz_candidate.resolve() if gz_candidate.is_file() else None
+def _dictionary_index_path_for_renderer(renderer: SkillRenderer) -> Path | None:
+    return dictionary_index_path(SimpleNamespace(renderer=renderer))
 
 
-USAGE_LEDGER = UsageLedger(DATA_ROOT / "usage" / "ledger.json")
-JOBS = AnalysisJobManager(
-    notify_callback=_desktop_notification,
-    persist_path=DATA_ROOT / "jobs" / "jobs.json",
-    usage_ledger=USAGE_LEDGER,
-)
-BATCHES = BatchManager(JOBS, DATA_ROOT / "batches")
-
-
-PROFILE = LearnerProfile(DATA_ROOT)
-DIFFICULTY = DifficultyIndex(DATA_ROOT)
-ARTICLE_INDEX = ArticleIndex(DATA_ROOT)
-SEARCH_INDEX = SearchIndex(DATA_ROOT)
-NOTEBOOK = Notebook(DATA_ROOT)
-ANNOTATIONS = AnnotationManager(DATA_ROOT)
-STATS = StatsAggregator(DATA_ROOT)
-LEARNING_STATE = LearningStateStore(DATA_ROOT)
-DATA_SAFETY = DataSafetyManager(WORKSPACE_ROOT)
-IMPORT_SERVICE = ImportService(DATA_ROOT)
-DICTIONARY_REGISTRY = DictionaryRegistry(
-    DATA_ROOT,
-    builtin_script=RENDERER.dictionary_script,
-    builtin_index=_dictionary_index_path(),
-)
-HTML_EXPORT = HtmlExportService(
-    DATA_ROOT,
-    DICTIONARY_REGISTRY,
-    skill_dir=RENDERER.skill_dir,
-)
-PLAN = TodayPlanManager(DATA_ROOT)
-WEEKLY = WeeklyGuidance(DATA_ROOT)
-QA = QAService(
-    DATA_ROOT,
-    usage_ledger=USAGE_LEDGER,
-)
-
-
-def _get_library() -> tuple[StudyLibrary, dict]:
-    with _LIBRARY_LOCK:
-        return LIBRARY, dict(WORKSPACE_SETTINGS)
-
-
-def _synced_article_records(
-    library: StudyLibrary,
-    *,
-    force: bool = False,
-) -> list[dict]:
-    """Refresh changed files once, then serve all reads from ArticleIndex."""
-    library.refresh(force=force)
-    records = ARTICLE_INDEX.sync(library.list_entries())
-    DIFFICULTY.sync_cached(records)
-    DIFFICULTY.prune(
-        {
-            str(record.get("id") or "")
-            for record in records
-            if record.get("id")
-        }
+def build_context() -> AppContext:
+    """Assemble every runtime service into one explicit application context."""
+    settings = _load_workspace_settings()
+    library = _make_library(Path(settings["library_dir"]))
+    usage_ledger = UsageLedger(DATA_ROOT / "usage" / "ledger.json")
+    jobs = AnalysisJobManager(
+        notify_callback=_desktop_notification,
+        persist_path=DATA_ROOT / "jobs" / "jobs.json",
+        usage_ledger=usage_ledger,
     )
-    return records
-
-
-def _sync_search_index(library: StudyLibrary, *, force: bool = False) -> dict:
-    records = _synced_article_records(library)
-    progress = LEARNING_STATE.bootstrap(recent_limit=1)["progress"]
-    return SEARCH_INDEX.sync(
-        records,
-        lambda entry: library.read(str(entry.get("id") or entry.get("article_uid")))[0],
-        progress=progress,
-        notebook_items=NOTEBOOK.items(),
-        patterns=NOTEBOOK.patterns(),
-        annotations=ANNOTATIONS.all(),
-        wrong_attempts=LEARNING_STATE.wrong_attempts(),
-        force=force,
+    renderer = SkillRenderer()
+    dictionary_registry = DictionaryRegistry(
+        DATA_ROOT,
+        builtin_script=renderer.dictionary_script,
+        builtin_index=_dictionary_index_path_for_renderer(renderer),
+    )
+    return AppContext(
+        library=library,
+        settings=settings,
+        usage_ledger=usage_ledger,
+        jobs=jobs,
+        batches=BatchManager(jobs, DATA_ROOT / "batches"),
+        profile=LearnerProfile(DATA_ROOT),
+        difficulty=DifficultyIndex(DATA_ROOT),
+        article_index=ArticleIndex(DATA_ROOT),
+        search_index=SearchIndex(DATA_ROOT),
+        notebook=Notebook(DATA_ROOT),
+        annotations=AnnotationManager(DATA_ROOT),
+        stats=StatsAggregator(DATA_ROOT),
+        learning_state=LearningStateStore(DATA_ROOT),
+        data_safety=DataSafetyManager(WORKSPACE_ROOT),
+        import_service=ImportService(DATA_ROOT),
+        dictionary_registry=dictionary_registry,
+        html_export=HtmlExportService(
+            DATA_ROOT,
+            dictionary_registry,
+            skill_dir=renderer.skill_dir,
+        ),
+        plan=TodayPlanManager(DATA_ROOT),
+        weekly=WeeklyGuidance(DATA_ROOT),
+        qa=QAService(DATA_ROOT, usage_ledger=usage_ledger),
+        renderer=renderer,
+        secret_store=SECRET_STORE,
+        locks={
+            "library": threading.RLock(),
+            "budget": threading.RLock(),
+        },
     )
 
 
-def _reload_persistent_state_services() -> None:
-    """Rebind state services after restoring files from a snapshot."""
-    global USAGE_LEDGER, PROFILE, DIFFICULTY, ARTICLE_INDEX, SEARCH_INDEX
-    global NOTEBOOK, ANNOTATIONS, STATS
-    global LEARNING_STATE, PLAN, QA, IMPORT_SERVICE, WEEKLY
-    global DICTIONARY_REGISTRY, HTML_EXPORT
-    data_root = DATA_SAFETY.data_root
-    USAGE_LEDGER = UsageLedger(data_root / "usage" / "ledger.json")
-    JOBS._usage_ledger = USAGE_LEDGER
-    PROFILE = LearnerProfile(data_root)
-    DIFFICULTY = DifficultyIndex(data_root)
-    ARTICLE_INDEX = ArticleIndex(data_root)
-    SEARCH_INDEX = SearchIndex(data_root)
-    NOTEBOOK = Notebook(data_root)
-    ANNOTATIONS = AnnotationManager(data_root)
-    STATS = StatsAggregator(data_root)
-    LEARNING_STATE = LearningStateStore(data_root)
-    PLAN = TodayPlanManager(data_root)
-    IMPORT_SERVICE = ImportService(data_root)
-    DICTIONARY_REGISTRY = DictionaryRegistry(
-        data_root,
-        builtin_script=RENDERER.dictionary_script,
-        builtin_index=_dictionary_index_path(),
-    )
-    HTML_EXPORT = HtmlExportService(
-        data_root,
-        DICTIONARY_REGISTRY,
-        skill_dir=RENDERER.skill_dir,
-    )
-    WEEKLY = WeeklyGuidance(data_root)
-    QA = QAService(
-        data_root,
-        usage_ledger=USAGE_LEDGER,
-    )
-
-
-def _configure_library(raw_path: Any) -> tuple[StudyLibrary, dict]:
-    global LIBRARY, WORKSPACE_SETTINGS
-    path = _normalize_library_dir(raw_path)
-    with _LIBRARY_LOCK:
-        candidate = _make_library(path)
-        candidate.refresh(force=True)
-        settings = {
-            "library_dir": str(path),
-        }
-        WORKSPACE_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        temporary = WORKSPACE_SETTINGS_FILE.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(temporary, WORKSPACE_SETTINGS_FILE)
-        LIBRARY = candidate
-        WORKSPACE_SETTINGS = settings
-    return candidate, settings
-
-
-def _submission_chain(
-    body: dict,
-    options: dict,
-) -> tuple[list[dict], dict]:
-    raw_chain = body.get("models")
-    if raw_chain is None:
-        raw_chain = body.get("model_chain")
-    if raw_chain is None:
-        raw_chain = body.get("api")
-    fallback_limit = options.get("fallback_limit", body.get("fallback_limit", 2))
-    max_attempts = options.get("max_attempts", body.get("max_attempts", 3))
-    chain = normalize_model_chain(
-        raw_chain,
-        fallback_limit=int(fallback_limit or 0),
-        max_attempts=int(max_attempts or 1),
-    )
-    article = body.get("article") if isinstance(body.get("article"), dict) else {}
-    analysis_depth = str(options.get("analysis_depth") or "standard")
-    try:
-        exercise_count = (
-            int(options["exercise_count"])
-            if options.get("exercise_count") is not None and str(options.get("exercise_count")) != ""
-            else None
-        )
-    except (TypeError, ValueError):
-        exercise_count = None
-    estimate = estimate_article_request(
-        str(article.get("text") or ""),
-        chain,
-        title_hint=str(article.get("title_hint") or ""),
-        source_hint=str(article.get("source_hint") or ""),
-        focus=str(options.get("focus") or ""),
-        exercise_count=exercise_count,
-        analysis_depth=analysis_depth,
-        learner_description=str(options.get("learner_description") or ""),
-        fallback_limit=int(fallback_limit or 0),
-        max_attempts=int(max_attempts or 1),
-    )
-    return chain, estimate
-
-
-def _hydrate_request_models(body: dict) -> dict:
-    """Resolve Keychain references only in model-chain fields."""
-    hydrated = dict(body)
-    for key in ("api", "models", "model_chain"):
-        if hydrated.get(key) is not None:
-            hydrated[key] = hydrate_model_secrets(hydrated[key], SECRET_STORE)
-    rows = hydrated.get("articles")
-    if isinstance(rows, list):
-        safe_rows = []
-        for row in rows:
-            if isinstance(row, dict) and row.get("api") is not None:
-                safe_row = dict(row)
-                safe_row["api"] = hydrate_model_secrets(row["api"], SECRET_STORE)
-                safe_rows.append(safe_row)
-            else:
-                safe_rows.append(row)
-        hydrated["articles"] = safe_rows
-    return hydrated
-
-
-def _enforce_budget(chain: list[dict], estimate: dict, options: dict, body: dict) -> None:
-    if not chain:
-        return
-    confirmed = options.get("budget_confirmed", body.get("budget_confirmed")) is True
-    violations = []
-    currencies: dict[str, dict] = {}
-    for currency, currency_estimate in (estimate.get("currencies") or {}).items():
-        normalized_currency = str(currency or "USD").upper()
-        worst_cost = float((currency_estimate or {}).get("maximum") or 0)
-        configs = [
-            config
-            for config in chain
-            if str(config.get("currency") or "USD").upper() == normalized_currency
-        ]
-        task_budgets = [
-            float(config.get("task_budget") or options.get("task_budget") or 0)
-            for config in configs
-            if float(config.get("task_budget") or options.get("task_budget") or 0) > 0
-        ]
-        daily_budgets = [
-            float(config.get("daily_budget") or options.get("daily_budget") or 0)
-            for config in configs
-            if float(config.get("daily_budget") or options.get("daily_budget") or 0) > 0
-        ]
-        task_budget = min(task_budgets) if task_budgets else 0
-        daily_budget = min(daily_budgets) if daily_budgets else 0
-        spent_today = USAGE_LEDGER.today_total(normalized_currency)
-        currency_violations = []
-        if task_budget > 0 and worst_cost > task_budget:
-            currency_violations.append(
-                {
-                    "type": "task_budget",
-                    "currency": normalized_currency,
-                    "budget": task_budget,
-                    "estimated_worst_case": worst_cost,
-                }
-            )
-        if daily_budget > 0 and spent_today + worst_cost > daily_budget:
-            currency_violations.append(
-                {
-                    "type": "daily_budget",
-                    "currency": normalized_currency,
-                    "budget": daily_budget,
-                    "spent_today": spent_today,
-                    "estimated_worst_case": worst_cost,
-                }
-            )
-        if currency_violations:
-            currencies[normalized_currency] = {
-                "estimated_worst_case": round(worst_cost, 8),
-                "spent_today": spent_today,
-                "violations": currency_violations,
-            }
-            violations.extend(currency_violations)
-    if violations and not confirmed:
-        raise ModelError(
-            "预计最坏费用超过预算限制，需要二次确认后才能提交。",
-            409,
-            json.dumps(
-                {
-                    "code": "budget_confirmation_required",
-                    "currency": (
-                        next(iter(currencies))
-                        if len(currencies) == 1
-                        else ""
-                    ),
-                    "currencies": currencies,
-                    "violations": violations,
-                    "estimate": estimate,
-                },
-                ensure_ascii=False,
-            ),
-            kind="budget",
-        )
-
-
-def _batch_budget_violations(
-    estimated_rows: list[dict],
-    estimate_chains: list[list[dict]],
-    options: dict,
-) -> tuple[dict[str, dict], list[dict]]:
-    """Aggregate a batch by currency without implicit exchange rates."""
-    batch_by_currency: dict[str, float] = {}
-    budget_by_currency: dict[str, float] = {}
-    for estimate, chain_rows in zip(estimated_rows, estimate_chains):
-        for currency, values in (estimate.get("currencies") or {}).items():
-            normalized_currency = str(currency or "USD").upper()
-            batch_by_currency[normalized_currency] = round(
-                batch_by_currency.get(normalized_currency, 0.0)
-                + float((values or {}).get("maximum") or 0),
-                8,
-            )
-        for config in chain_rows:
-            normalized_currency = str(
-                config.get("currency") or "USD"
-            ).upper()
-            configured_budget = float(
-                config.get("daily_budget")
-                or options.get("daily_budget")
-                or 0
-            )
-            if configured_budget > 0:
-                budget_by_currency[normalized_currency] = min(
-                    budget_by_currency.get(
-                        normalized_currency,
-                        configured_budget,
-                    ),
-                    configured_budget,
-                )
-    violations = []
-    currencies = {}
-    for currency, batch_worst in batch_by_currency.items():
-        daily_budget = budget_by_currency.get(currency, 0)
-        spent_today = USAGE_LEDGER.today_total(currency)
-        if daily_budget > 0 and spent_today + batch_worst > daily_budget:
-            violation = {
-                "type": "daily_budget",
-                "currency": currency,
-                "budget": daily_budget,
-                "spent_today": spent_today,
-                "estimated_worst_case": batch_worst,
-            }
-            violations.append(violation)
-            currencies[currency] = {
-                "estimated_worst_case": batch_worst,
-                "spent_today": spent_today,
-                "violations": [violation],
-            }
-    return currencies, violations
-
-
-_CHOOSE_DIRECTORY_PROMPT = "选择外刊精读文章库"
-_CHOOSE_FILE_PROMPT = "选择本地词典文件"
-_CHOOSE_TIMEOUT_SECONDS = 300
-
-
-class _PickerProvider(NamedTuple):
-    """One native picker command candidate and its cancellation contract."""
-
-    name: str
-    command: list[str]
-    canceled_returncodes: frozenset[int] = frozenset()
-
-
-class _DialogResult(NamedTuple):
-    """Classified outcome of running a single native picker command."""
-
-    status: str  # selected | canceled | unavailable | error | timeout
-    path: str | None = None
-    detail: str = ""
-
-
-def _picker_prompt(kind: str) -> str:
-    return _CHOOSE_FILE_PROMPT if kind == "file" else _CHOOSE_DIRECTORY_PROMPT
-
-
-def _picker_subject(kind: str) -> str:
-    return "文件" if kind == "file" else "文件夹"
-
-
-def _picker_action(kind: str) -> str:
-    return "无法打开文件选择器" if kind == "file" else "无法打开文件夹选择器"
-
-
-def _parse_picker_stdout(raw: bytes | bytearray | str | None) -> str | None:
-    """Decode picker stdout as UTF-8 and return the selected path.
-
-    Native dialogs print exactly one path; empty output means the user
-    canceled. Decoding the raw bytes as UTF-8 keeps Chinese paths intact even
-    when the Windows console code page is not UTF-8.
-    """
-    if isinstance(raw, (bytes, bytearray)):
-        text = bytes(raw).decode("utf-8", errors="replace")
-    elif isinstance(raw, str):
-        text = raw
-    else:
-        return None
-    text = text.lstrip("\ufeff").strip()
-    return text or None
-
-
-def _picker_detail(raw: bytes | bytearray | str | None, limit: int = 240) -> str:
-    """Turn stderr / unexpected output into a short one-line diagnostic."""
-    text = " ".join((_parse_picker_stdout(raw) or "").split())
-    if len(text) > limit:
-        text = text[: limit - 1] + "…"
-    return text
-
-
-def _macos_picker_command(kind: str) -> list[str]:
-    verb = "choose file" if kind == "file" else "choose folder"
-    script = f'POSIX path of ({verb} with prompt "{_picker_prompt(kind)}")'
-    return ["osascript", "-e", script]
-
-
-def _windows_picker_script(kind: str) -> str:
-    """PowerShell (STA) script that shows a WinForms dialog and prints the path.
-
-    Only the selected path is written to stdout, encoded as UTF-8; cancelling
-    prints nothing and exits 0. Failures exit non-zero so the caller can fall
-    back to tkinter.
-    """
-    prompt = _picker_prompt(kind)
-    if kind == "file":
-        dialog_lines = [
-            "$dialog = New-Object System.Windows.Forms.OpenFileDialog",
-            f"$dialog.Title = '{prompt}'",
-            "$dialog.CheckFileExists = $true",
-            "$dialog.Multiselect = $false",
-            "$dialog.RestoreDirectory = $true",
-        ]
-        selected_expression = "$dialog.FileName"
-    else:
-        dialog_lines = [
-            "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog",
-            f"$dialog.Description = '{prompt}'",
-            "$dialog.ShowNewFolderButton = $true",
-        ]
-        selected_expression = "$dialog.SelectedPath"
-    lines = [
-        "$ErrorActionPreference = 'Stop'",
-        "try {",
-        "    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
-        "    Add-Type -AssemblyName System.Windows.Forms",
-    ]
-    lines.extend(f"    {line}" for line in dialog_lines)
-    lines.extend(
-        [
-            "    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {",
-            f"        [Console]::Out.WriteLine({selected_expression})",
-            "    }",
-            "} catch {",
-            "    [Console]::Error.WriteLine($_.Exception.Message)",
-            "    exit 1",
-            "}",
-        ]
-    )
-    return "\n".join(lines)
-
-
-def _windows_powershell_picker_command(powershell: str, kind: str) -> list[str]:
-    return [powershell, "-NoProfile", "-STA", "-Command", _windows_picker_script(kind)]
-
-
-_TKINTER_PICKER_SCRIPT = """\
-import sys
-import tkinter as tk
-from tkinter import filedialog
-
-
-def main():
-    root = tk.Tk()
-    root.withdraw()
-    try:
-        root.attributes("-topmost", True)
-    except tk.TclError:
-        pass
-    path = filedialog.{dialog}({options})
-    root.destroy()
-    if path:
-        stream = getattr(sys.stdout, "buffer", None)
-        if stream is not None:
-            stream.write(path.encode("utf-8"))
-            stream.flush()
-        else:
-            sys.stdout.write(path)
-
-
-main()
-"""
-
-
-def _tkinter_picker_command(kind: str) -> list[str]:
-    dialog = "askopenfilename" if kind == "file" else "askdirectory"
-    script = _TKINTER_PICKER_SCRIPT.format(
-        dialog=dialog,
-        options=f"title={_picker_prompt(kind)!r}",
-    )
-    return [sys.executable, "-c", script]
-
-
-def _zenity_picker_command(zenity: str, kind: str) -> list[str]:
-    command = [zenity, "--file-selection", "--title", _picker_prompt(kind)]
-    if kind == "directory":
-        command.append("--directory")
-    return command
-
-
-def _kdialog_picker_command(kdialog: str, kind: str) -> list[str]:
-    option = "--getopenfilename" if kind == "file" else "--getexistingdirectory"
-    return [kdialog, option, "--title", _picker_prompt(kind)]
-
-
-def _powershell_executable() -> str | None:
-    for candidate in ("powershell", "powershell.exe", "pwsh", "pwsh.exe"):
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-    return None
-
-
-def _picker_providers(kind: str) -> list[_PickerProvider]:
-    """Ordered native picker candidates for the current platform.
-
-    macOS keeps the historical osascript prompt; Windows prefers PowerShell
-    WinForms and falls back to tkinter; other platforms try zenity, kdialog and
-    finally tkinter.
-    """
-    if sys.platform == "darwin":
-        return [
-            _PickerProvider(
-                "osascript",
-                _macos_picker_command(kind),
-                frozenset({1}),
-            )
-        ]
-    providers: list[_PickerProvider] = []
-    if sys.platform == "win32":
-        powershell = _powershell_executable()
-        if powershell:
-            providers.append(
-                _PickerProvider(
-                    "Windows PowerShell",
-                    _windows_powershell_picker_command(powershell, kind),
-                )
-            )
-    else:
-        zenity = shutil.which("zenity")
-        if zenity:
-            providers.append(
-                _PickerProvider(
-                    "zenity",
-                    _zenity_picker_command(zenity, kind),
-                    frozenset({1}),
-                )
-            )
-        kdialog = shutil.which("kdialog")
-        if kdialog:
-            providers.append(
-                _PickerProvider(
-                    "kdialog",
-                    _kdialog_picker_command(kdialog, kind),
-                    frozenset({1}),
-                )
-            )
-    providers.append(_PickerProvider("tkinter", _tkinter_picker_command(kind)))
-    return providers
-
-
-def _dialog_creation_flags() -> int:
-    if sys.platform != "win32":
-        return 0
-    return int(getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
-
-
-def _run_picker_command(
-    provider: _PickerProvider,
-    *,
-    timeout: int = _CHOOSE_TIMEOUT_SECONDS,
-) -> _DialogResult:
-    """Run one native picker command and classify what happened.
-
-    This is the only subprocess boundary for dialogs, so tests can patch
-    ``subprocess.run`` without ever opening a real GUI.
-    """
-    try:
-        completed = subprocess.run(
-            provider.command,
-            check=False,
-            capture_output=True,
-            timeout=timeout,
-            creationflags=_dialog_creation_flags(),
-        )
-    except subprocess.TimeoutExpired:
-        return _DialogResult("timeout", detail=f"{provider.name}响应超时（{timeout} 秒）")
-    except (FileNotFoundError, OSError) as exc:
-        return _DialogResult("unavailable", detail=f"{provider.name}不可用：{exc}")
-    except Exception as exc:  # noqa: BLE001 - a dialog must never crash the HTTP thread
-        return _DialogResult(
-            "error",
-            detail=f"{provider.name}启动失败：{type(exc).__name__}: {exc}",
-        )
-    returncode = int(getattr(completed, "returncode", 0) or 0)
-    if returncode in provider.canceled_returncodes:
-        return _DialogResult("canceled")
-    if returncode != 0:
-        detail = _picker_detail(getattr(completed, "stderr", b""))
-        suffix = f"：{detail}" if detail else ""
-        return _DialogResult(
-            "error",
-            detail=f"{provider.name}退出码 {returncode}{suffix}",
-        )
-    path = _parse_picker_stdout(getattr(completed, "stdout", b""))
-    if not path:
-        return _DialogResult("canceled")
-    return _DialogResult("selected", path=path)
-
-
-def _choose_native_path(kind: str) -> str | None:
-    """Open the platform native picker and return the selected path.
-
-    ``None`` means the user canceled. When every candidate fails, a
-    user-facing Chinese ``LibraryError`` is raised instead of a bare exception.
-    """
-    action = _picker_action(kind)
-    errors: list[str] = []
-    unavailable: list[str] = []
-    for provider in _picker_providers(kind):
-        result = _run_picker_command(provider)
-        if result.status == "selected":
-            return result.path
-        if result.status == "canceled":
-            return None
-        if result.status == "timeout":
-            raise LibraryError(
-                f"{action}：{result.detail}。请重试，或手动填写绝对路径。",
-                500,
-            )
-        if result.status == "unavailable":
-            if result.detail:
-                unavailable.append(result.detail)
-            continue
-        if result.detail:
-            errors.append(result.detail)
-    if errors:
-        raise LibraryError(
-            f"{action}：{'；'.join(errors)}。请重试，或在设置中手动填写绝对路径。",
-            500,
-        )
-    platform_note = sys.platform
-    if unavailable:
-        platform_note = f"{platform_note}，{'；'.join(unavailable)}"
-    raise LibraryError(
-        f"当前系统没有可用的{_picker_subject(kind)}选择器（{platform_note}）："
-        "请直接在设置中手动填写绝对路径。",
-        400,
-    )
-
-
-def _choose_directory() -> str | None:
-    """Ask the OS for a directory; returns None when the user cancels."""
-    return _choose_native_path("directory")
-
-
-def _choose_file() -> str | None:
-    """Ask the OS for a file; returns None when the user cancels."""
-    return _choose_native_path("file")
+CTX = build_context()
 
 
 def _json_safe(value: Any) -> Any:
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
-
-
-def _query_int(value: Any, default: int, minimum: int, maximum: int) -> int:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        parsed = default
-    return max(minimum, min(maximum, parsed))
-
-
-def _live_dictionary_search_result(term: str) -> dict | None:
-    query = str(term or "").strip()
-    if not query or len(query) > 80 or not query.replace(" ", "").isalpha():
-        return None
-    index_path = _dictionary_index_path()
-    if not index_path:
-        return None
-    headword = find_headword(index_path, query)
-    if not isinstance(headword, dict):
-        return None
-    canonical = str(headword.get("term") or query).strip()
-    meaning = str(headword.get("meaning") or "").strip()
-    if not canonical or not meaning:
-        return None
-    detail = " · ".join(
-        value
-        for value in (
-            meaning,
-            str(headword.get("pos") or "").strip(),
-            str(headword.get("example_en") or "").strip(),
-        )
-        if value
-    )
-    return {
-        "id": f"dictionary-live:{canonical.casefold()}",
-        "kind": "vocabulary",
-        "kind_label": "词汇",
-        "title": canonical,
-        "snippet": detail,
-        "article_uid": "",
-        "article_title": "",
-        "source": "本地柯林斯词典",
-        "year": "",
-        "reading_status": "all",
-        "paragraph_index": 0,
-        "target_id": canonical,
-        "route": "#/notebook",
-        "match_rank": 3,
-    }
 
 
 def _inject_notebook_collector(study_html: str, data: dict, article_id: str) -> str:
@@ -1280,596 +596,6 @@ def _inject_stable_study_storage(study_html: str, data: dict, entry: dict) -> st
     return study_bridge.inject_stable_study_storage(study_html, data, entry)
 
 
-def _article_difficulty(article_uid: str) -> dict:
-    """Cached difficulty score and title for one article id or uid."""
-    entry = ARTICLE_INDEX.get(article_uid) or {}
-    difficulty = entry.get("difficulty_data")
-    if not isinstance(difficulty, dict):
-        difficulty = DIFFICULTY.get(article_uid) or {}
-    return {
-        "score": float(difficulty.get("score") or 0.0),
-        "title": str(entry.get("title") or ""),
-    }
-
-
-def _recommended_articles(
-    library: StudyLibrary,
-    limit: int = 4,
-    *,
-    entries: list[dict] | None = None,
-) -> list[dict]:
-    """Articles at or slightly above the learner's estimated ability."""
-    entries = entries if entries is not None else _synced_article_records(library)
-    ability = PROFILE.ability()
-    target_score = ability * 1.05
-    scored = []
-    for entry in entries:
-        if entry.get("word_count", 0) < 120:
-            continue
-        difficulty = entry.get("difficulty_data") or {}
-        score = float(difficulty.get("score") or 0.0)
-        fit = difficulty_fit(score, ability)
-        if fit == "below" or score > ability * 1.4:
-            continue
-        scored.append(
-            {
-                "id": entry.get("id"),
-                "title": entry.get("title") or "",
-                "source": entry.get("source") or "",
-                "difficulty_score": round(score, 1),
-                "difficulty_fit": fit,
-                "word_count": entry.get("word_count") or 0,
-                "paragraph_count": entry.get("paragraph_count") or 0,
-                "analysis_depth": entry.get("analysis_depth") or "standard",
-            }
-        )
-    scored.sort(
-        key=lambda item: (
-            abs(float(item.get("difficulty_score") or 0) - target_score),
-            -(float(item.get("difficulty_score") or 0)),
-        )
-    )
-    return scored[: max(0, int(limit))]
-
-
-def _article_with_difficulty(entry: dict, library: StudyLibrary) -> dict:
-    """Attach the cached article difficulty and how it fits the learner."""
-    article_id = str(entry.get("id") or "")
-    indexed = ARTICLE_INDEX.get(article_id) if article_id else None
-    difficulty_candidates = [
-        entry.get("difficulty_data"),
-        indexed.get("difficulty_data") if isinstance(indexed, dict) else None,
-        DIFFICULTY.get(article_id) if article_id else None,
-    ]
-    difficulty = next(
-        (
-            candidate
-            for candidate in difficulty_candidates
-            if isinstance(candidate, dict)
-        ),
-        None,
-    )
-    if (
-        not difficulty
-        or difficulty.get("modified_at") != entry.get("modified_at")
-    ):
-        try:
-            data, _loaded = library.read(article_id)
-            difficulty = DIFFICULTY.upsert(
-                article_id,
-                data,
-                str(entry.get("modified_at") or ""),
-            )
-        except (LibraryError, OSError):
-            difficulty = None
-    result = dict(entry)
-    result.pop("_progress_percent", None)
-    result.pop("difficulty_data", None)
-    score = round(float((difficulty or {}).get("score") or 0), 1)
-    result.update(
-        {
-            "difficulty_score": score,
-            "difficulty_fit": difficulty_fit(score, PROFILE.ability()),
-        }
-    )
-    return result
-
-
-def _today_plan(
-    *,
-    local_date: Any = "",
-    timezone_name: Any = "UTC",
-    rebuild: bool = False,
-) -> dict:
-    preferences = PLAN.preferences()
-    existing = PLAN.today(local_date)
-    if existing and not rebuild:
-        return {"plan": existing, "preferences": preferences}
-
-    library, _ = _get_library()
-    entries = _synced_article_records(library)
-    articles = []
-    for entry in entries:
-        item = dict(entry)
-        difficulty = entry.get("difficulty_data") or {}
-        item["difficulty_score"] = float((difficulty or {}).get("score") or 0)
-        articles.append(item)
-    progress = LEARNING_STATE.bootstrap(recent_limit=1)["progress"]
-    due_vocab, due_total = NOTEBOOK.review_queue(12)
-    tasks = build_plan_tasks(
-        articles=articles,
-        progress=progress,
-        due_vocab=due_vocab,
-        due_vocab_total=due_total,
-        patterns=NOTEBOOK.patterns(),
-        target_minutes=int(preferences["daily_minutes"]),
-        goal=str(preferences["goal"]),
-    )
-    plan = PLAN.ensure_day(
-        local_date=local_date,
-        timezone_name=timezone_name,
-        tasks=tasks,
-        target_minutes=int(preferences["daily_minutes"]),
-        goal=str(preferences["goal"]),
-        replace=rebuild,
-    )
-    return {"plan": plan, "preferences": preferences}
-
-
-def _record_plan_task_completion(plan: dict, task_id: str) -> None:
-    task = next(
-        (
-            item
-            for item in plan.get("tasks", [])
-            if str(item.get("id") or "") == str(task_id)
-        ),
-        None,
-    )
-    if not task:
-        return
-    STATS.record_activity(
-        {
-            "date": plan.get("local_date"),
-            "plan_tasks_completed": 1,
-            "plan_minutes": int(task.get("actual_minutes") or 0),
-        }
-    )
-
-
-# ---------------------------------------------------------------- XP engine
-
-ARTICLE_COMPLETION_READING = 95.0
-# Share of an article's exercises that must be attempted for it to count as
-# finished. Not 100%: long articles include open-ended items learners skip.
-ARTICLE_COMPLETION_PRACTICE_PERCENT = 80
-REREAD_MIN_DAYS = 7
-
-
-def _parse_iso(value: Any) -> datetime | None:
-    try:
-        text = str(value or "")
-        if not text:
-            return None
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
-def _xp_context() -> dict:
-    summary = NOTEBOOK.summary()
-    return {
-        "streak_days": int(STATS.streak() or 0),
-        "notebook_items": int(summary.get("items") or 0),
-        "notebook_patterns": int(summary.get("patterns") or 0),
-    }
-
-
-def _completion_requirements_met(article_uid: str) -> tuple[bool, dict]:
-    """Whether an article counts as finished, plus its attempt summary."""
-    progress = LEARNING_STATE.article_progress(article_uid) or {}
-    summary = LEARNING_STATE.attempt_summary(article_uid)
-    entry = ARTICLE_INDEX.get(article_uid) or {}
-    total = max(
-        int(progress.get("practice_total") or 0),
-        int(entry.get("exercise_count") or 0),
-    )
-    required = (
-        (total * ARTICLE_COMPLETION_PRACTICE_PERCENT + 99) // 100 if total else 0
-    )
-    reading = float(progress.get("reading_percent") or 0)
-    return reading >= ARTICLE_COMPLETION_READING and summary["attempted"] >= required, summary
-
-
-def _backfill_completed_articles() -> None:
-    """Record articles finished before XP existed, without paying for them."""
-    if not PROFILE.needs_progress_backfill():
-        return
-    progress_map = LEARNING_STATE.bootstrap(recent_limit=1)["progress"]
-    updates = []
-    for uid, progress in progress_map.items():
-        try:
-            done, _summary = _completion_requirements_met(str(uid))
-        except LearningStateError:
-            continue
-        if not done:
-            continue
-        completed_at = str(
-            (progress or {}).get("last_studied_at")
-            or (progress or {}).get("updated_at")
-            or utc_now()
-        )
-        updates.append({"uid": str(uid), "completed_at": completed_at, "backfilled": True})
-    PROFILE.apply_events([], article_updates=updates)
-    PROFILE.mark_progress_backfilled()
-
-
-def _collect_completion_xp(
-    article_uid: str,
-    events: list[dict],
-    article_updates: list[dict],
-    checked: set[str] | None = None,
-) -> None:
-    if checked is not None:
-        if article_uid in checked:
-            return
-        checked.add(article_uid)
-    if PROFILE.article_completed(article_uid):
-        return
-    try:
-        done, summary = _completion_requirements_met(article_uid)
-    except LearningStateError:
-        return
-    if not done:
-        return
-    info = _article_difficulty(article_uid)
-    ability = PROFILE.ability()
-    fit = difficulty_fit(info["score"], ability)
-    amount = int(round(XP_RULES["article_complete"]["xp"] * difficulty_factor(info["score"], ability)))
-    title = info["title"] or "精读文章"
-    events.append(
-        {
-            "key": f"article:{article_uid}:complete",
-            "source": "article_complete",
-            "amount": amount,
-            "label": f"完成精读《{title}》",
-        }
-    )
-    update: dict[str, Any] = {"uid": article_uid, "completed_at": utc_now()}
-    if summary["choice_attempted"]:
-        update["ability"] = {
-            "score": info["score"],
-            "accuracy": summary["choice_first_correct"] / summary["choice_attempted"],
-        }
-    article_updates.append(update)
-    if fit == "above":
-        events.append(
-            {"key": f"hard:{article_uid}", "source": "hard_article", "label": title}
-        )
-
-
-def _collect_attempt_xp(
-    event: dict,
-    result: dict,
-    events: list[dict],
-    article_updates: list[dict],
-    checked: set[str] | None = None,
-) -> None:
-    article_uid = str(event.get("article_uid") or "")
-    exercise_id = str(event.get("exercise_id") or "")
-    if not article_uid or not exercise_id:
-        return
-    if str(event.get("source") or "") == "retest":
-        return
-    if event.get("exercise_type") == "choice" and event.get("correct") is True:
-        if result.get("first_attempt"):
-            events.append(
-                {
-                    "key": f"exercise:{article_uid}:{exercise_id}",
-                    "source": "exercise_first_correct",
-                }
-            )
-        elif result.get("previously_wrong"):
-            events.append(
-                {
-                    "key": f"redo:{article_uid}:{exercise_id}",
-                    "source": "redo_correct",
-                }
-            )
-    state = PROFILE.article_state(article_uid)
-    if state and state.get("completed_at"):
-        last = _parse_iso(state.get("last_reread_at") or state.get("completed_at"))
-        if last is None or datetime.now(timezone.utc) - last >= timedelta(days=REREAD_MIN_DAYS):
-            events.append(
-                {
-                    "key": f"reread:{article_uid}:{utc_date()}",
-                    "source": "reread",
-                    "label": f"间隔重读《{_article_difficulty(article_uid)['title'] or '精读文章'}》",
-                }
-            )
-            article_updates.append({"uid": article_uid, "last_reread_at": utc_now()})
-    _collect_completion_xp(article_uid, events, article_updates, checked)
-
-
-def _plan_bonus_pending(local_dates: list[str] | None = None) -> bool:
-    """True when today's plan is done but real learning XP is still missing."""
-    for day in {utc_date(), *(local_dates or [])}:
-        if not day:
-            continue
-        try:
-            plan = PLAN.today(day)
-        except StudyPlanError:
-            continue
-        if not plan or plan.get("status") != "completed":
-            continue
-        if (
-            max(PROFILE.learning_xp(utc_date()), PROFILE.learning_xp(day))
-            < PLAN_BONUS_MIN_LEARNING_XP
-        ):
-            return True
-    return False
-
-
-def _apply_xp_events(
-    events: list[dict],
-    *,
-    article_updates: list[dict] | None = None,
-    local_dates: list[str] | None = None,
-) -> dict:
-    """Apply XP events, then the daily-plan bonus, and report the outcome."""
-    events = [event for event in events if isinstance(event, dict)]
-    if PROFILE.needs_progress_backfill():
-        _backfill_completed_articles()
-    if not any(event.get("source") == "plan_complete" for event in events):
-        for day in {utc_date(), *(local_dates or [])}:
-            if not day:
-                continue
-            try:
-                plan = PLAN.today(day)
-            except StudyPlanError:
-                continue
-            if not plan or plan.get("status") != "completed":
-                continue
-            if (
-                max(PROFILE.learning_xp(utc_date()), PROFILE.learning_xp(day))
-                < PLAN_BONUS_MIN_LEARNING_XP
-            ):
-                continue
-            events.append(
-                {
-                    "key": f"plan:{plan.get('session_id')}",
-                    "source": "plan_complete",
-                }
-            )
-            break
-    if not events and not article_updates:
-        return {
-            "changed": False,
-            "awards": [],
-            "achievements": [],
-            "level_ups": [],
-            "plan_bonus_pending": _plan_bonus_pending(local_dates),
-        }
-    result = PROFILE.apply_events(
-        events,
-        context=_xp_context(),
-        article_updates=article_updates,
-    )
-    result["changed"] = bool(
-        result["awards"] or result["achievements"] or result["level_ups"]
-    )
-    result["plan_bonus_pending"] = _plan_bonus_pending(local_dates)
-    return result
-
-
-def _xp_for_sync_results(results: list[dict]) -> dict:
-    """Turn learning-state sync results into XP events."""
-    events: list[dict] = []
-    article_updates: list[dict] = []
-    local_dates: list[str] = []
-    checked: set[str] = set()
-    for result in results:
-        if not isinstance(result, dict) or not result.get("ok"):
-            continue
-        payload = result.get("result") or {}
-        if result.get("type") == "attempt":
-            event = payload.get("event") or {}
-            _collect_attempt_xp(event, payload, events, article_updates, checked)
-            if event.get("local_date"):
-                local_dates.append(str(event["local_date"]))
-        elif result.get("type") == "article_progress":
-            progress = payload.get("progress") or {}
-            article_uid = str(progress.get("article_uid") or "")
-            if article_uid:
-                _collect_completion_xp(article_uid, events, article_updates, checked)
-    return _apply_xp_events(
-        events, article_updates=article_updates, local_dates=local_dates
-    )
-
-
-def _xp_for_attempt_result(result: dict) -> dict:
-    events: list[dict] = []
-    article_updates: list[dict] = []
-    event = (result or {}).get("event") or {}
-    _collect_attempt_xp(event, result or {}, events, article_updates)
-    local_dates = [str(event["local_date"])] if event.get("local_date") else []
-    return _apply_xp_events(
-        events, article_updates=article_updates, local_dates=local_dates
-    )
-
-
-def _xp_for_article_progress(progress: dict) -> dict:
-    events: list[dict] = []
-    article_updates: list[dict] = []
-    article_uid = str((progress or {}).get("article_uid") or "")
-    if article_uid:
-        _collect_completion_xp(article_uid, events, article_updates)
-    return _apply_xp_events(events, article_updates=article_updates)
-
-
-def _retest_candidates() -> list[tuple[str, datetime]]:
-    """Articles due for a re-test: 7 days after completion, then every 30 days."""
-    now = datetime.now(timezone.utc)
-    rows: list[tuple[str, datetime]] = []
-    for uid, state in PROFILE.completed_articles().items():
-        completed_at = _parse_iso(state.get("completed_at"))
-        if completed_at is None:
-            continue
-        last_retest = _parse_iso(state.get("last_retest_at"))
-        if last_retest is None:
-            if now - completed_at < timedelta(days=RETEST_MIN_DAYS_AFTER_COMPLETION):
-                continue
-            last = completed_at
-        else:
-            if now - last_retest < timedelta(days=RETEST_MIN_DAYS_BETWEEN):
-                continue
-            last = last_retest
-        rows.append((uid, last))
-    rows.sort(key=lambda item: item[1])
-    return rows
-
-
-def _retest_next() -> dict:
-    """Next delayed re-test quiz, without the answer key."""
-    candidates = _retest_candidates()
-    library, _ = _get_library()
-    for uid, _last in candidates:
-        try:
-            data, entry = library.read(uid)
-        except (LibraryError, OSError):
-            continue
-        questions = build_retest_questions(data)
-        if not questions:
-            continue
-        meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
-        return {
-            "eligible": len(candidates),
-            "quiz": {
-                "article_uid": uid,
-                "title": str(
-                    entry.get("title")
-                    or meta.get("title_cn")
-                    or meta.get("title_en")
-                    or "精读文章"
-                ),
-                "questions": public_retest_questions(questions),
-            },
-        }
-    return {
-        "eligible": len(candidates),
-        "quiz": None,
-        "message": (
-            "还没有可复测的文章。完成一篇精读 7 天后，它的练习会出现在这里。"
-            if not candidates
-            else "可复测的文章暂时无法读取，请稍后再试。"
-        ),
-    }
-
-
-def _retest_submit(body: dict) -> dict:
-    """Grade a re-test, record the attempts, and pay XP for correct answers."""
-    article_uid = str(body.get("article_uid") or "").strip()
-    if not article_uid:
-        raise RetestError("缺少要复测的文章。", 400)
-    library, _ = _get_library()
-    data, _entry = library.read(article_uid)
-    results = grade_retest(data, body.get("answers"))
-    timezone_name = str(body.get("timezone") or "UTC")
-    occurred_at = utc_now()
-    today = utc_date()
-    events: list[dict] = []
-    for row in results:
-        LEARNING_STATE.record_attempt(
-            {
-                "op_id": uuid.uuid4().hex,
-                "article_uid": article_uid,
-                "exercise_id": row["exercise_id"],
-                "exercise_type": "choice",
-                "correct": bool(row["correct"]),
-                "prompt": row["prompt"],
-                "occurred_at": occurred_at,
-                "timezone": timezone_name,
-                "source": "retest",
-            }
-        )
-        if row["correct"]:
-            events.append(
-                {
-                    "key": f"retest:{article_uid}:{row['exercise_id']}:{today}",
-                    "source": "retest_correct",
-                }
-            )
-    events.append(
-        {"key": f"retest:{article_uid}:{today}", "source": "retest", "label": "完成记忆复测"}
-    )
-    xp = _apply_xp_events(
-        events, article_updates=[{"uid": article_uid, "last_retest_at": occurred_at}]
-    )
-    return {
-        "article_uid": article_uid,
-        "results": results,
-        "correct": sum(1 for row in results if row["correct"]),
-        "total": len(results),
-        "xp": xp,
-    }
-
-
-def _dashboard_overview() -> dict:
-    profile = PROFILE.view()
-    notebook_summary = NOTEBOOK.summary()
-    series = STATS.series(30)
-    last_7 = series[-7:]
-    review_queue, due_count = NOTEBOOK.review_queue(8)
-    library, _ = _get_library()
-    entries = _synced_article_records(library)
-    return {
-        "level": profile["level"],
-        "learning": {
-            "streak_days": STATS.streak(),
-            "articles_7d": sum(day.get("articles_read") or 0 for day in last_7),
-            "exercises_7d": sum(day.get("exercises_done") or 0 for day in last_7),
-            "new_vocab_7d": sum(day.get("vocab_saved") or 0 for day in last_7),
-            "mastered_vocab": notebook_summary["mastered"],
-            "saved_vocab": notebook_summary["items"],
-            "saved_patterns": notebook_summary["patterns"],
-            "due_vocab": due_count,
-        },
-        "trend": {
-            "activity_7d": last_7,
-            "accuracy_by_type_7d": STATS.accuracy_by_type(7),
-        },
-        "actions": {
-            "review_vocab": [
-                {
-                    "term": item.get("term"),
-                    "meaning": item.get("meaning"),
-                    "pos": item.get("pos"),
-                    "phonetic": item.get("phonetic"),
-                }
-                for item in review_queue
-            ],
-            "patterns": NOTEBOOK.patterns()[:6],
-            "recommended_articles": _recommended_articles(
-                library,
-                4,
-                entries=entries,
-            ),
-        },
-        "profile": {
-            "xp": profile["xp"],
-            "ability": profile["ability"],
-            "recommended_depth": profile["recommended_depth"],
-            "today": profile["today"],
-            "achievements": profile["achievements"],
-            "rules": profile["rules"],
-        },
-        "library": {
-            "articles": len(entries),
-            "words": sum(int(entry.get("word_count") or 0) for entry in entries),
-        },
-    }
-
-
 class WorkbenchHandler(BaseHTTPRequestHandler):
     server_version = "PeriodicalWorkbench/1.0"
     protocol_version = "HTTP/1.1"
@@ -1925,6 +651,21 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(encoded)
+
+    def _send_response(self, response: api_http.Response) -> None:
+        if response.handled:
+            return
+        if response.body is not None:
+            cache_control = response.headers.pop("Cache-Control", "no-store")
+            self._send_bytes(
+                response.status,
+                response.body,
+                content_type=response.content_type,
+                cache_control=cache_control,
+                extra_headers=response.headers,
+            )
+            return
+        self._send_json(response.status, response.payload, extra_headers=response.headers)
 
     def _send_error_json(
         self,
@@ -2042,13 +783,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self._common_headers()
         self.end_headers()
         self.close_connection = True
+        ctx = self.server.ctx
         previous = ""
         last_heartbeat = time.monotonic()
         while True:
-            jobs = JOBS.list()
-            batches = BATCHES.list()
+            jobs = ctx.jobs.list()
+            batches = ctx.batches.list()
             payload = json.dumps(
-                {"jobs": jobs, "batches": batches, "queue_paused": JOBS.paused},
+                {"jobs": jobs, "batches": batches, "queue_paused": ctx.jobs.paused},
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
@@ -2075,8 +817,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         self._send_file(candidate)
 
     def _config_payload(self) -> dict:
-        dictionary = RENDERER.dictionary_script
-        _, settings = _get_library()
+        ctx = self.server.ctx
+        dictionary = ctx.renderer.dictionary_script
+        _, settings = get_library(ctx)
         return {
             "app": "Periodical Study Workbench",
             "brand": "Margin",
@@ -2084,8 +827,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             "version": "2.0.0",
             "code_fingerprint": SERVER_CODE_FINGERPRINT,
             "prompt_version": PROMPT_VERSION,
-            "skill_available": RENDERER.skill_dir is not None,
-            "skill_path": str(RENDERER.skill_dir) if RENDERER.skill_dir else "",
+            "skill_available": ctx.renderer.skill_dir is not None,
+            "skill_path": str(ctx.renderer.skill_dir) if ctx.renderer.skill_dir else "",
             "dictionary_available": dictionary is not None,
             "dictionary_path": str(dictionary) if dictionary else "",
             "study_dir": settings["library_dir"],
@@ -2138,16 +881,17 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         }
 
     def _send_study_html(self, article_id: str) -> None:
-        library, _ = _get_library()
+        ctx = self.server.ctx
+        library, _ = get_library(ctx)
         data, entry = library.read(article_id)
         cache_key = (
             str(entry.get("article_uid") or entry.get("id") or article_id),
             int(entry.get("file_mtime_ns") or 0),
             int(entry.get("file_size") or 0),
             str(entry.get("content_hash") or ""),
-            str(RENDERER.skill_dir or ""),
+            str(ctx.renderer.skill_dir or ""),
         )
-        cached = RENDERER.get_cached(cache_key)
+        cached = ctx.renderer.get_cached(cache_key)
         if cached is not None:
             self._send_html(cached)
             return
@@ -2155,7 +899,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             # Exercises without a paragraph anchor render as "P-?"; back-fill
             # anchors at render time so both old and new articles are covered.
             data = assign_exercise_paragraphs(data)
-            study_html = RENDERER.render(data)
+            study_html = ctx.renderer.render(data)
         except Exception as exc:
             message = html.escape(f"精读渲染器不可用：{exc}")
             fallback = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
@@ -2171,7 +915,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             str(entry.get("id") or article_id),
         )
         study_html = _inject_annotation_bridge(study_html, entry)
-        RENDERER.put_cached(cache_key, study_html)
+        ctx.renderer.put_cached(cache_key, study_html)
         self._send_html(study_html)
 
     def do_GET(self) -> None:
@@ -2180,13 +924,11 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(parsed.path)
         try:
-            if path.startswith("/api/") and api_routes.dispatch_get(
-                self,
-                parsed,
-                path,
-                sys.modules[__name__],
-            ):
-                return
+            if path.startswith("/api/"):
+                response = api_routes.dispatch_get(self, parsed, path, self.server.ctx)
+                if response is not None:
+                    self._send_response(response)
+                    return
             self._serve_static(path)
         except LibraryError as exc:
             self._send_error_json(exc.status, str(exc))
@@ -2224,13 +966,10 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         try:
-            body = _hydrate_request_models(self._read_json_body())
-            if api_routes.dispatch_post(
-                self,
-                path,
-                body,
-                sys.modules[__name__],
-            ):
+            body = hydrate_request_models(self.server.ctx, self._read_json_body())
+            response = api_routes.dispatch_post(self, path, body, self.server.ctx)
+            if response is not None:
+                self._send_response(response)
                 return
             raise LibraryError("接口不存在。", 404)
         except ModelError as exc:
@@ -2269,11 +1008,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         try:
-            if api_routes.dispatch_patch(
-                self,
-                path,
-                sys.modules[__name__],
-            ):
+            response = api_routes.dispatch_patch(self, path, self.server.ctx)
+            if response is not None:
+                self._send_response(response)
                 return
             raise LibraryError("接口不存在。", 404)
         except LearningStateError as exc:
@@ -2301,11 +1038,9 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         try:
-            if api_routes.dispatch_delete(
-                self,
-                path,
-                sys.modules[__name__],
-            ):
+            response = api_routes.dispatch_delete(self, path, self.server.ctx)
+            if response is not None:
+                self._send_response(response)
                 return
             raise LibraryError("接口不存在。", 404)
         except LibraryError as exc:
@@ -2338,7 +1073,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/health":
                 encoded = json.dumps(
-                    {"ok": True, "renderer": RENDERER.skill_dir is not None},
+                    {"ok": True, "renderer": self.server.ctx.renderer.skill_dir is not None},
                     ensure_ascii=False,
                     separators=(",", ":"),
                 ).encode("utf-8")
@@ -2350,7 +1085,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if path == "/api/dictionary.js":
-                dictionary = RENDERER.dictionary_script
+                dictionary = self.server.ctx.renderer.dictionary_script
                 if not dictionary:
                     raise LibraryError("未配置离线词典。", 404)
                 size = dictionary.stat().st_size
@@ -2385,6 +1120,10 @@ class WorkbenchServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def __init__(self, server_address, request_handler, ctx: AppContext | None = None):
+        super().__init__(server_address, request_handler)
+        self.ctx = ctx if ctx is not None else CTX
+
     def server_bind(self) -> None:
         # HTTPServer.server_bind resolves the local address with getfqdn(), which
         # can block for many seconds under macOS mDNS. A local-only workbench
@@ -2402,11 +1141,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765, help="HTTP port; defaults to 8765.")
     parser.add_argument("--open", action="store_true", help="Open the workbench in the default browser.")
     args = parser.parse_args()
-    startup_library, startup_settings = _get_library()
+    startup_library, startup_settings = get_library(CTX)
     startup_library.refresh(force=True)
     try:
-        DATA_SAFETY.ensure_daily_snapshot()
-        DATA_SAFETY.prune_snapshots()
+        CTX.data_safety.ensure_daily_snapshot()
+        CTX.data_safety.prune_snapshots()
     except Exception as exc:
         print(f"Daily state snapshot skipped: {exc}", file=sys.stderr)
     url = f"http://{args.host}:{args.port}"
@@ -2431,7 +1170,7 @@ def main() -> None:
         )
     print(f"Periodical Study Workbench: {url}")
     print(f"Study library: {startup_settings['library_dir']}")
-    print(f"Skill: {RENDERER.skill_dir or 'not found'}")
+    print(f"Skill: {CTX.renderer.skill_dir or 'not found'}")
     print("Press Ctrl+C to stop.")
     if args.open:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

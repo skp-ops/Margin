@@ -16,19 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from workbench.core.common import list_value as _as_list, strict_text_value as eprint
+from workbench.core.errors import LibraryError  # noqa: F401 - re-exported
 from workbench.library.difficulty import compute_difficulty
 from workbench.core.persistence import atomic_write_json, recover_json_file
 
 
 _ARTICLE_UID_RE = re.compile(r"^art_[A-Za-z0-9]{8,48}$")
-
-
-class LibraryError(RuntimeError):
-    """A user-facing error raised by the local study library."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
 
 
 def _word_count(text: str) -> int:

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -12,6 +13,7 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 import server  # noqa: E402
+import workbench.app.services as services  # noqa: E402
 from workbench.llm.client import ModelError  # noqa: E402
 from workbench.platform.security import (
     KeychainSecretStore,
@@ -138,9 +140,9 @@ class BudgetGovernanceTests(unittest.TestCase):
                 "CNY": {"maximum": 70.0},
             }
         }
-        with patch.object(server, "USAGE_LEDGER", Ledger()):
-            with self.assertRaises(ModelError) as raised:
-                server._enforce_budget(chain, estimate, {}, {})
+        ctx = SimpleNamespace(usage_ledger=Ledger())
+        with self.assertRaises(ModelError) as raised:
+            services.enforce_budget(ctx, chain, estimate, {}, {})
         details = json.loads(raised.exception.details)
         self.assertEqual(set(details["currencies"]), {"USD", "CNY"})
         self.assertEqual(details["currency"], "")
@@ -164,12 +166,13 @@ class BudgetGovernanceTests(unittest.TestCase):
             [{"currency": "USD", "daily_budget": 5.0}],
             [{"currency": "CNY", "daily_budget": 60.0}],
         ]
-        with patch.object(server, "USAGE_LEDGER", Ledger()):
-            currencies, violations = server._batch_budget_violations(
-                estimated_rows,
-                estimate_chains,
-                {},
-            )
+        ctx = SimpleNamespace(usage_ledger=Ledger())
+        currencies, violations = services.batch_budget_violations(
+            ctx,
+            estimated_rows,
+            estimate_chains,
+            {},
+        )
         self.assertEqual(set(currencies), {"CNY"})
         self.assertEqual(currencies["CNY"]["estimated_worst_case"], 70.0)
         self.assertEqual(len(violations), 1)

@@ -36,6 +36,7 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 import server as workbench_server  # noqa: E402
+import workbench.app.services as app_services  # noqa: E402
 from workbench.notes.annotations import AnnotationManager  # noqa: E402
 from workbench.library.index import ArticleIndex  # noqa: E402
 from workbench.jobs.batches import BatchManager  # noqa: E402
@@ -226,24 +227,24 @@ class WorkbenchSystemTests(unittest.TestCase):
         study_dir.mkdir(parents=True)
 
         cls._originals = {
-            name: getattr(workbench_server, name)
+            name: getattr(workbench_server.CTX, name)
             for name in (
-                "LIBRARY",
-                "WORKSPACE_SETTINGS",
-                "USAGE_LEDGER",
-                "JOBS",
-                "BATCHES",
-                "PROFILE",
-                "DIFFICULTY",
-                "ARTICLE_INDEX",
-                "SEARCH_INDEX",
-                "NOTEBOOK",
-                "ANNOTATIONS",
-                "STATS",
-                "LEARNING_STATE",
-                "DATA_SAFETY",
-                "PLAN",
-                "QA",
+                "library",
+                "settings",
+                "usage_ledger",
+                "jobs",
+                "batches",
+                "profile",
+                "difficulty",
+                "article_index",
+                "search_index",
+                "notebook",
+                "annotations",
+                "stats",
+                "learning_state",
+                "data_safety",
+                "plan",
+                "qa",
             )
         }
         cls._usage = UsageLedger(root / "usage" / "ledger.json")
@@ -252,24 +253,24 @@ class WorkbenchSystemTests(unittest.TestCase):
             persist_path=root / "jobs" / "jobs.json",
             usage_ledger=cls._usage,
         )
-        workbench_server.LIBRARY = StudyLibrary(root, study_dir, [study_dir])
-        workbench_server.WORKSPACE_SETTINGS = {
+        workbench_server.CTX.library = StudyLibrary(root, study_dir, [study_dir])
+        workbench_server.CTX.settings = {
             "library_dir": str(study_dir),
         }
-        workbench_server.USAGE_LEDGER = cls._usage
-        workbench_server.JOBS = cls._jobs
-        workbench_server.BATCHES = BatchManager(cls._jobs, root / "batches")
-        workbench_server.PROFILE = LearnerProfile(root)
-        workbench_server.DIFFICULTY = DifficultyIndex(root)
-        workbench_server.ARTICLE_INDEX = ArticleIndex(root)
-        workbench_server.SEARCH_INDEX = SearchIndex(root)
-        workbench_server.NOTEBOOK = Notebook(root)
-        workbench_server.ANNOTATIONS = AnnotationManager(root)
-        workbench_server.STATS = StatsAggregator(root)
-        workbench_server.LEARNING_STATE = LearningStateStore(root)
-        workbench_server.DATA_SAFETY = DataSafetyManager(root, data_root=root)
-        workbench_server.PLAN = TodayPlanManager(root)
-        workbench_server.QA = QAService(root, usage_ledger=cls._usage)
+        workbench_server.CTX.usage_ledger = cls._usage
+        workbench_server.CTX.jobs = cls._jobs
+        workbench_server.CTX.batches = BatchManager(cls._jobs, root / "batches")
+        workbench_server.CTX.profile = LearnerProfile(root)
+        workbench_server.CTX.difficulty = DifficultyIndex(root)
+        workbench_server.CTX.article_index = ArticleIndex(root)
+        workbench_server.CTX.search_index = SearchIndex(root)
+        workbench_server.CTX.notebook = Notebook(root)
+        workbench_server.CTX.annotations = AnnotationManager(root)
+        workbench_server.CTX.stats = StatsAggregator(root)
+        workbench_server.CTX.learning_state = LearningStateStore(root)
+        workbench_server.CTX.data_safety = DataSafetyManager(root, data_root=root)
+        workbench_server.CTX.plan = TodayPlanManager(root)
+        workbench_server.CTX.qa = QAService(root, usage_ledger=cls._usage)
 
         cls.httpd = workbench_server.WorkbenchServer(
             ("127.0.0.1", 0),
@@ -300,7 +301,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         # Release SQLite connections left by the previous test before deleting
         # their WAL sidecars on Windows.
         gc.collect()
-        study_dir = Path(workbench_server.WORKSPACE_SETTINGS["library_dir"])
+        study_dir = Path(workbench_server.CTX.settings["library_dir"])
         for path in study_dir.rglob("*.json"):
             path.unlink()
         state_path = self.root / "learning" / "workbench.db"
@@ -328,28 +329,28 @@ class WorkbenchSystemTests(unittest.TestCase):
             for path in folder.iterdir():
                 if path.is_file():
                     path.unlink()
-        workbench_server.LIBRARY = StudyLibrary(
+        workbench_server.CTX.library = StudyLibrary(
             self.root,
             study_dir,
             [study_dir],
         )
         usage = UsageLedger(self.root / "usage" / "ledger.json")
-        workbench_server.USAGE_LEDGER = usage
-        workbench_server.JOBS._usage_ledger = usage
-        workbench_server.PROFILE = LearnerProfile(self.root)
-        workbench_server.DIFFICULTY = DifficultyIndex(self.root)
-        workbench_server.ARTICLE_INDEX = ArticleIndex(self.root)
-        workbench_server.SEARCH_INDEX = SearchIndex(self.root)
-        workbench_server.NOTEBOOK = Notebook(self.root)
-        workbench_server.ANNOTATIONS = AnnotationManager(self.root)
-        workbench_server.STATS = StatsAggregator(self.root)
-        workbench_server.LEARNING_STATE = LearningStateStore(self.root)
-        workbench_server.DATA_SAFETY = DataSafetyManager(
+        workbench_server.CTX.usage_ledger = usage
+        workbench_server.CTX.jobs._usage_ledger = usage
+        workbench_server.CTX.profile = LearnerProfile(self.root)
+        workbench_server.CTX.difficulty = DifficultyIndex(self.root)
+        workbench_server.CTX.article_index = ArticleIndex(self.root)
+        workbench_server.CTX.search_index = SearchIndex(self.root)
+        workbench_server.CTX.notebook = Notebook(self.root)
+        workbench_server.CTX.annotations = AnnotationManager(self.root)
+        workbench_server.CTX.stats = StatsAggregator(self.root)
+        workbench_server.CTX.learning_state = LearningStateStore(self.root)
+        workbench_server.CTX.data_safety = DataSafetyManager(
             self.root,
             data_root=self.root,
         )
-        workbench_server.PLAN = TodayPlanManager(self.root)
-        workbench_server.QA = QAService(self.root, usage_ledger=usage)
+        workbench_server.CTX.plan = TodayPlanManager(self.root)
+        workbench_server.CTX.qa = QAService(self.root, usage_ledger=usage)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -360,7 +361,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         cls.stub_httpd.server_close()
         cls.stub_thread.join(timeout=5)
         for name, value in cls._originals.items():
-            setattr(workbench_server, name, value)
+            setattr(workbench_server.CTX, name, value)
         gc.collect()
         cls.temporary.cleanup()
 
@@ -510,7 +511,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         )
         self.assertEqual(status, 201)
 
-        study_dir = Path(workbench_server.WORKSPACE_SETTINGS["library_dir"])
+        study_dir = Path(workbench_server.CTX.settings["library_dir"])
         original = study_dir / "identity-before.json"
         moved = study_dir / "nested" / "identity-after.json"
         moved.parent.mkdir(parents=True, exist_ok=True)
@@ -729,7 +730,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertEqual(receipt["receipt"]["article_uid"], article["article_uid"])
 
     def test_corrupt_state_is_preserved_and_reported_over_http(self):
-        profile_path = workbench_server.PROFILE.path
+        profile_path = workbench_server.CTX.profile.path
         profile_path.parent.mkdir(parents=True, exist_ok=True)
         profile_path.write_text("{ definitely broken", encoding="utf-8")
         status, payload = self.request(
@@ -762,7 +763,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertTrue(health["read_only_files"])
 
     def test_invalid_json_count_over_http(self):
-        study_dir = Path(workbench_server.WORKSPACE_SETTINGS["library_dir"])
+        study_dir = Path(workbench_server.CTX.settings["library_dir"])
         (study_dir / "broken.json").write_text("{ not valid", encoding="utf-8")
         status, payload = self.request("GET", "/api/articles")
         self.assertEqual(status, 200)
@@ -987,8 +988,8 @@ class WorkbenchSystemTests(unittest.TestCase):
             index_path = Path(temporary) / "dict.json.gz"
             with gzip_module.open(index_path, "wt", encoding="utf-8") as handle:
                 handle.write(json.dumps(entries, ensure_ascii=False))
-            original = workbench_server._dictionary_index_path
-            workbench_server._dictionary_index_path = lambda: index_path
+            original = app_services.dictionary_index_path
+            app_services.dictionary_index_path = lambda ctx: index_path
             try:
                 status, payload = self.request(
                     "POST",
@@ -999,7 +1000,7 @@ class WorkbenchSystemTests(unittest.TestCase):
                     },
                 )
             finally:
-                workbench_server._dictionary_index_path = original
+                app_services.dictionary_index_path = original
         self.assertEqual(status, 201)
         self.assertEqual(payload["item"]["meaning"], "推迟；延期")
         self.assertIn("postponed", payload["item"]["custom_example"])
@@ -1250,7 +1251,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertIsNone(early["quiz"])
 
         completed_at = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-        workbench_server.PROFILE.apply_events(
+        workbench_server.CTX.profile.apply_events(
             [], article_updates=[{"uid": article_id, "completed_at": completed_at}]
         )
         status, ready = self.request("GET", "/api/retest/next")
@@ -1284,7 +1285,7 @@ class WorkbenchSystemTests(unittest.TestCase):
             ),
             9,
         )
-        wrong = workbench_server.LEARNING_STATE.wrong_attempts()
+        wrong = workbench_server.CTX.learning_state.wrong_attempts()
         self.assertEqual(len(wrong), 2)
         self.assertTrue(all(row["source"] == "retest" for row in wrong))
 
@@ -1322,7 +1323,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         "Windows temp-directory stat latency exceeds the macOS-calibrated HTTP p95 target.",
     )
     def test_500_article_index_query_and_dashboard_performance(self):
-        study_dir = Path(workbench_server.WORKSPACE_SETTINGS["library_dir"])
+        study_dir = Path(workbench_server.CTX.settings["library_dir"])
         for index in range(500):
             payload = _study_payload()
             payload["meta"]["title_en"] = f"Indexed Article {index:03d}"
@@ -1498,7 +1499,7 @@ class WorkbenchSystemTests(unittest.TestCase):
                 }
 
         fake = FakeSecretStore()
-        with patch.object(workbench_server, "SECRET_STORE", fake):
+        with patch.object(workbench_server.CTX, "secret_store", fake):
             status, payload = self.request(
                 "POST",
                 "/api/secrets/keychain",
@@ -1513,7 +1514,7 @@ class WorkbenchSystemTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertTrue(payload["stored"])
             self.assertNotIn("sk-keychain-test", json.dumps(payload))
-            hydrated = workbench_server._hydrate_request_models(
+            hydrated = app_services.hydrate_request_models(workbench_server.CTX,
                 {
                     "models": [
                         {
@@ -1655,7 +1656,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         final_plan = completed["plan"]
         self.assertEqual(final_plan["status"], "completed")
         self.assertEqual(final_plan["completed_tasks"], completed_count)
-        activity = workbench_server.STATS._days["2026-12-09"]
+        activity = workbench_server.CTX.stats._days["2026-12-09"]
         self.assertEqual(activity["plan_tasks_completed"], completed_count)
         self.assertLessEqual(abs(final_plan["session_deviation"]), 0.2)
 
@@ -1671,7 +1672,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(repeated["already_completed"])
         self.assertEqual(
-            workbench_server.STATS._days["2026-12-09"]["plan_tasks_completed"],
+            workbench_server.CTX.stats._days["2026-12-09"]["plan_tasks_completed"],
             completed_count,
         )
 
