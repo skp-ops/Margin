@@ -21,8 +21,8 @@ import contract_support
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from data_safety import DataSafetyManager  # noqa: E402
-from persistence import atomic_write_json  # noqa: E402
+from workbench.platform.data_safety import DataSafetyManager  # noqa: E402
+from workbench.core.persistence import atomic_write_json  # noqa: E402
 
 
 class ExistingDataAndWeeklyRegression(contract_support.PendingRequirementTestCase):

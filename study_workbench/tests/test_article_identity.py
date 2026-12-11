@@ -12,7 +12,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from library import (  # noqa: E402
+from workbench.library.store import (
     StudyLibrary,
     legacy_study_storage_key,
     stable_study_storage_key,

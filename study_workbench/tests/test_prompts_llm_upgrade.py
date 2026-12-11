@@ -11,14 +11,14 @@ from unittest.mock import patch
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from llm import (  # noqa: E402
+from workbench.llm.client import (
     ModelError,
     _provider_token_limit,
     analyze_article,
     call_model,
     estimate_article_request,
 )
-from prompts import (  # noqa: E402
+from workbench.llm.prompts import (
     DEFAULT_ANALYSIS_DEPTH,
     DEFAULT_EXERCISE_COUNT,
     MAX_EXERCISE_COUNT,
@@ -238,7 +238,7 @@ class OutputLimitRecoveryTests(unittest.TestCase):
     def test_output_limit_escalates_once_and_warns(self):
         raw = json.dumps(sample_study(), ensure_ascii=False)
         with patch(
-            "llm.call_model",
+            "workbench.llm.client.call_model",
             side_effect=[truncation_error(), raw],
         ) as mocked:
             data, warnings, meta = analyze_article(ARTICLE, api_config())
@@ -260,7 +260,7 @@ class OutputLimitRecoveryTests(unittest.TestCase):
     def test_escalation_is_capped_by_model_max_tokens(self):
         raw = json.dumps(sample_study(), ensure_ascii=False)
         config = api_config(max_tokens=16_000, model_max_tokens=20_000)
-        with patch("llm.call_model", side_effect=[truncation_error(), raw]) as mocked:
+        with patch("workbench.llm.client.call_model", side_effect=[truncation_error(), raw]) as mocked:
             _data, warnings, meta = analyze_article(ARTICLE, config)
         self.assertEqual(mocked.call_args_list[1].kwargs["max_tokens"], 20_000)
         self.assertEqual(meta["max_tokens"], 20_000)
@@ -268,7 +268,7 @@ class OutputLimitRecoveryTests(unittest.TestCase):
 
     def test_no_retry_when_model_already_at_ceiling(self):
         config = api_config(max_tokens=16_000, model_max_tokens=16_000)
-        with patch("llm.call_model", side_effect=truncation_error()) as mocked:
+        with patch("workbench.llm.client.call_model", side_effect=truncation_error()) as mocked:
             with self.assertRaises(ModelError) as caught:
                 analyze_article(ARTICLE, config)
         self.assertEqual(mocked.call_count, 1)
@@ -279,7 +279,7 @@ class OutputLimitRecoveryTests(unittest.TestCase):
     def test_second_output_limit_raises_actionable_message_and_merges_usage(self):
         first = truncation_error(input_tokens=100, output_tokens=16_000)
         second = truncation_error(input_tokens=100, output_tokens=32_000)
-        with patch("llm.call_model", side_effect=[first, second]) as mocked:
+        with patch("workbench.llm.client.call_model", side_effect=[first, second]) as mocked:
             with self.assertRaises(ModelError) as caught:
                 analyze_article(ARTICLE, api_config())
         exception = caught.exception
@@ -295,7 +295,7 @@ class OutputLimitRecoveryTests(unittest.TestCase):
 
     def test_normal_path_is_not_retried(self):
         raw = json.dumps(sample_study(), ensure_ascii=False)
-        with patch("llm.call_model", return_value=raw) as mocked:
+        with patch("workbench.llm.client.call_model", return_value=raw) as mocked:
             _data, warnings, meta = analyze_article(ARTICLE, api_config())
         self.assertEqual(mocked.call_count, 1)
         self.assertEqual(meta["calls"], 1)
@@ -324,7 +324,7 @@ class ProviderTokenLimitTests(unittest.TestCase):
             }
 
         config = api_config(max_tokens=100_000, model_max_tokens=384_000)
-        with patch("llm._post_json", side_effect=fake_post):
+        with patch("workbench.llm.client._post_json", side_effect=fake_post):
             result = call_model(config, [{"role": "user", "content": "test"}])
         self.assertEqual(result["text"], "OK")
         self.assertEqual(result["calls"], 2)
@@ -355,7 +355,7 @@ class ProviderTokenLimitTests(unittest.TestCase):
                 ]
             }
 
-        with patch("llm._post_json", side_effect=fake_post):
+        with patch("workbench.llm.client._post_json", side_effect=fake_post):
             data, warnings, meta = analyze_article(ARTICLE, api_config())
         self.assertEqual(data["meta"]["title_en"], "A test article")
         self.assertEqual(len(bodies), 2)

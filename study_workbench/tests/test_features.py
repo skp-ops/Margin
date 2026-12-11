@@ -10,14 +10,14 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from difficulty import compute_difficulty  # noqa: E402
-from notebook import Notebook, apply_srs  # noqa: E402
-from prompts import (  # noqa: E402
+from workbench.library.difficulty import compute_difficulty  # noqa: E402
+from workbench.notes.notebook import Notebook, apply_srs  # noqa: E402
+from workbench.llm.prompts import (
     build_system_prompt,
     default_exercise_count,
     normalize_analysis_depth,
 )
-from levels import (  # noqa: E402
+from workbench.learner.levels import (
     MAX_LEVEL,
     difficulty_factor,
     difficulty_fit,
@@ -27,8 +27,8 @@ from levels import (  # noqa: E402
     update_ability,
     xp_for_level,
 )
-from profile import DAILY_XP_CAP, LearnerProfile  # noqa: E402
-from stats import StatsAggregator  # noqa: E402
+from workbench.learner.profile import DAILY_XP_CAP, LearnerProfile  # noqa: E402
+from workbench.learner.stats import StatsAggregator  # noqa: E402
 
 
 def frontend_script_text() -> str:
@@ -385,7 +385,7 @@ class FrontendLayoutTests(unittest.TestCase):
         html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
         script = frontend_script_text()
         server_source = (APP_DIR / "server.py").read_text(encoding="utf-8")
-        security_source = (APP_DIR / "security.py").read_text(encoding="utf-8")
+        security_source = (APP_DIR / "workbench" / "platform" / "security.py").read_text(encoding="utf-8")
         self.assertIn('id="apiKeyStorage"', html)
         self.assertIn('value="keychain"', html)
         self.assertIn("不保存 · 每次任务前重新输入", html)

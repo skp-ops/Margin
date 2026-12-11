@@ -36,22 +36,22 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 import server as workbench_server  # noqa: E402
-from annotations import AnnotationManager  # noqa: E402
-from article_index import ArticleIndex  # noqa: E402
-from batches import BatchManager  # noqa: E402
-from data_safety import DataSafetyManager  # noqa: E402
-from difficulty import DifficultyIndex  # noqa: E402
-from jobs import AnalysisJobManager  # noqa: E402
-from learning_state import LearningStateStore  # noqa: E402
-from levels import level_for_xp  # noqa: E402
-from library import StudyLibrary, stable_study_storage_key  # noqa: E402
-from notebook import Notebook  # noqa: E402
-from persistence import UsageLedger  # noqa: E402
-from qa_service import QAService  # noqa: E402
-from profile import LearnerProfile  # noqa: E402
-from search_index import SearchIndex  # noqa: E402
-from stats import StatsAggregator  # noqa: E402
-from study_plan import TodayPlanManager  # noqa: E402
+from workbench.notes.annotations import AnnotationManager  # noqa: E402
+from workbench.library.index import ArticleIndex  # noqa: E402
+from workbench.jobs.batches import BatchManager  # noqa: E402
+from workbench.platform.data_safety import DataSafetyManager  # noqa: E402
+from workbench.library.difficulty import DifficultyIndex  # noqa: E402
+from workbench.jobs.analysis import AnalysisJobManager  # noqa: E402
+from workbench.learner.state import LearningStateStore  # noqa: E402
+from workbench.learner.levels import level_for_xp  # noqa: E402
+from workbench.library.store import StudyLibrary, stable_study_storage_key  # noqa: E402
+from workbench.notes.notebook import Notebook  # noqa: E402
+from workbench.core.persistence import UsageLedger  # noqa: E402
+from workbench.qa.service import QAService  # noqa: E402
+from workbench.learner.profile import LearnerProfile  # noqa: E402
+from workbench.search.index import SearchIndex  # noqa: E402
+from workbench.learner.stats import StatsAggregator  # noqa: E402
+from workbench.learner.plan import TodayPlanManager  # noqa: E402
 
 
 def _study_payload() -> dict:

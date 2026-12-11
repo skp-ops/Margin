@@ -12,8 +12,8 @@ from unittest.mock import patch
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from article_index import ArticleIndex  # noqa: E402
-from library import StudyLibrary  # noqa: E402
+from workbench.library.index import ArticleIndex  # noqa: E402
+from workbench.library.store import StudyLibrary  # noqa: E402
 
 
 def study_payload(index: int, body: str | None = None) -> dict:

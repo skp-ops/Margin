@@ -13,8 +13,8 @@ from unittest.mock import patch
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from library import StudyLibrary  # noqa: E402
-from llm import (  # noqa: E402
+from workbench.library.store import StudyLibrary  # noqa: E402
+from workbench.llm.client import (
     ModelError,
     _ssl_context,
     analyze_article,
@@ -24,9 +24,9 @@ from llm import (  # noqa: E402
     normalize_api_config,
     normalize_study,
 )
-from jobs import AnalysisJobManager  # noqa: E402
-from batches import BatchManager  # noqa: E402
-from persistence import UsageLedger  # noqa: E402
+from workbench.jobs.analysis import AnalysisJobManager  # noqa: E402
+from workbench.jobs.batches import BatchManager  # noqa: E402
+from workbench.core.persistence import UsageLedger  # noqa: E402
 
 
 def sample_study() -> dict:
@@ -157,7 +157,7 @@ class NormalizationTests(unittest.TestCase):
             "context_window": 1000000,
             "timeout_seconds": 600,
         }
-        with patch("llm._post_json", side_effect=fake_post):
+        with patch("workbench.llm.client._post_json", side_effect=fake_post):
             result = call_model(config, [{"role": "user", "content": "test"}])
         self.assertEqual(result["text"], "OK")
         self.assertEqual(result["calls"], 2)
@@ -182,7 +182,7 @@ class NormalizationTests(unittest.TestCase):
             ],
             "usage": {"prompt_tokens": 123, "completion_tokens": 45, "total_tokens": 168},
         }
-        with patch("llm._post_json", return_value=response):
+        with patch("workbench.llm.client._post_json", return_value=response):
             result = call_model(config, [{"role": "user", "content": "test"}])
         self.assertEqual(result["usage"]["input_tokens"], 123)
         self.assertEqual(result["usage"]["output_tokens"], 45)
@@ -206,7 +206,7 @@ class NormalizationTests(unittest.TestCase):
                 }
             ]
         }
-        with patch("llm._post_json", return_value=response):
+        with patch("workbench.llm.client._post_json", return_value=response):
             result = call_model(config, [{"role": "user", "content": "test"}])
         self.assertGreater(result["usage"]["total_tokens"], 0)
         self.assertTrue(result["usage"]["estimated"])
@@ -254,7 +254,7 @@ class NormalizationTests(unittest.TestCase):
             "timeout_seconds": 30,
         }
         article = "This is a complete sentence. " * 20
-        with patch("llm.call_model", return_value=raw):
+        with patch("workbench.llm.client.call_model", return_value=raw):
             data, warnings, public_config = analyze_article(article, config)
         self.assertEqual(data["meta"]["title_en"], "A test article")
         self.assertIsInstance(warnings, list)
@@ -272,7 +272,7 @@ class NormalizationTests(unittest.TestCase):
             "auto_repair_json": True,
         }
         article = "This is a complete sentence. " * 20
-        with patch("llm.call_model", side_effect=["We need to produce JSON only.", raw]) as mocked:
+        with patch("workbench.llm.client.call_model", side_effect=["We need to produce JSON only.", raw]) as mocked:
             data, _warnings, public_config = analyze_article(article, config)
         self.assertEqual(data["meta"]["title_en"], "A test article")
         self.assertEqual(mocked.call_count, 2)
@@ -290,7 +290,7 @@ class NormalizationTests(unittest.TestCase):
             "auto_repair_json": True,
         }
         article = "This is a complete sentence. " * 20
-        with patch("llm.call_model", side_effect=["first invalid response", "second invalid response"]):
+        with patch("workbench.llm.client.call_model", side_effect=["first invalid response", "second invalid response"]):
             with self.assertRaises(ModelError) as caught:
                 analyze_article(article, config)
         self.assertIn("first invalid response", caught.exception.details)
@@ -316,7 +316,7 @@ class NormalizationTests(unittest.TestCase):
             },
         ]
         article = "This is a complete sentence. " * 20
-        with patch("llm.call_model", side_effect=["primary raw failure", "backup raw failure"]):
+        with patch("workbench.llm.client.call_model", side_effect=["primary raw failure", "backup raw failure"]):
             with self.assertRaises(ModelError) as caught:
                 analyze_article(article, configs)
         self.assertIn("primary raw failure", caught.exception.details)
@@ -347,7 +347,7 @@ class NormalizationTests(unittest.TestCase):
         }
         article = "This is a complete sentence. " * 20
         with patch(
-            "llm.call_model",
+            "workbench.llm.client.call_model",
             side_effect=[json.dumps(broken, ensure_ascii=False), patch_response],
         ):
             data, _warnings, meta = analyze_article(article, config)
@@ -376,7 +376,7 @@ class NormalizationTests(unittest.TestCase):
         ]
         article = "This is a complete sentence. " * 20
         with patch(
-            "llm.call_model",
+            "workbench.llm.client.call_model",
             side_effect=[
                 ModelError("模拟超时", 504, kind="timeout"),
                 json.dumps(sample_study(), ensure_ascii=False),
@@ -409,7 +409,7 @@ class NormalizationTests(unittest.TestCase):
         ]
         article = "This is a complete sentence. " * 20
         with patch(
-            "llm.call_model",
+            "workbench.llm.client.call_model",
             side_effect=[
                 ModelError("认证失败", 401, kind="auth"),
                 json.dumps(sample_study(), ensure_ascii=False),
@@ -448,7 +448,7 @@ class NormalizationTests(unittest.TestCase):
         }
         article = "This is a complete sentence. " * 20
         with patch(
-            "llm.call_model",
+            "workbench.llm.client.call_model",
             side_effect=[json.dumps(broken, ensure_ascii=False), patch_response],
         ):
             data, _warnings, meta = analyze_article(article, config)
@@ -484,7 +484,7 @@ class NormalizationTests(unittest.TestCase):
         }
         article = "This is a complete sentence. " * 20
         with patch(
-            "llm.call_model",
+            "workbench.llm.client.call_model",
             side_effect=[
                 json.dumps(broken, ensure_ascii=False),
                 bad_patch,
@@ -534,7 +534,7 @@ class BackgroundJobTests(unittest.TestCase):
                 "auto_repair_json": True,
             }
             with patch(
-                "jobs.analyze_article",
+                "workbench.jobs.analysis.analyze_article",
                 return_value=(sample_study(), [], {"model": "fake-model", "api_mode": "chat"}),
             ):
                 submitted = manager.submit(
@@ -607,7 +607,7 @@ class BackgroundJobTests(unittest.TestCase):
                 "estimated_cost": 0.01,
                 "currency": "USD",
             }
-            with patch("jobs.analyze_article", return_value=(sample_study(), [], meta)):
+            with patch("workbench.jobs.analysis.analyze_article", return_value=(sample_study(), [], meta)):
                 submitted = manager.submit(
                     article_text="A sufficiently long article. " * 10,
                     title_hint="Persisted job",
@@ -671,7 +671,7 @@ class BackgroundJobTests(unittest.TestCase):
                     {"path": "/paragraphs/0/cn", "before": "", "after": "修复译文"}
                 ],
             }
-            with patch("jobs.analyze_article", return_value=(sample_study(), [], meta)):
+            with patch("workbench.jobs.analysis.analyze_article", return_value=(sample_study(), [], meta)):
                 submitted = manager.submit(
                     article_text="A sufficiently long article. " * 10,
                     title_hint="Review test",
@@ -709,7 +709,7 @@ class BackgroundJobTests(unittest.TestCase):
                 "timeout_seconds": 30,
             }
             with patch(
-                "jobs.analyze_article",
+                "workbench.jobs.analysis.analyze_article",
                 side_effect=ModelError("模拟重启前失败", 502, kind="server"),
             ):
                 submitted = first.submit(
@@ -742,7 +742,7 @@ class BackgroundJobTests(unittest.TestCase):
                 "estimated_cost": 0,
                 "currency": "USD",
             }
-            with patch("jobs.analyze_article", return_value=(sample_study(), [], meta)):
+            with patch("workbench.jobs.analysis.analyze_article", return_value=(sample_study(), [], meta)):
                 retried = restored.retry(
                     submitted["id"],
                     api_config=api_config,
@@ -837,7 +837,7 @@ class BatchTests(unittest.TestCase):
                 {"text": "Third complete batch article sentence. " * 8, "title_hint": "Batch three"},
             ]
             with patch(
-                "jobs.analyze_article",
+                "workbench.jobs.analysis.analyze_article",
                 side_effect=[
                     (sample_study(), [], meta),
                     ModelError("模拟第二篇限流", 429, kind="rate_limit"),

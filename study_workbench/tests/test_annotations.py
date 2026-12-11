@@ -9,7 +9,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from annotations import AnnotationError, AnnotationManager  # noqa: E402
+from workbench.notes.annotations import AnnotationError, AnnotationManager  # noqa: E402
 
 
 def article_payload() -> dict:

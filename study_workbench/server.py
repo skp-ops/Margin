@@ -29,24 +29,47 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-import api_routes
-import study_bridge
-from batches import BatchManager
-from article_index import ArticleIndex
-from annotations import AnnotationError, AnnotationManager
-from common import utc_date, utc_now
-from data_safety import DataSafetyError, DataSafetyManager
-from dictionary_lookup import find_headword
-from difficulty import DifficultyIndex
-from levels import MAX_LEVEL, difficulty_factor, difficulty_fit, xp_for_level
-from notebook import Notebook, NotebookError
-from library import (
-    LibraryError,
-    StudyLibrary,
+import workbench.api.routes as api_routes
+import workbench.api.study_bridge as study_bridge
+from workbench.core.common import utc_date, utc_now
+from workbench.core.paths import (
+    APP_DIR,
+    BUNDLED_SKILL_DIR,
+    DATA_ROOT,
+    RUNTIME_PACKAGE_DIR,
+    STUDY_DIR,
+    WEB_ROOT,
+    WORKSPACE_ROOT,
+    WORKSPACE_SETTINGS_FILE,
 )
-from jobs import AnalysisJobManager
-from learning_state import LearningStateError, LearningStateStore
-from llm import (
+from workbench.core.persistence import StateStorageError, UsageLedger
+from workbench.jobs.analysis import AnalysisJobManager
+from workbench.jobs.batches import BatchManager
+from workbench.learner.levels import MAX_LEVEL, difficulty_factor, difficulty_fit, xp_for_level
+from workbench.learner.plan import StudyPlanError, TodayPlanManager, build_plan_tasks
+from workbench.learner.profile import (
+    PLAN_BONUS_MIN_LEARNING_XP,
+    XP_RULES,
+    LearnerProfile,
+    ProfileError,
+)
+from workbench.learner.retest import (
+    RETEST_MIN_DAYS_AFTER_COMPLETION,
+    RETEST_MIN_DAYS_BETWEEN,
+    RetestError,
+    build_questions as build_retest_questions,
+    grade as grade_retest,
+    public_questions as public_retest_questions,
+)
+from workbench.learner.state import LearningStateError, LearningStateStore
+from workbench.learner.stats import StatsAggregator
+from workbench.learner.weekly import WeeklyGuidance, WeeklyGuidanceError
+from workbench.library.difficulty import DifficultyIndex
+from workbench.library.exporter import DictionaryRegistry, HtmlExportError, HtmlExportService
+from workbench.library.importer import ImportService, ImportServiceError
+from workbench.library.index import ArticleIndex
+from workbench.library.store import LibraryError, StudyLibrary
+from workbench.llm.client import (
     ModelError,
     analyze_article,
     assign_exercise_paragraphs,
@@ -55,50 +78,25 @@ from llm import (
     normalize_model_chain,
     test_model,
 )
-from import_service import ImportService, ImportServiceError
-from html_export import DictionaryRegistry, HtmlExportError, HtmlExportService
-from persistence import StateStorageError, UsageLedger
-from profile import (
-    PLAN_BONUS_MIN_LEARNING_XP,
-    XP_RULES,
-    LearnerProfile,
-    ProfileError,
-)
-from prompts import PROMPT_VERSION
-from qa_service import QAService, QAServiceError
-from retest import (
-    RETEST_MIN_DAYS_AFTER_COMPLETION,
-    RETEST_MIN_DAYS_BETWEEN,
-    RetestError,
-    build_questions as build_retest_questions,
-    grade as grade_retest,
-    public_questions as public_retest_questions,
-)
-from search_index import SearchIndex, SearchIndexError
-from security import (
+from workbench.llm.prompts import PROMPT_VERSION
+from workbench.notes.annotations import AnnotationError, AnnotationManager
+from workbench.notes.notebook import Notebook, NotebookError
+from workbench.platform.data_safety import DataSafetyError, DataSafetyManager
+from workbench.platform.dictionary import find_headword
+from workbench.platform.security import (
     KeychainSecretStore,
     LocalRequestGuard,
     SecretStoreError,
     SecurityError,
     hydrate_model_secrets,
 )
-from stats import StatsAggregator
-from study_plan import StudyPlanError, TodayPlanManager, build_plan_tasks
-from weekly_guidance import WeeklyGuidance, WeeklyGuidanceError
-
-
-APP_DIR = Path(__file__).resolve().parent
-WORKSPACE_ROOT = APP_DIR.parent
-WEB_ROOT = APP_DIR / "web"
-STUDY_DIR = WORKSPACE_ROOT / "data" / "studies"
-WORKSPACE_SETTINGS_FILE = WORKSPACE_ROOT / "data" / "workspace.json"
-DATA_ROOT = WORKSPACE_ROOT / "data"
-BUNDLED_SKILL_DIR = APP_DIR / "skill" / "english-periodical-study"
-
+from workbench.qa.service import QAService, QAServiceError
+from workbench.search.index import SearchIndex, SearchIndexError
 
 def _code_fingerprint() -> str:
     digest = hashlib.sha256()
     runtime_paths = list(APP_DIR.glob("*.py"))
+    runtime_paths.extend(RUNTIME_PACKAGE_DIR.rglob("*.py"))
     runtime_paths.extend((BUNDLED_SKILL_DIR / "scripts").glob("*.py"))
     runtime_paths.extend((BUNDLED_SKILL_DIR / "assets").glob("*"))
     for path in sorted(runtime_paths):

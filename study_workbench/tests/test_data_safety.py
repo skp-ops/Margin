@@ -10,13 +10,9 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from data_safety import DataSafetyError, DataSafetyManager  # noqa: E402
-from library import StudyLibrary  # noqa: E402
-from persistence import (  # noqa: E402
-    StateStorageError,
-    atomic_write_json,
-    recover_json_file,
-)
+from workbench.platform.data_safety import DataSafetyError, DataSafetyManager  # noqa: E402
+from workbench.library.store import StudyLibrary  # noqa: E402
+from workbench.core.persistence import StateStorageError, atomic_write_json, recover_json_file
 
 
 def sample_study(title: str = "Data safety article") -> dict:

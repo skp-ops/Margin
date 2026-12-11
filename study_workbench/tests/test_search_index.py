@@ -12,7 +12,7 @@ from unittest.mock import Mock
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from search_index import SearchIndex  # noqa: E402
+from workbench.search.index import SearchIndex  # noqa: E402
 
 
 @contextmanager

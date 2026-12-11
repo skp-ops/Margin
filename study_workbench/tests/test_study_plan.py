@@ -11,7 +11,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from study_plan import TodayPlanManager, build_plan_tasks  # noqa: E402
+from workbench.learner.plan import TodayPlanManager, build_plan_tasks  # noqa: E402
 
 
 def article(article_id: str, title: str, exercises: int = 10) -> dict:

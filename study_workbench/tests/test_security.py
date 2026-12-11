@@ -12,8 +12,8 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 import server  # noqa: E402
-from llm import ModelError  # noqa: E402
-from security import (  # noqa: E402
+from workbench.llm.client import ModelError  # noqa: E402
+from workbench.platform.security import (
     KeychainSecretStore,
     LocalRequestGuard,
     SecurityError,

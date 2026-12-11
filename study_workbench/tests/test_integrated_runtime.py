@@ -14,7 +14,7 @@ from unittest.mock import patch
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-import retest  # noqa: E402
+import workbench.learner.retest as retest  # noqa: E402
 import server  # noqa: E402
 
 

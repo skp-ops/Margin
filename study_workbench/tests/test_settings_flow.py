@@ -17,7 +17,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from prompts import (  # noqa: E402
+from workbench.llm.prompts import (
     MAX_EXERCISE_COUNT,
     MIN_EXERCISE_COUNT,
     SYSTEM_PROMPT_BY_DEPTH,

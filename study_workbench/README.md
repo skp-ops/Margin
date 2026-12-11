@@ -223,7 +223,7 @@ npm run test:traceability
 ## 等级与经验
 
 等级为 1-999 级，经验（XP）只增不减，等级不会下降。升级所需累计经验按幂函数增长
-（`levels.py`：`15 × (等级 - 1) ^ 1.4`），前期升级快、后期升级慢；`15` 和 `1.4` 是唯一的
+（`workbench/learner/levels.py`：`15 × (等级 - 1) ^ 1.4`），前期升级快、后期升级慢；`15` 和 `1.4` 是唯一的
 节奏旋钮。达到 999 级约需 23.7 万 XP，按每天 100 XP 估算需要六年多的持续学习。
 
 经验来源与每日上限：
@@ -278,19 +278,21 @@ npm run test:traceability
 
 ```text
 study_workbench/
-├── server.py          # 本地 HTTP 服务、文章库路由、动态精读渲染
-├── common.py          # 共享时间、文本、列表与文件哈希工具
-├── library.py         # JSON 扫描、校验、保存、回收区
-├── validation.py      # 字段级校验、安全 JSON Patch 与差异
-├── llm.py             # 模型链、usage、费用估算与 JSON 规范化
-├── jobs.py            # 后台任务、修复确认、重试与持久化
-├── batches.py         # 顺序批次、暂停、取消与恢复
-├── persistence.py     # 原子 JSON 存储与用量账本
-├── prompts.py         # 项目内置的精读模型契约
-├── skill/             # 随项目分发的精读渲染器、前端资源与离线词典索引
-├── import_service.py  # URL / EPUB / RSS 预览、去重、暂存与重试
-├── weekly_guidance.py # 周目标与本地规则学习建议
-├── html_export.py     # 词典登记、索引缓存与单篇 HTML 导出
+├── server.py              # 进程入口：组装服务、HTTP 处理器、动态精读渲染
+├── launch_server.py       # 后台进程启动器（launch.sh 调用）
+├── workbench/             # 运行时包；依赖方向由 tests/test_architecture.py 守护
+│   ├── core/              # 无内部依赖的基础设施：common、persistence、validation、paths
+│   ├── llm/               # 模型网关：client（模型链、usage、JSON 规范化）、prompts
+│   ├── library/           # 文章库：store、index、difficulty、importer、exporter
+│   ├── learner/           # 学习域：state、levels、profile、retest、plan、weekly、stats
+│   ├── notes/             # 读者产出：notebook（词汇本）、annotations（批注）
+│   ├── qa/                # 文章问答：service
+│   ├── search/            # 全文检索：index
+│   ├── jobs/              # 后台任务与批次：analysis、batches
+│   ├── platform/          # 系统适配：security、dictionary、data_safety
+│   └── api/               # HTTP 适配：routes、study_bridge
+├── skill/                 # 随项目分发的精读渲染器、前端资源与离线词典索引
+├── docs/                  # 设计文档与《架构重构方案与执行手册》
 ├── web/
 │   ├── index.html
 │   ├── app.js          # ES Module 入口与启动顺序
@@ -303,3 +305,6 @@ study_workbench/
 ├── package.json
 └── tests/
 ```
+
+模块从扁平目录迁移到 `workbench/` 包之后，旧文件名与新路径的对照表、依赖规则和
+后续解耦步骤见 [docs/架构重构方案与执行手册.md](docs/架构重构方案与执行手册.md)。

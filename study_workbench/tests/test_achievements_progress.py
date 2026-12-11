@@ -11,7 +11,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from profile import ACHIEVEMENTS, LearnerProfile  # noqa: E402
+from workbench.learner.profile import ACHIEVEMENTS, LearnerProfile  # noqa: E402
 
 
 def achievement_rows(view: dict) -> dict[str, dict]:

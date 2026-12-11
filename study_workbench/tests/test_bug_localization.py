@@ -22,11 +22,11 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from dictionary_lookup import find_headword  # noqa: E402
-from library import StudyLibrary  # noqa: E402
-from llm import _normalize_exercise  # noqa: E402
-from notebook import Notebook  # noqa: E402
-from validation import _valid_choice_answer  # noqa: E402
+from workbench.platform.dictionary import find_headword  # noqa: E402
+from workbench.library.store import StudyLibrary  # noqa: E402
+from workbench.llm.client import _normalize_exercise  # noqa: E402
+from workbench.notes.notebook import Notebook  # noqa: E402
+from workbench.core.validation import _valid_choice_answer  # noqa: E402
 
 
 def _sample_study() -> dict:

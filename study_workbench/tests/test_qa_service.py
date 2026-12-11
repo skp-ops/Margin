@@ -11,9 +11,9 @@ from unittest.mock import Mock
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-from llm import ModelError  # noqa: E402
-from persistence import UsageLedger  # noqa: E402
-from qa_service import QAService, QAServiceError  # noqa: E402
+from workbench.llm.client import ModelError  # noqa: E402
+from workbench.core.persistence import UsageLedger  # noqa: E402
+from workbench.qa.service import QAService, QAServiceError  # noqa: E402
 
 
 def article_payload() -> dict:

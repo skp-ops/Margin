@@ -13,7 +13,7 @@
       "title": "统一学习档案与状态中心",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "learning_state.py",
+        "workbench/learner/state.py",
         "server.py",
         "web/learning-state.js",
         "web/features/learning-center.js",
@@ -115,7 +115,7 @@
       "title": "稳定文章身份",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "library.py",
+        "workbench/library/store.py",
         "server.py",
         "data/index/article_registry.json"
       ],
@@ -161,9 +161,9 @@
       "title": "数据备份、损坏恢复与回收区",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "persistence.py",
-        "data_safety.py",
-        "library.py",
+        "workbench/core/persistence.py",
+        "workbench/platform/data_safety.py",
+        "workbench/library/store.py",
         "server.py",
         "web/features/data-safety.js"
       ],
@@ -225,7 +225,7 @@
       "title": "今日学习计划与复习闭环",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "study_plan.py",
+        "workbench/learner/plan.py",
         "server.py",
         "web/features/stats-plan-dashboard.js",
         "web/index.html"
@@ -276,13 +276,13 @@
       "title": "能力测试下线与等级经验",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "api_routes.py",
+        "workbench/api/routes.py",
         "server.py",
-        "jobs.py",
-        "profile.py",
-        "levels.py",
-        "retest.py",
-        "search_index.py",
+        "workbench/jobs/analysis.py",
+        "workbench/learner/profile.py",
+        "workbench/learner/levels.py",
+        "workbench/learner/retest.py",
+        "workbench/search/index.py",
         "web/index.html",
         "web/features/levels.js"
       ],
@@ -431,7 +431,7 @@
       "title": "本地端口安全、密钥与成本治理",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "security.py",
+        "workbench/platform/security.py",
         "server.py",
         "web/features/settings.js",
         "web/features/state-models.js"
@@ -495,8 +495,8 @@
       "title": "文章库索引与聚合性能",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "article_index.py",
-        "library.py",
+        "workbench/library/index.py",
+        "workbench/library/store.py",
         "server.py"
       ],
       "acceptance": [
@@ -533,7 +533,7 @@
       "title": "精读批注、段落笔记与高亮",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "annotations.py",
+        "workbench/notes/annotations.py",
         "server.py",
         "web/features/annotations.js",
         "web/core/iframe-bridge.js",
@@ -630,9 +630,9 @@
       "title": "全文检索与命令面板",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "search_index.py",
+        "workbench/search/index.py",
         "server.py",
-        "learning_state.py",
+        "workbench/learner/state.py",
         "web/features/search.js",
         "web/styles/search.css",
         "data/index/search.db"
@@ -711,7 +711,7 @@
       "title": "文章内基于原文的问答",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "qa_service.py",
+        "workbench/qa/service.py",
         "server.py",
         "web/features/qa.js",
         "web/styles/qa.css",
@@ -829,7 +829,7 @@
       "title": "句型产出训练与掌握",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "notebook.py",
+        "workbench/notes/notebook.py",
         "server.py",
         "web/features/notebook-patterns.js",
         "web/features/events.js",
@@ -873,7 +873,7 @@
       "title": "URL、EPUB、RSS 导入流水线",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "import_service.py",
+        "workbench/library/importer.py",
         "server.py",
         "web/features/imports.js",
         "web/index.html"
@@ -925,7 +925,7 @@
       "title": "数据备份、迁移与体检中心",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "data_safety.py",
+        "workbench/platform/data_safety.py",
         "server.py",
         "web/features/data-safety.js"
       ],
@@ -980,8 +980,8 @@
       "title": "周目标、复盘点与学习建议",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "stats.py",
-        "weekly_guidance.py",
+        "workbench/learner/stats.py",
+        "workbench/learner/weekly.py",
         "server.py",
         "web/features/stats-plan-dashboard.js"
       ],
@@ -1027,7 +1027,7 @@
       "title": "单篇 HTML 下载与词典选择",
       "implementation_status": "implemented",
       "implementation_paths": [
-        "html_export.py",
+        "workbench/library/exporter.py",
         "server.py",
         "web/features/html-export.js",
         "web/index.html"

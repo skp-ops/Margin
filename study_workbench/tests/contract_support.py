@@ -25,25 +25,25 @@ from typing import Any
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
-import annotations  # noqa: E402
-import article_index  # noqa: E402
-import batches  # noqa: E402
-import data_safety  # noqa: E402
-import difficulty  # noqa: E402
-import html_export  # noqa: E402
-import import_service  # noqa: E402
-import jobs  # noqa: E402
-import learning_state  # noqa: E402
-import library  # noqa: E402
-import notebook  # noqa: E402
-import persistence  # noqa: E402
-import qa_service  # noqa: E402
-import profile  # noqa: E402
-import search_index  # noqa: E402
+import workbench.notes.annotations as annotations  # noqa: E402
+import workbench.library.index as article_index  # noqa: E402
+import workbench.jobs.batches as batches  # noqa: E402
+import workbench.platform.data_safety as data_safety  # noqa: E402
+import workbench.library.difficulty as difficulty  # noqa: E402
+import workbench.library.exporter as html_export  # noqa: E402
+import workbench.library.importer as import_service  # noqa: E402
+import workbench.jobs.analysis as jobs  # noqa: E402
+import workbench.learner.state as learning_state  # noqa: E402
+import workbench.library.store as library  # noqa: E402
+import workbench.notes.notebook as notebook  # noqa: E402
+import workbench.core.persistence as persistence  # noqa: E402
+import workbench.qa.service as qa_service  # noqa: E402
+import workbench.learner.profile as profile  # noqa: E402
+import workbench.search.index as search_index  # noqa: E402
 import server as workbench_server  # noqa: E402
-import stats  # noqa: E402
-import study_plan  # noqa: E402
-import weekly_guidance  # noqa: E402
+import workbench.learner.stats as stats  # noqa: E402
+import workbench.learner.plan as study_plan  # noqa: E402
+import workbench.learner.weekly as weekly_guidance  # noqa: E402
 
 
 def frontend_source() -> str:
