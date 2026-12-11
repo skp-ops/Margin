@@ -3599,3 +3599,180 @@ test("conversation page deletes the selected thread after confirmation", async (
   await expect(page.locator("#conversationEmpty")).toBeVisible();
   await expect(page.locator("#conversationEmpty")).toContainText("暂无对话");
 });
+
+test("expanded conversation page keeps a composer, quotes paragraphs, and shows the memory badge", async ({ page }) => {
+  await configureBrowserModel(page);
+  await waitForStartup(page);
+  const uid = await page.evaluate(
+    () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
+  );
+  const threadTurns = [
+    {
+      turn_id: "page-turn-1",
+      question: "第一段的主要观点是什么？",
+      answer: "第一段提出目标。[P1]",
+      evidence_paragraphs: [1],
+      confidence: "high",
+      scope: "whole_paragraph",
+      selected_passage: null,
+      cache_hit: false,
+      model: "qa-browser-v1",
+    },
+  ];
+  await page.route("**/api/qa/history**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        conversations: [
+          {
+            thread_id: "qa_page_thread",
+            article_uid: uid,
+            paragraph_index: 0,
+            created_at: "2026-12-09T08:00:00+00:00",
+            turns: threadTurns,
+            memory: { summary: "已确认 P1 的目标与让步结构。", covered_count: 2 },
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/qa/thread**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread: {
+          thread_id: "qa_page_thread",
+          article_uid: uid,
+          paragraph_index: 0,
+          selected_passage: null,
+          created_at: "2026-12-09T08:00:00+00:00",
+          turns: threadTurns,
+          memory: { summary: "已确认 P1 的目标与让步结构。", covered_count: 2 },
+        },
+      }),
+    });
+  });
+  let submittedThread = null;
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          scope: body.selection ? "selected_passage" : "whole_paragraph",
+          selected_passage: body.selection || null,
+          estimated_input_tokens: 300,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.002,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+          history_compression: {
+            needed: true,
+            turns_to_compress: 3,
+            estimated_input_tokens: 60,
+            estimated_output_tokens: 800,
+            estimated_cost: 0.0001,
+          },
+        }),
+      });
+      return;
+    }
+    submittedThread = body;
+    if (body.selection) {
+      threadTurns.push({
+        turn_id: `page-turn-${threadTurns.length + 1}`,
+        question: body.question,
+        answer: "针对引用的回答，证据在第二段。[P2]",
+        evidence_paragraphs: [2],
+        confidence: "high",
+        scope: "selected_passage",
+        selected_passage: body.selection,
+        cache_hit: false,
+        model: "qa-browser-v1",
+      });
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: body.thread_id || "qa_page_thread",
+        turn_id: threadTurns[threadTurns.length - 1].turn_id,
+        question: body.question,
+        scope: body.selection ? "selected_passage" : "whole_paragraph",
+        selected_passage: body.selection || null,
+        answer: "针对引用的回答，证据在第二段。[P2]",
+        evidence_paragraphs: [2],
+        confidence: "high",
+        external_context_needed: false,
+        reliable: true,
+        warning: "",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        usage: { total_tokens: 300 },
+        calls: 1,
+        estimated_cost: 0.0004,
+        currency: "USD",
+        conversation_memory: {
+          summary: "已确认 P1 的目标与让步结构。",
+          covered_turns: 2,
+        },
+      }),
+    });
+  });
+
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await page.locator("#qaQuestionInput").fill("第一段的主要观点是什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await expect(page.locator("#qaEstimateText")).toContainText("将先压缩 3 轮历史");
+  await page.click("#submitQaQuestion");
+  await expect(page.locator("#qaMemoryBadge")).toBeVisible();
+  await expect(page.locator("#qaMemoryCount")).toHaveText("2");
+
+  await page.click("#expandQaConversation");
+  await expect(page.locator("#conversationView")).toBeVisible();
+  await expect(page.locator("#conversationComposer")).toBeVisible();
+  await expect(page.locator("#conversationSourcePane")).toBeVisible();
+  await expect(page.locator(".conversation-memory-badge")).toContainText("已压缩 2 轮");
+  await expect(page.locator("#conversationChat .conversation-chat-turn")).toHaveCount(1);
+
+  // Quote a whole paragraph from the source pane; the thread was at P1, so a
+  // P2 quote must switch to a new conversation.
+  const paragraphTwo = await page.evaluate(() => {
+    const paragraph = window.state.insights.conversationSession.paragraphs[1];
+    return { en: paragraph.en };
+  });
+  await page.click('[data-quote-paragraph="1"]');
+  await expect(page.locator("#conversationQuoteBar")).toBeVisible();
+  await expect(page.locator("#conversationQuoteScope")).toContainText("P2");
+  await expect(page.locator("#conversationQuoteText")).toHaveText(
+    paragraphTwo.en.replace(/\s+/g, " ").trim()
+  );
+  await expect(page.locator("#toastRegion")).toContainText("将开启新对话");
+
+  await page.locator("#conversationQuestionInput").fill("第二段的转折如何支撑结论？");
+  await expect(page.locator("#conversationSend")).toBeEnabled();
+  await page.click("#conversationSend");
+  await expect(page.locator("#conversationChat .conversation-chat-turn")).toHaveCount(2);
+  expect(submittedThread.thread_id).toBe("");
+  expect(submittedThread.paragraph_index).toBe(1);
+  expect(
+    String(submittedThread.selection?.quote || "").replace(/\s+/g, " ").trim()
+  ).toBe(paragraphTwo.en.replace(/\s+/g, " ").trim());
+  await expect(page.locator(".conversation-turn-quote")).toBeVisible();
+
+  // The composer quote can be removed and the thread continues as a whole-paragraph ask.
+  await page.click("#conversationQuoteClear");
+  await expect(page.locator("#conversationQuoteBar")).toBeHidden();
+});

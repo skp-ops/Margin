@@ -33,6 +33,9 @@
     );
   }
 
+  window.normalizeQaSelection = normalizeQaSelection;
+  window.sameQaSelection = sameQaSelection;
+
   function qaArticleUid() {
     const article = state.activeArticle;
     return String(article?.article_uid || article?.id || "");
@@ -132,6 +135,15 @@
       panel.selectionParagraphIndex = panel.selection
         ? panel.paragraphIndex
         : -1;
+      panel.memory =
+        thread.memory &&
+        typeof thread.memory === "object" &&
+        thread.memory.summary
+          ? {
+              summary: String(thread.memory.summary || ""),
+              covered_count: Number(thread.memory.covered_count) || 0,
+            }
+          : null;
       panel.paragraphContext = null;
       panel.contextLoading = false;
       panel.contextError = "";
@@ -162,6 +174,7 @@
     panel.turns = [];
     panel.selection = null;
     panel.selectionParagraphIndex = -1;
+    panel.memory = null;
     panel.estimate = null;
     panel.question = "";
     panel.error = "";
@@ -378,13 +391,25 @@
     } else if (panel.estimate) {
       estimate.textContent =
         `${panel.estimate.estimated_input_tokens} + ${panel.estimate.estimated_output_tokens} tokens · ` +
-        `${panel.estimate.currency} ${Number(panel.estimate.estimated_cost || 0).toFixed(6)}`;
+        `${panel.estimate.currency} ${Number(panel.estimate.estimated_cost || 0).toFixed(6)}` +
+        (panel.compressionPending
+          ? ` · 将先压缩 ${panel.compressionPending.turns_to_compress} 轮历史`
+          : "");
     } else {
       estimate.textContent = "";
     }
     const composerLabel = $("#qaComposerLabel");
     if (composerLabel) {
       composerLabel.textContent = panel.turns.length ? "继续追问" : "问这一段";
+    }
+    const memoryBadge = $("#qaMemoryBadge");
+    if (memoryBadge) {
+      const memory = panel.memory;
+      memoryBadge.hidden = !memory?.summary;
+      if (memory?.summary) {
+        $("#qaMemoryCount").textContent = String(memory.covered_count);
+        $("#qaMemorySummary").textContent = memory.summary;
+      }
     }
     $("#qaEstimateModel").textContent =
       panel.estimate?.models?.[0]
@@ -444,6 +469,7 @@
       panel.contextError = "";
       panel.threadId = "";
       panel.turns = [];
+      panel.memory = null;
       panel.estimate = null;
       panel.question = "";
       panel.error = "";
@@ -520,6 +546,7 @@
       panel.turns = [];
       panel.selection = null;
       panel.selectionParagraphIndex = -1;
+      panel.memory = null;
       panel.paragraphContext = null;
       panel.paragraphCollapsed = false;
       panel.contextLoading = false;
@@ -559,22 +586,18 @@
     try {
       const payload = await requestJSON("/api/qa", {
         method: "POST",
-        body: JSON.stringify({
-          article_uid: state.activeArticle.article_uid || state.activeArticle.id,
-          paragraph_index: panel.paragraphIndex,
-          question,
-          thread_id: panel.threadId,
-          selection: panel.selection,
-          estimate_only: true,
-          models: modelChainForTask(),
-          options: {
-            fallback_limit: state.route.fallbackLimit,
-            max_attempts: state.route.maxAttempts,
-          },
-        }),
+        body: JSON.stringify(
+          qaSessionPayload(panel, qaArticleUid(), question, {
+            estimateOnly: true,
+          })
+        ),
       });
       if (sequence !== panel.estimateSeq) return;
       panel.estimate = payload;
+      panel.compressionPending =
+        payload.history_compression && payload.history_compression.needed
+          ? payload.history_compression
+          : null;
       panel.estimating = false;
       renderQaDrawer();
     } catch (error) {
@@ -583,18 +606,17 @@
       panel.estimate = null;
       if (error.status === 409) {
         const alreadyFresh = !panel.threadId && !panel.turns.length;
-        panel.threadId = "";
-        panel.turns = [];
+        qaSessionConflictReset(panel);
         panel.error = alreadyFresh
           ? "选中的原文已发生变化，请重新选择后再提问。"
-          : "对话上下文已变化，已为你开启新对话，请再次提交。";
+          : panel.error;
         if (!alreadyFresh) {
           renderQaDrawer();
           void requestQaEstimate();
           return;
         }
       } else {
-        panel.error = `费用估算失败：${error.message}`;
+        panel.error = qaSessionErrorText(error, "费用估算失败");
       }
       renderQaDrawer();
     }
@@ -620,18 +642,9 @@
     try {
       const payload = await requestJSON("/api/qa", {
         method: "POST",
-        body: JSON.stringify({
-          article_uid: state.activeArticle.article_uid || state.activeArticle.id,
-          paragraph_index: panel.paragraphIndex,
-          question,
-          thread_id: panel.threadId,
-          selection: panel.selection,
-          models: modelChainForTask(),
-          options: {
-            fallback_limit: state.route.fallbackLimit,
-            max_attempts: state.route.maxAttempts,
-          },
-        }),
+        body: JSON.stringify(
+          qaSessionPayload(panel, qaArticleUid(), question)
+        ),
       });
       if (sequence !== panel.answerSeq) return;
       panel.threadId = payload.thread_id || panel.threadId;
@@ -639,6 +652,13 @@
         panel.selection = normalizeQaSelection(payload.selected_passage);
         panel.selectionParagraphIndex = panel.paragraphIndex;
       }
+      if (payload.conversation_memory) {
+        panel.memory = {
+          summary: String(payload.conversation_memory.summary || ""),
+          covered_count: Number(payload.conversation_memory.covered_turns) || 0,
+        };
+      }
+      panel.compressionPending = null;
       const sameCachedTurn =
         payload.cache_hit &&
         panel.turns.length &&
@@ -667,11 +687,9 @@
       if (sequence !== panel.answerSeq) return;
       panel.busy = false;
       if (error.status === 409) {
-        panel.threadId = "";
-        panel.turns = [];
-        panel.error = "对话上下文已变化，已为你开启新对话，请再次提交。";
+        qaSessionConflictReset(panel);
       } else {
-        panel.error = `回答失败：${error.message}。原文阅读不会受影响；可直接再次提交重试。`;
+        panel.error = qaSessionErrorText(error, "回答失败");
       }
       renderQaDrawer();
     }

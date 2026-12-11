@@ -602,6 +602,13 @@
               </select>
               <span id="qaHistorySummary"></span>
             </div>
+            <details class="qa-memory-badge" id="qaMemoryBadge" hidden>
+              <summary>
+                <svg aria-hidden="true"><use href="#i-layers"/></svg>
+                已压缩 <b id="qaMemoryCount">0</b> 轮
+              </summary>
+              <p id="qaMemorySummary"></p>
+            </details>
           </div>
           <section class="qa-current-paragraph" id="qaCurrentParagraph"
                    aria-labelledby="qaCurrentParagraphHeading qaCurrentParagraphTopic" hidden>
@@ -1254,6 +1261,21 @@
               </header>
               <div class="conversation-chat-scroll" id="conversationChat" tabindex="0"
                    aria-label="AI 对话消息列表"></div>
+              <form class="conversation-composer" id="conversationComposer" hidden>
+                <div class="conversation-quote-bar" id="conversationQuoteBar" hidden>
+                  <span class="conversation-quote-scope" id="conversationQuoteScope">P1 · 引用</span>
+                  <blockquote id="conversationQuoteText"></blockquote>
+                  <button type="button" class="text-link" id="conversationQuoteClear">移除引用</button>
+                </div>
+                <div class="conversation-composer-row">
+                  <textarea id="conversationQuestionInput" rows="2" maxlength="4000"
+                            aria-label="继续提问"
+                            placeholder="继续提问…（Enter 发送，Shift + Enter 换行）"></textarea>
+                  <button type="submit" class="primary-button" id="conversationSend" disabled>发送</button>
+                </div>
+                <p class="conversation-composer-status" id="conversationComposerStatus"
+                   aria-live="polite"></p>
+              </form>
               <div class="conversation-chat-footer" id="conversationChatFooter" hidden>
                 <button class="conversation-delete-button" id="conversationDelete" type="button">
                   删除对话
@@ -1263,6 +1285,13 @@
                 </button>
               </div>
             </section>
+            <aside class="conversation-source-pane" id="conversationSourcePane" aria-label="原文" hidden>
+              <header>
+                <strong>原文</strong>
+                <select id="conversationParagraphSelect" aria-label="选择段落"></select>
+              </header>
+              <div class="conversation-source-list" id="conversationSourceList"></div>
+            </aside>
           </div>
           <div class="jobs-empty" id="conversationEmpty" hidden>
             <span class="empty-illus illus-chat" aria-hidden="true"></span>
