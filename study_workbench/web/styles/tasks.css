@@ -529,6 +529,12 @@
   font-weight: 500;
 }
 
+.batch-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .batch-list {
   display: grid;
   gap: 8px;

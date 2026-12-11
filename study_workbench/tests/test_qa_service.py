@@ -361,6 +361,60 @@ class QAServiceTests(unittest.TestCase):
         self.assertEqual(caught.exception.status, 409)
         self.assertEqual(self.caller.call_count, 1)
 
+    def test_followup_with_the_same_selection_keeps_the_thread(self):
+        self.caller.return_value = call_result(
+            {
+                "answer": "这句话用 however 限制前一句。",
+                "evidence_paragraphs": [2],
+                "confidence": "high",
+                "external_context_needed": False,
+            }
+        )
+        selection = {
+            "quote": "However, the available evidence does not prove",
+            "text_kind": "en",
+            "start_offset": 0,
+            "end_offset": 48,
+        }
+        first = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            1,
+            "这句话为什么重要？",
+            model_chain(),
+            selection=selection,
+        )
+        # The thread stores the resolved passage; a follow-up that repeats the
+        # same selection must continue the thread instead of 409-ing.
+        estimate = self.service.estimate(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            1,
+            "那它的语气如何？",
+            model_chain(),
+            thread_id=first["thread_id"],
+            selection=selection,
+        )
+        self.assertEqual(estimate["scope"], "selected_passage")
+        followup = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            1,
+            "那它的语气如何？",
+            model_chain(),
+            thread_id=first["thread_id"],
+            selection=selection,
+        )
+        self.assertEqual(followup["thread_id"], first["thread_id"])
+        self.assertEqual(followup["scope"], "selected_passage")
+        self.assertEqual(
+            followup["selected_passage"]["quote"],
+            "However, the available evidence does not prove",
+        )
+
     def _build_turns(self, count: int) -> str:
         """Answer `count` distinct questions and return the thread id."""
         thread_id = ""

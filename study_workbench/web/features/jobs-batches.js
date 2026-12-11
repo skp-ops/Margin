@@ -418,6 +418,13 @@
       ? `${active} 个进行中 · ${finished} 个已结束${state.queuePaused ? " · 队列已暂停" : ""}`
       : "暂无后台任务";
     $("#clearFinishedJobs").disabled = finished === 0;
+    const finishedBatches = state.batches.filter((batch) =>
+      ["completed", "failed", "partial", "canceled", "interrupted"].includes(
+        batch.status
+      )
+    ).length;
+    const clearBatches = $("#clearFinishedBatches");
+    if (clearBatches) clearBatches.disabled = finishedBatches === 0;
     window.renderImportManager?.();
   }
 

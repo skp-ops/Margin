@@ -866,10 +866,19 @@ def run_segmented_analysis(
                 if not state.downgrade(model_index, allowed):
                     break
         if data is None or meta is None or active_config is None:
-            if last_error is not None and last_error.kind == "output_limit" and split_depth < 2:
+            if (
+                last_error is not None
+                and last_error.kind in {"output_limit", "validation"}
+                and split_depth < 2
+            ):
                 left, right = _halve_segment(segment)
+                reason = (
+                    "输出仍超出预算"
+                    if last_error.kind == "output_limit"
+                    else "解析结果未通过校验"
+                )
                 all_warnings.append(
-                    f"第 {segment.index + 1} 段输出仍超出预算，已对半再切后重试。"
+                    f"第 {segment.index + 1} 段{reason}，已对半再切后重试。"
                 )
                 first_half = execute_one(
                     left, previous_summary, split_depth + 1, persist=False

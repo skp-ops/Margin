@@ -274,12 +274,16 @@ class QAService:
             paragraph_index,
             selection,
         )
-        stored = (
-            thread.get("selection")
-            if isinstance(thread, dict)
-            and isinstance(thread.get("selection"), dict)
-            else None
-        )
+        # Threads persist the resolved passage under "selected_passage" (the
+        # public shape the drawer and conversation page read); accept the old
+        # "selection" key as a fallback so stored threads keep working.
+        stored = None
+        if isinstance(thread, dict):
+            candidate = thread.get("selected_passage")
+            if not isinstance(candidate, dict):
+                candidate = thread.get("selection")
+            if isinstance(candidate, dict):
+                stored = candidate
         if stored and provided and not self._same_selection(stored, provided):
             raise QAServiceError("追问必须继续围绕第一次选中的原文。", 409)
         chosen = provided or stored

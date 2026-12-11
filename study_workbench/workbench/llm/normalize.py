@@ -176,6 +176,117 @@ def _normalize_exercise(raw: Any, paragraph_index: int | None = None) -> dict | 
     return exercise
 
 
+_EXERCISE_TYPES = {
+    "choice",
+    "cloze",
+    "correction",
+    "paraphrase",
+    "c2e",
+    "speaking",
+    "writing",
+    "recall",
+}
+_EXERCISE_TYPE_ALIASES = {
+    "multiple_choice": "choice",
+    "translation": "c2e",
+    "chinese_to_english": "c2e",
+    "grammar_correction": "correction",
+}
+_EXERCISE_TYPE_LABELS = {
+    "choice": "选择题",
+    "cloze": "填空题",
+    "correction": "改错题",
+    "paraphrase": "改写题",
+    "c2e": "中译英练习",
+    "speaking": "口语练习",
+    "writing": "写作练习",
+    "recall": "回忆题",
+}
+
+
+def _infer_exercise_type(item: dict, *, fallback: str) -> str:
+    ex_type = _text(item.get("type")).lower().replace("-", "_")
+    ex_type = _EXERCISE_TYPE_ALIASES.get(ex_type, ex_type)
+    if ex_type in _EXERCISE_TYPES:
+        return ex_type
+    if len(_as_list(item.get("options"))) >= 3:
+        return "choice"
+    return fallback
+
+
+def prepare_study_for_validation(data: Any) -> Any:
+    """Fill inferable exercise fields and prune unusable items pre-validation.
+
+    Very long segments can make a model omit fields that are trivially
+    inferable (exercise ``type`` / ``prompt_cn`` / answer aliases). The repair
+    loop may only replace existing fields, so it can never fix a missing one;
+    filling them deterministically keeps the article instead of failing the
+    whole job. Items that stay unusable (no answer at all, a short sentence
+    that is not an exact quote) are dropped so the rest of the study survives.
+    """
+    if not isinstance(data, dict):
+        return data
+    prepared = copy.deepcopy(data)
+
+    def prepare_items(container: dict, key: str, fallback_type: str) -> None:
+        items = container.get(key)
+        if not isinstance(items, list):
+            return
+        cleaned: list[dict] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            ex_type = _infer_exercise_type(item, fallback=fallback_type)
+            item["type"] = ex_type
+            prompt_cn = _text(item.get("prompt_cn") or item.get("prompt"))
+            prompt_en = _text(item.get("prompt_en") or item.get("question_en"))
+            if not prompt_cn:
+                prompt_cn = (
+                    prompt_en
+                    or f"根据原文完成这道{_EXERCISE_TYPE_LABELS.get(ex_type, '练习')}。"
+                )
+            item["prompt_cn"] = prompt_cn
+            if ex_type == "choice":
+                has_answer = (
+                    _text(item.get("answer"))
+                    or item.get("answer_index") is not None
+                    or item.get("correct") is not None
+                )
+                if not has_answer:
+                    continue
+            else:
+                answer = _text(
+                    item.get("answer_en")
+                    or item.get("reference")
+                    or item.get("answer")
+                )
+                if not answer:
+                    continue
+                item["answer_en"] = answer
+            cleaned.append(item)
+        container[key] = cleaned
+
+    for paragraph in _as_list(prepared.get("paragraphs")):
+        if not isinstance(paragraph, dict):
+            continue
+        source = re.sub(r"\s+", " ", _text(paragraph.get("en"))).strip()
+        sentences = paragraph.get("short_sentences")
+        if isinstance(sentences, list):
+            kept: list[dict] = []
+            for item in sentences:
+                if not isinstance(item, dict):
+                    continue
+                en = re.sub(r"\s+", " ", _text(item.get("en"))).strip()
+                if en and source and en not in source:
+                    continue
+                kept.append(item)
+            paragraph["short_sentences"] = kept
+        prepare_items(paragraph, "exercises", "cloze")
+        prepare_items(paragraph, "c2e_practice", "c2e")
+    prepare_items(prepared, "exercises", "cloze")
+    return prepared
+
+
 def _choice_exercises(data: dict):
     """Yield every choice exercise: paragraph-local first, then top-level."""
     for paragraph in _as_list(data.get("paragraphs")):

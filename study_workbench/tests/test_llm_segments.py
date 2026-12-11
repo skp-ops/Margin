@@ -613,6 +613,229 @@ class AutoConversionTests(unittest.TestCase):
             self.assertGreater(state["words"], 0)
         self.assertEqual(len(data["paragraphs"]), 30)
 
+    def test_segment_validation_failure_splits_and_retries(self):
+        from workbench.llm.chain import normalize_model_chain
+        from workbench.llm.errors import ModelError
+        from workbench.llm.merge import run_segmented_analysis
+
+        text = long_text(10, 260)
+        config = normalize_model_chain(
+            [
+                {
+                    "base_url": "https://example.invalid/v1",
+                    "api_key": "fake",
+                    "model": "validation-model",
+                    "api_mode": "chat",
+                    "max_tokens": 16000,
+                    "timeout_seconds": 30,
+                }
+            ],
+            fallback_limit=0,
+            max_attempts=1,
+        )
+
+        def fake_run(config, messages, exercise_level=None, preprocess=None):
+            user = messages[1]["content"]
+            blocks = re.findall(r"\[B\d+\]\s*(.*?)(?=\n\[B\d+\]|\n</SEGMENT>|$)", user, re.S)
+            if len(blocks) > 6:
+                # A big segment "fails validation" so the runner halves it.
+                raise ModelError(
+                    "精读 JSON 含无法局部安全修复的字段：模拟校验失败",
+                    422,
+                    kind="validation",
+                    calls=1,
+                )
+            data = {
+                "meta": {"title_en": "x", "title_cn": "x", "source": "x"},
+                "paragraphs": [
+                    {
+                        "index": index + 1,
+                        "topic": "t",
+                        "reading_note": "",
+                        "en": block.strip(),
+                        "cn": "译文",
+                        "vocab": [],
+                        "short_sentences": [],
+                        "grammar": [],
+                        "exercises": [],
+                        "c2e_practice": [],
+                    }
+                    for index, block in enumerate(blocks)
+                ],
+                "exercises": [],
+                "vocab_summary": {"notes": ""},
+            }
+            if preprocess:
+                data = preprocess(data)
+            return data, [], {
+                "model": "validation-model",
+                "api_mode": "chat",
+                "currency": "USD",
+                "usage": {"input_tokens": 10, "output_tokens": 20, "total_tokens": 30, "usage_reported": True},
+                "calls": 1,
+                "estimated_cost": 0.0001,
+            }
+
+        with patch("workbench.llm.merge.call_model", side_effect=[META_PAYLOAD]):
+            data, warnings, meta = run_segmented_analysis(
+                text,
+                config,
+                call_budget=16000,
+                title_hint="",
+                source_hint="",
+                focus="",
+                exercise_count=None,
+                exercise_level="medium",
+                focus_ids=[],
+                depth="standard",
+                learner_description="",
+                normalize_level="medium",
+                public_chain=[],
+                prior_attempts=None,
+                extra_warnings=None,
+                run_with_model=fake_run,
+            )
+        self.assertTrue(
+            any("未通过校验" in warning and "对半再切" in warning for warning in warnings),
+            warnings,
+        )
+        self.assertEqual(len(data["paragraphs"]), 10)
+
+    def test_coverage_fallback_failure_keeps_the_single_result(self):
+        article = block_text(600)
+        partial = article[: int(len(article) * 0.3)]
+        truncated_payload = json.dumps(
+            {
+                "meta": {"title_en": "Partial", "title_cn": "部分", "source": "Test"},
+                "paragraphs": [
+                    {
+                        "index": 1,
+                        "topic": "部分",
+                        "reading_note": "",
+                        "en": partial,
+                        "cn": "译文",
+                        "vocab": [],
+                        "short_sentences": [],
+                        "grammar": [],
+                        "exercises": [],
+                        "c2e_practice": [],
+                    }
+                ],
+                "exercises": [],
+                "vocab_summary": {"notes": ""},
+            },
+            ensure_ascii=False,
+        )
+        config = {
+            "base_url": "https://example.invalid/v1",
+            "api_key": "fake",
+            "model": "coverage-fail-model",
+            "api_mode": "chat",
+            "max_tokens": 16000,
+            "timeout_seconds": 30,
+            "auto_repair_json": True,
+        }
+        with patch(
+            "workbench.llm.analyze.call_model",
+            side_effect=[truncated_payload, "not json", "not json", "not json", "not json"],
+        ), patch(
+            "workbench.llm.merge.call_model",
+            side_effect=[META_PAYLOAD],
+        ):
+            data, warnings, meta = analyze_article(article, config)
+        self.assertEqual(meta["analysis_mode"], "single")
+        self.assertEqual(len(data["paragraphs"]), 1)
+        self.assertTrue(
+            any("分段补全失败" in warning for warning in warnings), warnings
+        )
+
+
+class PreValidationNormalizationTests(unittest.TestCase):
+    """Missing inferable fields and unusable items must not fail the job."""
+
+    def test_inferable_exercise_fields_are_filled_before_validation(self):
+        from workbench.core.validation import validate_study_fields
+        from workbench.llm.normalize import prepare_study_for_validation
+
+        data = {
+            "meta": {
+                "title_en": "T",
+                "title_cn": "标题",
+                "source": "S",
+                "difficulty": "d",
+                "category": "c",
+                "background": "",
+                "reading_question": "",
+            },
+            "paragraphs": [
+                {
+                    "index": 1,
+                    "en": "The committee examined the evidence carefully.",
+                    "cn": "委员会仔细审查了证据。",
+                    "exercises": [
+                        {"prompt": "为什么委员会要审查证据？", "options": ["a", "b", "c"], "answer": "A"},
+                        {"prompt_en": "What does the writer imply?", "answer": "The writer implies doubt."},
+                        {"options": ["x", "y", "z"]},
+                    ],
+                    "c2e_practice": [{"prompt_en": "翻译这句话。"}],
+                    "short_sentences": [
+                        {"en": "examined the evidence carefully", "cn": "仔细审查证据"},
+                        {"en": "not in the source at all", "cn": "不在原文"},
+                    ],
+                }
+            ],
+            "exercises": [],
+        }
+        prepared = prepare_study_for_validation(data)
+        paragraph = prepared["paragraphs"][0]
+        self.assertEqual([item["type"] for item in paragraph["exercises"]], ["choice", "cloze"])
+        self.assertTrue(paragraph["exercises"][0]["prompt_cn"])
+        self.assertEqual(paragraph["exercises"][1]["answer_en"], "The writer implies doubt.")
+        self.assertEqual(paragraph["c2e_practice"], [])
+        self.assertEqual(
+            [item["en"] for item in paragraph["short_sentences"]],
+            ["examined the evidence carefully"],
+        )
+        self.assertEqual(validate_study_fields(prepared), [])
+
+    def test_analyze_accepts_a_model_that_omits_exercise_fields(self):
+        payload = json.dumps(
+            {
+                "meta": {"title_en": "Lenient", "title_cn": "宽容", "source": "Test"},
+                "paragraphs": [
+                    {
+                        "index": 1,
+                        "en": "A short article about a committee and its careful evidence.",
+                        "cn": "一篇关于委员会及其谨慎证据的短文。",
+                        "exercises": [
+                            {"prompt": "委员会做了什么？", "options": ["a", "b", "c"], "answer": "B"}
+                        ],
+                        "c2e_practice": [],
+                        "short_sentences": [],
+                    }
+                ],
+                "exercises": [],
+            },
+            ensure_ascii=False,
+        )
+        config = {
+            "base_url": "https://example.invalid/v1",
+            "api_key": "fake",
+            "model": "lenient-model",
+            "api_mode": "chat",
+            "max_tokens": 16000,
+            "timeout_seconds": 30,
+        }
+        with patch("workbench.llm.analyze.call_model", return_value=payload):
+            data, warnings, meta = analyze_article(
+                "A short article about a committee and its careful evidence. " * 4,
+                config,
+            )
+        self.assertEqual(meta["analysis_mode"], "single")
+        exercise = data["paragraphs"][0]["exercises"][0]
+        self.assertEqual(exercise["type"], "choice")
+        self.assertTrue(exercise["prompt_cn"])
+
 
 class CheckpointFileTests(unittest.TestCase):
     def test_checkpoint_write_and_read_roundtrip(self):

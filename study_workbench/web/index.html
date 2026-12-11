@@ -2136,7 +2136,10 @@
       <section class="batch-section">
         <div class="batch-section-heading">
           <div><span class="section-kicker">ARTICLE BATCHES</span><h3>批次</h3></div>
-          <button class="subtle-button" id="jobsOpenBatchImport" type="button"><svg><use href="#i-plus"/></svg>新建批次</button>
+          <div class="batch-heading-actions">
+            <button class="subtle-button" id="clearFinishedBatches" type="button">清除已结束批次</button>
+            <button class="subtle-button" id="jobsOpenBatchImport" type="button"><svg><use href="#i-plus"/></svg>新建批次</button>
+          </div>
         </div>
         <div class="batch-list" id="batchList"></div>
       </section>

@@ -126,6 +126,19 @@ def _meta_response(system: str) -> str | None:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _qa_response(system: str) -> str | None:
+    """A graded answer for the article Q&A prompt (drawer + conversation page)."""
+    if "article-grounded reading tutor" not in system:
+        return None
+    payload = {
+        "answer": "这句话先点出场景，再引出人物的冲突，为后文的转折做铺垫。[P1]",
+        "evidence_paragraphs": [1],
+        "confidence": "high",
+        "external_context_needed": False,
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
 class MockHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     _sequence_lock = threading.Lock()
@@ -202,7 +215,8 @@ class MockHandler(BaseHTTPRequestHandler):
                 system = str((messages or [{}])[0].get("content") or "")
                 user = str((messages or [{}, {}])[-1].get("content") or "")
                 content = (
-                    _segment_response(system, user)
+                    _qa_response(system)
+                    or _segment_response(system, user)
                     or _meta_response(system)
                     or json.dumps(mock_study(), ensure_ascii=False)
                 )

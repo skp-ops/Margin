@@ -357,6 +357,24 @@ class BatchManager:
             self._persist(batch)
             return self._public(batch)
 
+    def clear_finished(self) -> int:
+        """Remove every batch whose children all reached a terminal state."""
+        finished_statuses = {"completed", "failed", "partial", "canceled", "interrupted"}
+        with self._lock:
+            removed = 0
+            for batch_id, batch in list(self._batches.items()):
+                if self._refresh_locked(batch):
+                    self._persist(batch)
+                if batch.get("status") not in finished_statuses:
+                    continue
+                self._batches.pop(batch_id, None)
+                try:
+                    self._path(batch_id).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                removed += 1
+            return removed
+
     def retry_child(
         self,
         batch_id: str,

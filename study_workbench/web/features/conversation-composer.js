@@ -208,6 +208,24 @@
     workspace?.classList.toggle("has-source", !pane.hidden);
   }
 
+  function syncConversationSourceSelection(paragraphIndex) {
+    // Update the active paragraph without rebuilding the source list: a full
+    // re-render resets the pane's scroll position, which made the paragraph
+    // currently being read jump to the top right after selecting a sentence.
+    const list = $("#conversationSourceList");
+    if (list) {
+      const active = Math.max(0, Number(paragraphIndex) || 0);
+      list.querySelectorAll(".conversation-source-paragraph").forEach((card) => {
+        card.classList.toggle(
+          "is-active",
+          Number(card.dataset.paragraphIndex) === active
+        );
+      });
+    }
+    const select = $("#conversationParagraphSelect");
+    if (select) select.value = String(Math.max(0, Number(paragraphIndex) || 0));
+  }
+
   function conversationSelectionQuote() {
     const selection = window.getSelection ? window.getSelection() : null;
     if (!selection || !selection.rangeCount || selection.isCollapsed) return null;
@@ -278,7 +296,7 @@
       );
     }
     renderConversationComposer();
-    renderConversationSource();
+    syncConversationSourceSelection(detail.paragraphIndex);
     scheduleConversationEstimate();
   }
 

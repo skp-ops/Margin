@@ -112,6 +112,26 @@
         showToast("清理失败", error.message, "error");
       }
     });
+    $("#clearFinishedBatches").addEventListener("click", async () => {
+      const button = $("#clearFinishedBatches");
+      button.disabled = true;
+      try {
+        const payload = await requestJSON("/api/batches/clear-finished", {
+          method: "POST",
+          body: "{}",
+        });
+        if (Array.isArray(payload.batches)) state.batches = payload.batches;
+        if (Array.isArray(payload.jobs)) {
+          state.jobs = payload.jobs;
+          state.jobStatuses = Object.fromEntries(payload.jobs.map((job) => [job.id, job.status]));
+        }
+        renderJobs();
+        showToast("批次记录已清除", `已清理 ${payload.removed || 0} 个已结束批次。`, "success", 2600);
+      } catch (error) {
+        button.disabled = false;
+        showToast("清理失败", error.message, "error");
+      }
+    });
     $("#jobsList").addEventListener("click", async (event) => {
       const cancelButton = event.target.closest("[data-cancel-job-id]");
       if (cancelButton) {

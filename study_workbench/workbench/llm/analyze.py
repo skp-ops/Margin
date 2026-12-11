@@ -30,7 +30,11 @@ from workbench.llm.merge import (
     _attempt_record,
     run_segmented_analysis,
 )
-from workbench.llm.normalize import extract_json_object, normalize_study
+from workbench.llm.normalize import (
+    extract_json_object,
+    normalize_study,
+    prepare_study_for_validation,
+)
 from workbench.llm.prompts import (
     DEFAULT_EXERCISE_LEVEL,
     PROMPT_VERSION,
@@ -381,6 +385,11 @@ def _analyze_with_model(
                     raw_response="\n\n".join(raw_responses),
                 ) from retry_error
 
+        # Fill inferable fields (exercise type / prompt_cn / answer aliases,
+        # exact-quote short sentences) before validating: the local repair
+        # loop may only replace existing fields, so a model that omits one
+        # would otherwise fail the whole job.
+        parsed = prepare_study_for_validation(parsed)
         issues = validate_study_fields(parsed)
         if issues:
             non_repairable = [issue for issue in issues if not issue.get("repairable", True)]
@@ -667,28 +676,41 @@ def _analyze_single(
                     f"单次解析只覆盖了原文约 {round(coverage * 100)}%，"
                     "已自动改用分段解析补全全文。"
                 )
-                return run_segmented_analysis(
-                    text,
-                    chain,
-                    call_budget=plan.call_budget,
-                    title_hint=title_hint,
-                    source_hint=source_hint,
-                    focus=focus,
-                    exercise_count=exercise_count,
-                    exercise_level=exercise_level,
-                    focus_ids=focus_ids,
-                    depth=depth,
-                    learner_description=learner_description,
-                    normalize_level=normalize_level,
-                    public_chain=public_chain,
-                    prior_attempts=attempts,
-                    extra_warnings=[fallback_warning],
-                    run_with_model=_analyze_with_model,
-                    progress_callback=progress_callback,
-                    checkpoint_dir=checkpoint_dir,
-                    cancel_check=cancel_check,
-                    max_parallel_segments=max_parallel_segments,
-                )
+                try:
+                    return run_segmented_analysis(
+                        text,
+                        chain,
+                        call_budget=plan.call_budget,
+                        title_hint=title_hint,
+                        source_hint=source_hint,
+                        focus=focus,
+                        exercise_count=exercise_count,
+                        exercise_level=exercise_level,
+                        focus_ids=focus_ids,
+                        depth=depth,
+                        learner_description=learner_description,
+                        normalize_level=normalize_level,
+                        public_chain=public_chain,
+                        prior_attempts=attempts,
+                        extra_warnings=[fallback_warning],
+                        run_with_model=_analyze_with_model,
+                        progress_callback=progress_callback,
+                        checkpoint_dir=checkpoint_dir,
+                        cancel_check=cancel_check,
+                        max_parallel_segments=max_parallel_segments,
+                    )
+                except ModelError as segmented_error:
+                    # Keep the usable partial study instead of failing the
+                    # whole job: the learner still gets the analyzed part.
+                    warnings = list(
+                        dict.fromkeys(
+                            warnings
+                            + [
+                                f"分段补全失败，已保留单次解析结果"
+                                f"（覆盖原文约 {round(coverage * 100)}%）：{segmented_error}"
+                            ]
+                        )
+                    )
             if index > 0:
                 failed_names = "、".join(
                     attempt.get("model_name") or attempt.get("model", "")

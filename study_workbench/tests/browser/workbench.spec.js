@@ -3918,6 +3918,38 @@ test("expanded conversation page keeps a composer, quotes paragraphs, and shows 
   // The composer quote can be removed and the thread continues as a whole-paragraph ask.
   await page.click("#conversationQuoteClear");
   await expect(page.locator("#conversationQuoteBar")).toBeHidden();
+
+  // Selecting a sentence inside the source pane must not rebuild the pane and
+  // toss the paragraph currently being read upward (scroll jump regression).
+  const sourceState = () =>
+    page.evaluate(() => {
+      const card = document.querySelectorAll(".conversation-source-paragraph")[0];
+      const list = document.querySelector("#conversationSourceList");
+      return {
+        top: Math.round(card.getBoundingClientRect().top),
+        scroll: list ? list.scrollTop : 0,
+      };
+    });
+  const beforeSelect = await sourceState();
+  const selectedSentence = await page.evaluate(() => {
+    const text = document.querySelectorAll(
+      ".conversation-source-text[data-text-kind='en']"
+    )[0];
+    const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(30, node.data.length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    return range.toString().replace(/\s+/g, " ").trim();
+  });
+  await expect(page.locator("#conversationQuoteBar")).toBeVisible();
+  await expect(page.locator("#conversationQuoteText")).toHaveText(selectedSentence);
+  const afterSelect = await sourceState();
+  expect(Math.abs(afterSelect.top - beforeSelect.top)).toBeLessThan(4);
+  expect(afterSelect.scroll).toBe(beforeSelect.scroll);
 });
 
 test("conversation composer sends a question and the answer stays visible in the chat pane", async ({ page }) => {
@@ -4207,6 +4239,59 @@ test("segmented job card shows progress, failed segments, and cancel requests th
   // After the mocked cancel response, the card switches to the resume footer
   // (12 completed segments + 1 = resume from segment 13).
   await expect(card.getByRole("button", { name: /从第 13 段继续解析/ })).toBeVisible();
+});
+
+test("finished batches can be cleared from the job center", async ({ page }) => {
+  const finishedBatch = {
+    id: "batch-finished-1",
+    status: "partial",
+    created_at: "2026-12-11T09:00:00+00:00",
+    summary: { completed: 1, failed: 1, total: 2, active: 0, terminal: 2 },
+    children: [
+      { id: "child-1", status: "completed", title_hint: "First child", stage: "完成" },
+      { id: "child-2", status: "failed", title_hint: "Second child", stage: "失败" },
+    ],
+  };
+  let cleared = 0;
+  await page.route("**/api/analyze-jobs", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          jobs: [],
+          batches: cleared ? [] : [finishedBatch],
+          queue_paused: false,
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ job: {}, estimate: null }),
+    });
+  });
+  await page.route("**/api/batches/clear-finished", async (route) => {
+    cleared += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ removed: 1, batches: [], jobs: [] }),
+    });
+  });
+  await page.route("**/api/analyze-jobs/events", (route) => route.abort());
+  await waitForStartup(page);
+  await page.click("#jobCenterButton");
+  await expect(page.locator("#jobsDialog")).toBeVisible();
+  await expect(page.locator(".batch-card")).toHaveCount(1);
+  const clearButton = page.locator("#clearFinishedBatches");
+  await expect(clearButton).toBeVisible();
+  await expect(clearButton).toBeEnabled();
+  await clearButton.click();
+  await expect.poll(() => cleared).toBe(1);
+  await expect(page.locator(".batch-card")).toHaveCount(0);
+  await expect(page.locator("#toastRegion")).toContainText("批次记录已清除");
 });
 
 test("EPUB import offers a merged selection that reaches the preview body", async ({ page }) => {

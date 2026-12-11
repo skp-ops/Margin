@@ -1163,6 +1163,12 @@ class BatchTests(unittest.TestCase):
             persisted = (root / "data" / "batches" / f"{batch['id']}.json").read_text(encoding="utf-8")
             self.assertNotIn("fake", persisted)
 
+            # Finished batches can be cleared from the batch list; the
+            # persisted record is removed as well.
+            self.assertEqual(batches.clear_finished(), 1)
+            self.assertEqual(batches.list(), [])
+            self.assertFalse((root / "data" / "batches" / f"{batch['id']}.json").exists())
+
 
 class LearningStatsTests(unittest.TestCase):
     def test_cross_article_vocabulary_aggregates_and_tracks_mastery(self):

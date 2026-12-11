@@ -186,6 +186,16 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
                 save_raw_input=body.get("save_raw_input") is True,
             )
         return json_response(202, {"batch": batch, "estimates": estimated_rows, "jobs": ctx.jobs.list()})
+    if path == "/api/batches/clear-finished":
+        removed = ctx.batches.clear_finished()
+        return json_response(
+            200,
+            {
+                "removed": removed,
+                "batches": ctx.batches.list(),
+                "jobs": ctx.jobs.list(),
+            },
+        )
     if path.startswith("/api/batches/"):
         parts = [part for part in path.removeprefix("/api/batches/").split("/") if part]
         if len(parts) >= 2 and parts[1] in {"pause", "resume", "cancel"}:
