@@ -391,7 +391,7 @@ body {
 .theme-option-copy small {
   overflow: hidden;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-control);
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -698,18 +698,104 @@
     void window.loadLearningCenter?.();
   }
 
-  window.hideMainViews = function hideMainViews() {
-    for (const id of [
-      "landingView",
-      "libraryView",
-      "importsView",
-      "studyView",
-      "learningView",
-      "notebookView",
-      "patternsView",
-      "insightsView",
-      "conversationView",
+  const MAIN_VIEW_IDS = [
+    "landingView",
+    "libraryView",
+    "importsView",
+    "studyView",
+    "learningView",
+    "notebookView",
+    "patternsView",
+    "insightsView",
+    "conversationView",
+  ];
+
+  const exitingViews = new Set();
+
+  function finishViewExit(view) {
+    if (!exitingViews.has(view)) return;
+    exitingViews.delete(view);
+    view._viewExitAnimation?.cancel?.();
+    view._viewExitAnimation = null;
+    for (const key of [
+      "position",
+      "left",
+      "top",
+      "width",
+      "height",
+      "zIndex",
+      "pointerEvents",
+      "margin",
     ]) {
+      view.style[key] = "";
+    }
+    view.hidden = true;
+  }
+
+  /** Pin the outgoing view where it is, fade it out, then hide it. */
+  function animateViewExit(view) {
+    if (prefersReducedMotion() || typeof view.animate !== "function") {
+      view.hidden = true;
+      return;
+    }
+    const rect = view.getBoundingClientRect();
+    exitingViews.add(view);
+    Object.assign(view.style, {
+      position: "fixed",
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      zIndex: "40",
+      pointerEvents: "none",
+      margin: "0",
+    });
+    const animation = view.animate(
+      [
+        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+        { opacity: 0, transform: "translate3d(0, -12px, 0) scale(0.985)" },
+      ],
+      { duration: 200, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" }
+    );
+    view._viewExitAnimation = animation;
+    animation.finished
+      .catch(() => {})
+      .finally(() => finishViewExit(view));
+  }
+
+  /** Fade the view in, then let its sections rise one after another. */
+  function animateViewEnter(view) {
+    if (prefersReducedMotion() || typeof view.animate !== "function") return;
+    view.animate(
+      [
+        { opacity: 0, transform: "translate3d(0, 10px, 0)" },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      { duration: 320, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
+    );
+    const container = view.children.length === 1 ? view.firstElementChild : view;
+    const sections = Array.from(container.children)
+      .filter((element) => !element.hidden && element.tagName !== "SCRIPT")
+      .slice(0, 8);
+    sections.forEach((section, index) => {
+      if (typeof section.animate !== "function") return;
+      section.animate(
+        [
+          { opacity: 0, transform: "translate3d(0, 18px, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" },
+        ],
+        {
+          duration: 460,
+          delay: 60 + index * 55,
+          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+          fill: "backwards",
+        }
+      );
+    });
+  }
+
+  window.hideMainViews = function hideMainViews() {
+    for (const id of MAIN_VIEW_IDS) {
       const element = document.getElementById(id);
       if (element) element.hidden = true;
     }
@@ -732,23 +818,21 @@
   }
 
   window.showMainView = function showMainView(viewId) {
-    hideMainViews();
     const view = document.getElementById(viewId);
-    if (!view) return;
+    if (!view) {
+      hideMainViews();
+      return;
+    }
+    for (const pending of Array.from(exitingViews)) finishViewExit(pending);
+    const views = MAIN_VIEW_IDS.map((id) => document.getElementById(id)).filter(Boolean);
+    const outgoing = views.find((element) => element !== view && !element.hidden) || null;
+    for (const element of views) {
+      if (element !== view && element !== outgoing) element.hidden = true;
+    }
     view.hidden = false;
     syncSidebarNavigation(viewId);
-    if (!prefersReducedMotion() && typeof view.animate === "function") {
-      view.animate(
-        [
-          { opacity: 0, transform: "translateY(7px)" },
-          { opacity: 1, transform: "translateY(0)" },
-        ],
-        {
-          duration: 240,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        }
-      );
-    }
+    if (outgoing) animateViewExit(outgoing);
+    animateViewEnter(view);
     const breadcrumb = $("#breadcrumbTitle");
     if (breadcrumb && !prefersReducedMotion() && typeof breadcrumb.animate === "function") {
       breadcrumb.animate(

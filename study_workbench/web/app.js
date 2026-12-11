@@ -11,6 +11,7 @@ import "./ui/dialog.js";
 import "./features/library.js";
 import "./features/annotations.js";
 import "./ui/toast.js";
+import "./ui/motion.js";
 import "./features/settings.js";
 import "./features/jobs-batches.js";
 import "./features/stats-plan-dashboard.js";

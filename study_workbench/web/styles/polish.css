@@ -1,0 +1,757 @@
+/* ===== Polish layer: display typography, tactile motion, calmer details =====
+   Imported last on purpose: it refines the component styles without touching
+   their structure, so every rule here can be removed in one step. */
+
+:root {
+  --font-display: "Didot", "Bodoni 72", "Playfair Display", "Iowan Old Style", Georgia,
+    "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --font-editorial: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
+    "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+  --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --reveal: 560ms;
+  --hover: 260ms;
+  interpolate-size: allow-keywords;
+}
+
+/* ---------- Typography ---------- */
+
+body {
+  font-family: var(--sans);
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* High-contrast display serif for the big moments; CJK falls back to Songti. */
+.hero-copy h1,
+.hero-paper h2,
+.dashboard-heading h2,
+.library-view-header h1,
+.imports-header h1,
+.today-plan-header h2,
+.level-badge-large,
+.stat-strip strong {
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.hero-copy h1 em {
+  font-family: var(--font-editorial);
+}
+
+.stat-strip strong,
+.recent-progress strong,
+.annotation-count,
+.job-badge,
+.stats-metric strong,
+.estimate-grid strong,
+.count-preset,
+.model-priority-column b,
+.settings-nav-index,
+.sidebar-library-actions b,
+.library-manager-entry b {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.section-kicker,
+.hero-kicker span {
+  letter-spacing: 0.22em;
+}
+
+/* ---------- Reveal: content rises in a short cascade ---------- */
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.recent-grid > *,
+.dashboard-cards > *,
+.import-method-grid > *,
+.management-grid > *,
+.achievement-grid > * {
+  animation: rise-in var(--reveal) var(--ease-out-expo) both;
+}
+
+.recent-grid > *:nth-child(2),
+.dashboard-cards > *:nth-child(2),
+.import-method-grid > *:nth-child(2),
+.management-grid > *:nth-child(2),
+.achievement-grid > *:nth-child(2) {
+  animation-delay: 70ms;
+}
+
+.recent-grid > *:nth-child(3),
+.dashboard-cards > *:nth-child(3),
+.import-method-grid > *:nth-child(3),
+.management-grid > *:nth-child(3),
+.achievement-grid > *:nth-child(3) {
+  animation-delay: 140ms;
+}
+
+.recent-grid > *:nth-child(4),
+.dashboard-cards > *:nth-child(4),
+.import-method-grid > *:nth-child(4),
+.management-grid > *:nth-child(4),
+.achievement-grid > *:nth-child(4) {
+  animation-delay: 210ms;
+}
+
+.recent-grid > *:nth-child(5),
+.dashboard-cards > *:nth-child(5),
+.import-method-grid > *:nth-child(5),
+.management-grid > *:nth-child(5),
+.achievement-grid > *:nth-child(5) {
+  animation-delay: 280ms;
+}
+
+.recent-grid > *:nth-child(6),
+.dashboard-cards > *:nth-child(6),
+.import-method-grid > *:nth-child(6),
+.management-grid > *:nth-child(6),
+.achievement-grid > *:nth-child(6) {
+  animation-delay: 350ms;
+}
+
+.recent-grid > *:nth-child(n + 7),
+.dashboard-cards > *:nth-child(n + 7),
+.import-method-grid > *:nth-child(n + 7),
+.management-grid > *:nth-child(n + 7),
+.achievement-grid > *:nth-child(n + 7) {
+  animation-delay: 420ms;
+}
+
+/* ---------- Spotlight: cards catch the pointer ---------- */
+
+.has-spotlight {
+  isolation: isolate;
+}
+
+.has-spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--hover) var(--ease-standard);
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 0%),
+    color-mix(in srgb, var(--accent) 15%, transparent),
+    transparent 62%
+  );
+}
+
+.has-spotlight:hover::before {
+  opacity: 1;
+}
+
+/* ---------- Sheen: primary actions sweep once on hover ---------- */
+
+.hero-primary,
+.primary-topbar-button,
+.primary-button {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.hero-primary::after,
+.primary-topbar-button::after,
+.primary-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 68%
+  );
+  transform: translateX(-110%);
+  transition: transform 760ms var(--ease-out-expo);
+}
+
+.hero-primary:hover::after,
+.primary-topbar-button:hover::after,
+.primary-button:hover:not(:disabled)::after {
+  transform: translateX(110%);
+}
+
+/* ---------- Disclosure: details expand instead of popping ---------- */
+
+.attempt-details::details-content,
+.batch-children::details-content,
+.batch-source-preview::details-content,
+.job-raw-details::details-content,
+.repair-details::details-content,
+.qa-turn-details::details-content,
+.settings-advanced-panel::details-content,
+#qaCurrentParagraphTranslation::details-content {
+  block-size: 0;
+  overflow: hidden;
+  transition: block-size 320ms var(--ease-out-expo), content-visibility 320ms;
+  transition-behavior: allow-discrete;
+}
+
+.attempt-details[open]::details-content,
+.batch-children[open]::details-content,
+.batch-source-preview[open]::details-content,
+.job-raw-details[open]::details-content,
+.repair-details[open]::details-content,
+.qa-turn-details[open]::details-content,
+.settings-advanced-panel[open]::details-content,
+#qaCurrentParagraphTranslation[open]::details-content {
+  block-size: auto;
+}
+
+/* ---------- Loading: placeholders breathe while data arrives ---------- */
+
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.dashboard-placeholder,
+.today-plan-placeholder,
+.frame-loading {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.dashboard-placeholder::after,
+.today-plan-placeholder::after,
+.frame-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--ink) 8%, transparent) 50%,
+    transparent 80%
+  );
+  animation: shimmer 1.7s var(--ease-in-out-soft) infinite;
+}
+
+/* ---------- Micro-interactions ---------- */
+
+.recent-card {
+  transition:
+    transform var(--hover) var(--ease-out-expo),
+    border-color 200ms var(--ease-standard),
+    box-shadow var(--hover) var(--ease-standard);
+}
+
+.recent-card:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line-strong));
+}
+
+.recent-card:active {
+  transform: translateY(-1px) scale(0.995);
+}
+
+.sidebar-workflows button {
+  transition:
+    transform var(--hover) var(--ease-out-expo),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard),
+    box-shadow var(--hover) var(--ease-standard);
+}
+
+.sidebar-workflows button:hover {
+  transform: translateX(3px);
+}
+
+.sidebar-workflows button.is-active {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    0 10px 24px rgba(8, 14, 26, 0.22);
+}
+
+.recent-progress-track i {
+  transition: width 620ms var(--ease-out-expo);
+}
+
+dialog::backdrop {
+  animation: backdrop-in 240ms var(--ease-standard) both;
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Affordances: the next step is always visible ---------- */
+
+.recent-card footer span:last-child {
+  color: var(--accent-dark);
+}
+
+.recent-card footer svg,
+.new-study-arrow,
+.settings-arrow {
+  transition:
+    transform var(--hover) var(--ease-out-expo),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.recent-card:hover footer svg {
+  transform: translateX(4px);
+}
+
+.library-manager-entry:hover .new-study-arrow,
+.settings-row:hover .settings-arrow {
+  color: rgba(255, 255, 255, 0.92);
+  transform: translateX(3px);
+}
+
+/* ---------- Respect reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .recent-grid > *,
+  .dashboard-cards > *,
+  .import-method-grid > *,
+  .management-grid > *,
+  .achievement-grid > * {
+    animation: none;
+  }
+
+  .has-spotlight::before,
+  .hero-primary::after,
+  .primary-topbar-button::after,
+  .primary-button::after,
+  .dashboard-placeholder::after,
+  .today-plan-placeholder::after,
+  .frame-loading::after {
+    display: none;
+  }
+
+  .sidebar-workflows button:hover,
+  .recent-card:hover {
+    transform: none;
+  }
+}
+
+/* =====================================================================
+   Dialogs and drawers: real enter *and* exit, with a staggered interior
+   ===================================================================== */
+
+dialog {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.975);
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 340ms var(--ease-out-expo),
+    overlay 340ms allow-discrete,
+    display 340ms allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.975);
+  }
+}
+
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity 220ms var(--ease-standard),
+    overlay 220ms allow-discrete,
+    display 220ms allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+dialog[open] .dialog-header {
+  animation: rise-in 420ms var(--ease-out-expo) both;
+}
+
+dialog[open] .dialog-body {
+  animation: rise-in 460ms var(--ease-out-expo) 60ms both;
+}
+
+dialog[open] .dialog-footer {
+  animation: rise-in 460ms var(--ease-out-expo) 110ms both;
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.qa-drawer:not([hidden]),
+.annotation-drawer:not([hidden]) {
+  animation: drawer-in 340ms var(--ease-out-expo) both;
+}
+
+/* =====================================================================
+   Controls: one shape for every input, select and textarea
+   ===================================================================== */
+
+:root {
+  --control-h: 38px;
+  --control-h-compact: 34px;
+  --control-radius: 10px;
+  --control-px: 12px;
+  --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238f96a1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+html[data-theme="midnight"] {
+  --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aab0b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+:is(
+  .field input:not([type="checkbox"]):not([type="radio"]),
+  .field select,
+  .settings-panel .field select,
+  .notebook-toolbar input,
+  .notebook-toolbar select,
+  .pattern-practice input,
+  .library-management-search,
+  .count-custom input,
+  .vocabulary-pagination .vocab-jump input
+) {
+  height: var(--control-h);
+  padding: 0 var(--control-px);
+  border-radius: var(--control-radius);
+  font-size: var(--font-body);
+  line-height: 1.4;
+  transition:
+    border-color 160ms var(--ease-standard),
+    box-shadow 200ms var(--ease-standard);
+}
+
+:is(
+  .page-size-control select,
+  .vocabulary-tools select,
+  .qa-history-bar select,
+  .conversation-toolbar select,
+  .command-palette-filters select,
+  .stats-card .vocabulary-select select,
+  .library-toolbar select
+) {
+  height: var(--control-h-compact);
+  padding: 0 var(--control-px);
+  border-radius: var(--control-radius);
+  font-size: var(--font-body);
+  line-height: 1.4;
+  transition:
+    border-color 160ms var(--ease-standard),
+    box-shadow 200ms var(--ease-standard);
+}
+
+:is(
+  .field select,
+  .settings-panel .field select,
+  .notebook-toolbar select,
+  .page-size-control select,
+  .vocabulary-tools select,
+  .qa-history-bar select,
+  .conversation-toolbar select,
+  .command-palette-filters select,
+  .stats-card .vocabulary-select select,
+  .library-toolbar select
+) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 32px;
+  background-image: var(--control-chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px 14px;
+  cursor: pointer;
+}
+
+:is(
+  .field input:not([type="checkbox"]):not([type="radio"]),
+  .field select,
+  .field textarea,
+  .notebook-toolbar input,
+  .notebook-toolbar select,
+  .pattern-practice input,
+  .library-management-search,
+  .count-custom input,
+  .page-size-control select,
+  .vocabulary-tools select,
+  .qa-history-bar select,
+  .conversation-toolbar select,
+  .command-palette-filters select,
+  .stats-card .vocabulary-select select,
+  .library-toolbar select,
+  .vocabulary-pagination .vocab-jump input
+):hover:not(:focus) {
+  border-color: var(--line-strong);
+}
+
+:is(
+  .field input:not([type="checkbox"]):not([type="radio"]),
+  .field select,
+  .field textarea,
+  .notebook-toolbar input,
+  .notebook-toolbar select,
+  .pattern-practice input,
+  .library-management-search,
+  .count-custom input,
+  .page-size-control select,
+  .vocabulary-tools select,
+  .qa-history-bar select,
+  .conversation-toolbar select,
+  .command-palette-filters select,
+  .stats-card .vocabulary-select select,
+  .library-toolbar select,
+  .vocabulary-pagination .vocab-jump input
+):focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-soft);
+}
+
+.field textarea {
+  padding: 12px 14px;
+  border-radius: var(--control-radius);
+  font-size: var(--font-body);
+  line-height: 1.6;
+}
+
+/* =====================================================================
+   Buttons: labels shrink with the window instead of wrapping
+   ===================================================================== */
+
+:root {
+  --font-control: clamp(11px, 0.5vw + 8.6px, 13px);
+  --font-meta: clamp(10.5px, 0.45vw + 8.2px, 12px);
+}
+
+:is(
+  .toolbar-button,
+  .primary-topbar-button,
+  .api-chip,
+  .job-center-button,
+  .hero-primary,
+  .hero-secondary,
+  .primary-button,
+  .secondary-button,
+  .danger-button,
+  .subtle-button,
+  .text-button,
+  .text-arrow-button,
+  .text-danger-button,
+  .count-preset,
+  .dialog-close,
+  .icon-button,
+  .model-mini-action,
+  .model-set-current,
+  .management-favorite,
+  .stats-filter-chips button,
+  .stats-card-tools button,
+  .stats-layout-switch button,
+  .stats-snap-toggle,
+  .stats-more-button,
+  .vocab-expression-button,
+  .qa-expand-button,
+  .qa-tool-button,
+  .qa-text-button,
+  .conversation-delete-button,
+  .achievement-open-button,
+  .annotation-delete-button,
+  .data-safety-actions button,
+  .secret-input button,
+  .library-pagination button,
+  .vocabulary-pagination button,
+  .bulk-toolbar > div button,
+  .sidebar-library-actions button,
+  .settings-nav button
+) {
+  white-space: nowrap;
+}
+
+:is(
+  .toolbar-button,
+  .primary-topbar-button,
+  .api-chip,
+  .job-center-button,
+  .primary-button,
+  .secondary-button,
+  .danger-button,
+  .subtle-button
+) > span,
+:is(
+  .toolbar-button,
+  .primary-topbar-button,
+  .api-chip,
+  .job-center-button,
+  .primary-button,
+  .secondary-button,
+  .danger-button,
+  .subtle-button
+) > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-actions,
+.study-actions {
+  min-width: 0;
+}
+
+.topbar-actions {
+  flex: 0 1 auto;
+}
+
+.toolbar-button,
+.api-chip,
+.job-center-button {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+/* =====================================================================
+   Learning map: calmer, more editorial cards
+   ===================================================================== */
+
+.stats-grid.is-free {
+  border: 0;
+  border-radius: 26px;
+  background-color: color-mix(in srgb, var(--surface-soft) 52%, var(--canvas));
+}
+
+.stats-card {
+  border: 1px solid color-mix(in srgb, var(--line-strong) 55%, transparent);
+  border-radius: 20px;
+  background: var(--surface-solid, var(--paper-strong));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 70%, transparent),
+    0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
+    0 12px 32px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.stats-card:hover:not(.is-dragging):not(.is-resizing) {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line-strong));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 70%, transparent),
+    0 2px 4px color-mix(in srgb, var(--ink) 8%, transparent),
+    0 18px 44px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.stats-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--gold) 60%, var(--accent)));
+  opacity: 0.9;
+}
+
+.stats-card[data-category="assets"]::before {
+  background: linear-gradient(90deg, var(--teal), color-mix(in srgb, var(--teal) 55%, white));
+}
+
+.stats-card[data-category="insights"]::before {
+  background: linear-gradient(90deg, var(--gold), color-mix(in srgb, var(--accent) 45%, var(--gold)));
+}
+
+.stats-card-header {
+  min-height: 50px;
+  padding: 13px 12px 10px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  background: transparent;
+}
+
+.stats-card-heading span {
+  color: var(--accent);
+  font-size: var(--font-caption);
+  letter-spacing: 0.16em;
+}
+
+.stats-card-heading h2 {
+  margin-top: 3px;
+  font-family: var(--font-editorial);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.stats-card-body {
+  min-height: 80px;
+  padding: 14px 16px 16px;
+}
+
+.stats-card-tools {
+  opacity: 0.35;
+}
+
+.stats-metrics {
+  border-radius: 16px;
+  border-color: color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.stats-metric {
+  gap: 4px;
+  padding: 12px 14px;
+}
+
+.stats-metric > span {
+  letter-spacing: 0.08em;
+}
+
+.stats-metric strong {
+  font-family: var(--font-display);
+  font-size: 30px;
+}
+
+.stats-nested-grid > article {
+  padding: 12px 13px;
+  border-radius: 14px;
+}
+
+.stats-nested-grid > article:hover {
+  border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
+}
+
+.stats-empty-line {
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-soft) 85%, transparent);
+}

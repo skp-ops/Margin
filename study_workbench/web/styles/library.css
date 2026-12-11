@@ -73,7 +73,7 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.64);
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-control);
   cursor: pointer;
 }
 
@@ -99,14 +99,15 @@
 
 .job-badge {
   display: grid;
-  min-width: 16px;
-  height: 16px;
+  min-width: 20px;
+  height: 20px;
   place-items: center;
   padding: 0 4px;
   border-radius: 999px;
   background: var(--navy);
   color: #fff;
-  font-size: 7px;
+  font-size: var(--font-meta);
+  line-height: 1;
 }
 
 @keyframes job-pulse {
@@ -149,7 +150,7 @@
 
 .model-profile-mark {
   color: var(--teal);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .model-profile-copy {
@@ -167,12 +168,12 @@
 }
 
 .model-profile-copy strong {
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .model-profile-copy small {
   color: var(--muted);
-  font-size: 7px;
+  font-size: var(--font-meta);
 }
 
 .model-current-badge {
@@ -180,7 +181,7 @@
   border-radius: 99px;
   background: var(--teal-soft);
   color: var(--teal);
-  font-size: 6px;
+  font-size: var(--font-caption);
   font-weight: 800;
 }
 
@@ -190,14 +191,14 @@
   border: 1px dashed var(--line-strong);
   border-radius: 10px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
   text-align: center;
 }
 
 .model-manager-hint {
   margin: 8px 1px 17px;
   color: var(--muted);
-  font-size: 7px;
+  font-size: var(--font-meta);
 }
 
 .model-editor-actions {
@@ -213,7 +214,7 @@
   border: 0;
   background: transparent;
   color: var(--danger);
-  font-size: 8px;
+  font-size: var(--font-control);
   cursor: pointer;
 }
 
@@ -224,7 +225,7 @@
 
 .model-editor-actions span {
   color: var(--muted);
-  font-size: 7px;
+  font-size: var(--font-meta);
 }
 
 .field-warning-note {
@@ -254,7 +255,7 @@
 
 .jobs-toolbar > span {
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .jobs-list {
@@ -284,7 +285,7 @@
 
 .jobs-empty p {
   margin: 3px 0 0;
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .job-card {
@@ -299,7 +300,7 @@
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .job-card > header strong {
@@ -342,7 +343,7 @@
 .job-card > p {
   margin: 0;
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .job-progress-track {
@@ -391,7 +392,7 @@
   margin-top: 10px;
   padding: 9px 10px;
   border-radius: 8px;
-  font-size: 8px;
+  font-size: var(--font-meta);
   line-height: 1.55;
 }
 
@@ -423,7 +424,7 @@
   background: #151d2e;
   color: #dfe5ee;
   font-family: "SFMono-Regular", Consolas, monospace;
-  font-size: 8px;
+  font-size: var(--font-meta);
   white-space: pre-wrap;
 }
 
@@ -434,7 +435,7 @@
   gap: 10px;
   margin-top: 10px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 @media (max-width: 1050px) {

@@ -4,15 +4,16 @@
 
 .annotation-count {
   display: inline-grid;
-  min-width: 18px;
-  height: 18px;
+  min-width: 20px;
+  height: 20px;
   place-items: center;
   padding: 0 5px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent-dark);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .annotation-count[hidden] {
@@ -162,7 +163,7 @@
 
 .annotation-quote-preview > span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-control);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -212,7 +213,7 @@
   border-radius: 8px;
   background: var(--surface-soft);
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: var(--font-control);
   cursor: pointer;
 }
 
@@ -287,7 +288,7 @@
 
 .annotation-list-heading span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-control);
 }
 
 .annotation-list {
@@ -316,19 +317,19 @@
   border-radius: 999px;
   background: var(--paper);
   color: var(--ink-soft);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
 }
 
 .annotation-paragraph-group > header h4 {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--font-control);
 }
 
 .annotation-paragraph-group > header small {
   margin-left: auto;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .annotation-item {
@@ -369,7 +370,7 @@
   align-items: center;
   padding: 0 8px;
   border-radius: 999px;
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
 }
 
@@ -438,7 +439,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .annotation-item footer {
@@ -464,7 +465,7 @@
   background: var(--danger);
   color: #fff;
   font: inherit;
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   cursor: pointer;
 }
@@ -493,7 +494,7 @@
 .annotation-inline-colors .annotation-color-choice {
   min-height: 34px;
   padding: 0 11px;
-  font-size: 10px;
+  font-size: var(--font-control);
 }
 
 .annotation-inline-colors .annotation-color-choice:has(input:checked) {

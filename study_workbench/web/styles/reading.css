@@ -30,7 +30,7 @@
 
 .hero-primary,
 .hero-secondary {
-  font-size: var(--font-control);
+  font-size: var(--font-title);
 }
 
 .stat-strip span,
@@ -318,7 +318,7 @@
   background: rgba(244, 214, 139, 0.09);
   color: #f4d68b;
   font-family: var(--sans);
-  font-size: 10px;
+  font-size: var(--font-control);
   font-weight: 700;
   line-height: 1.35;
   white-space: nowrap;
@@ -362,8 +362,8 @@
   font-family: var(--serif);
   font-size: clamp(36px, 4vw, 58px);
   font-weight: 500;
-  letter-spacing: -0.04em;
-  line-height: 1;
+  letter-spacing: -0.01em;
+  line-height: 1.16;
 }
 
 .library-overview {

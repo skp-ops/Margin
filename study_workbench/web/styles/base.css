@@ -680,7 +680,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 .section-kicker {
   display: block;
   color: var(--accent);
-  font-size: 9px;
+  font-size: var(--font-caption);
   font-weight: 800;
   letter-spacing: 0.17em;
   line-height: 1.4;
@@ -698,7 +698,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 }
 
 .library-heading h2 span {
-  color: rgba(255, 255, 255, 0.37);
+  color: rgba(255, 255, 255, 0.55);
   font-family: var(--sans);
   font-size: var(--font-caption);
   font-weight: 700;
@@ -788,16 +788,16 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 }
 
 .library-search input::placeholder {
-  color: rgba(255, 255, 255, 0.34);
+  color: rgba(255, 255, 255, 0.46);
 }
 
 .library-search kbd {
   padding: 1px 4px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 4px;
-  color: rgba(255, 255, 255, 0.32);
+  color: rgba(255, 255, 255, 0.5);
   font-family: var(--sans);
-  font-size: 8px;
+  font-size: var(--font-caption);
 }
 
 .library-filters {
@@ -1012,19 +1012,19 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   justify-content: center;
   flex-direction: column;
   padding: 25px;
-  color: rgba(255, 255, 255, 0.38);
+  color: rgba(255, 255, 255, 0.55);
   text-align: center;
 }
 
 .library-empty strong {
   margin-top: 8px;
   color: rgba(255, 255, 255, 0.6);
-  font-size: 11px;
+  font-size: var(--font-control);
 }
 
 .library-empty p {
   margin: 5px 0 0;
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .library-footer {
@@ -1059,13 +1059,13 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 }
 
 .learning-sync-row strong {
-  font-size: 10px;
+  font-size: var(--font-control);
   font-weight: 650;
 }
 
 .learning-sync-row small {
-  color: rgba(255, 255, 255, 0.46);
-  font-size: 8px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: var(--font-meta);
 }
 
 .learning-sync-dot {
@@ -1127,27 +1127,27 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 }
 
 .settings-row strong {
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .settings-row small {
   margin-top: 1px;
   overflow: hidden;
-  color: rgba(255, 255, 255, 0.33);
-  font-size: 8px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: var(--font-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .settings-arrow {
   width: 14px;
-  color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.45);
 }
 
 .privacy-note {
   margin: 5px 5px 0;
-  color: rgba(255, 255, 255, 0.23);
-  font-size: 7px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: var(--font-meta);
   line-height: 1.5;
 }
 
@@ -1194,7 +1194,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   align-items: center;
   gap: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-control);
   white-space: nowrap;
 }
 
@@ -1224,7 +1224,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 .breadcrumb strong {
   overflow: hidden;
   color: var(--ink);
-  font-size: 10px;
+  font-size: var(--font-control);
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1245,7 +1245,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.54);
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   cursor: pointer;
 }
 
@@ -1292,7 +1292,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   text-decoration: none;
   cursor: pointer;
 }
@@ -1324,7 +1324,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   border-radius: 999px;
   background: var(--action-bg);
   color: var(--on-action);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   cursor: pointer;
   transition: transform 150ms ease, background 150ms ease;
@@ -1405,7 +1405,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   border-radius: 999px;
   background: var(--surface-glass);
   color: var(--ink-soft);
-  font-size: 8px;
+  font-size: var(--font-caption);
   font-weight: 800;
   letter-spacing: 0.1em;
 }
@@ -1416,16 +1416,18 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   font-family: var(--serif);
   font-size: clamp(36px, 4.6vw, 66px);
   font-weight: 500;
-  letter-spacing: -0.045em;
-  line-height: 1.05;
+  letter-spacing: -0.01em;
+  line-height: 1.16;
 }
 
 .hero-copy h1 em {
   display: block;
+  margin-top: 0.3em;
   color: var(--accent);
   font-size: clamp(26px, 2.5vw, 36px);
   font-weight: 400;
-  line-height: 0.98;
+  letter-spacing: 0;
+  line-height: 1.28;
 }
 
 .hero-actions {
@@ -1455,7 +1457,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 .hero-secondary {
   min-height: 44px;
   padding: 0 18px;
-  font-size: 10px;
+  font-size: var(--font-title);
   font-weight: 700;
 }
 
@@ -1653,7 +1655,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 
 .floating-card span {
   color: var(--muted);
-  font-size: 7px;
+  font-size: var(--font-meta);
 }
 
 .floating-card strong {
@@ -1665,7 +1667,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 
 .floating-card small {
   color: var(--accent);
-  font-size: 7px;
+  font-size: var(--font-meta);
 }
 
 .floating-card-top {
@@ -1702,7 +1704,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 .stat-strip span {
   display: block;
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -1720,7 +1722,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   display: block;
   margin-top: 3px;
   color: var(--muted-light);
-  font-size: 8px;
+  font-size: var(--font-meta);
   white-space: nowrap;
 }
 
@@ -1741,8 +1743,8 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   font-family: var(--serif);
   font-size: clamp(25px, 3vw, 37px);
   font-weight: 500;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
+  letter-spacing: -0.01em;
+  line-height: 1.24;
 }
 
 .text-arrow-button {
@@ -1754,7 +1756,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   border-bottom: 1px solid var(--line-strong);
   background: transparent;
   color: var(--ink-soft);
-  font-size: 9px;
+  font-size: var(--font-control);
   cursor: pointer;
 }
 
@@ -1822,7 +1824,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   gap: 5px;
   overflow: hidden;
   color: var(--accent);
-  font-size: 8px;
+  font-size: var(--font-meta);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-overflow: ellipsis;
@@ -1840,7 +1842,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 
 .recent-date {
   color: var(--muted-light);
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .recent-card h3 {
@@ -1860,7 +1862,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   margin: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   line-height: 1.65;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1898,7 +1900,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 .recent-progress strong {
   min-width: 30px;
   color: var(--accent);
-  font-size: 9px;
+  font-size: var(--font-control);
   text-align: right;
 }
 
@@ -1912,7 +1914,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
   margin-top: auto;
   padding-top: 21px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .recent-card footer span:last-child {
@@ -1949,7 +1951,7 @@ button.library-manager-entry:not(:disabled):not(.sidebar-backdrop):active {
 
 .recent-empty p {
   margin: 5px 0 14px;
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .study-view {
@@ -2110,7 +2112,7 @@ body.annotation-drawer-open .immersive-study-actions {
   border-bottom: 1px solid #d9d4c7;
   background: #fff6e8;
   color: #6e501d;
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .study-notice > svg {
@@ -2161,7 +2163,7 @@ body.annotation-drawer-open .immersive-study-actions {
     #f4f1ea;
   background-size: 100% 28px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .frame-loading p {

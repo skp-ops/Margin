@@ -10,7 +10,7 @@
   background: var(--surface-soft);
   color: var(--muted);
   font-family: var(--sans);
-  font-size: 9px;
+  font-size: var(--font-caption);
   font-weight: 500;
 }
 
@@ -86,7 +86,7 @@
   border: 1px solid var(--line);
   border-radius: 5px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-caption);
 }
 
 .command-palette-input-row .dialog-close {
@@ -111,7 +111,7 @@
 
 .command-palette-filters label > span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -125,7 +125,7 @@
   background: var(--surface-solid);
   color: var(--ink-soft);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--font-body);
 }
 
 .command-palette-filters > .subtle-button {
@@ -148,7 +148,7 @@
 .command-palette-suggestions > span {
   padding-top: 7px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   white-space: nowrap;
 }
 
@@ -166,7 +166,7 @@
   background: var(--surface-solid);
   color: var(--ink-soft);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-control);
   cursor: pointer;
 }
 
@@ -190,7 +190,7 @@
   padding: 9px 22px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-control);
 }
 
 #commandPaletteSummary {
@@ -261,20 +261,21 @@
 
 .command-result-group > header h3 {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--font-control);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .command-result-group > header span {
   display: grid;
-  min-width: 19px;
-  height: 19px;
+  min-width: 22px;
+  height: 22px;
   place-items: center;
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
+  line-height: 1;
 }
 
 .command-search-result {
@@ -357,7 +358,7 @@
 .command-result-copy small {
   overflow: hidden;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -366,7 +367,7 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: var(--font-control);
   line-height: 1.45;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -421,7 +422,7 @@
   border-top: 1px solid var(--line);
   background: var(--surface-solid);
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .command-palette-footer .subtle-button {
@@ -451,7 +452,7 @@
 
 .notebook-search-detail span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   letter-spacing: 0.08em;
 }

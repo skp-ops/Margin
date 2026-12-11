@@ -51,7 +51,7 @@
   border-bottom: 1px solid var(--line);
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .qa-drawer-tools .subtle-button {
@@ -74,7 +74,7 @@
 
 .qa-history-bar label {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -89,12 +89,12 @@
   background: var(--paper);
   color: var(--ink);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-body);
 }
 
 .qa-history-bar span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   white-space: nowrap;
 }
 
@@ -154,7 +154,7 @@
   display: block;
   margin-top: 8px;
   color: var(--teal);
-  font-size: 10px;
+  font-size: var(--font-control);
 }
 
 .qa-current-paragraph > p {
@@ -187,13 +187,13 @@
 
 .qa-selected-passage > header > span {
   color: var(--accent-dark);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
 .qa-selected-passage .text-link {
-  font-size: 9px;
+  font-size: var(--font-control);
   white-space: nowrap;
 }
 
@@ -214,7 +214,7 @@
 
 .qa-current-paragraph summary {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   cursor: pointer;
 }
@@ -243,7 +243,7 @@
   border: 1px dashed var(--line);
   border-radius: 10px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--font-control);
   line-height: 1.55;
   text-align: center;
 }
@@ -317,7 +317,7 @@
   border-radius: 50%;
   background: var(--navy);
   color: #fff;
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
 }
 
@@ -363,7 +363,7 @@
   gap: 5px;
   padding: 0 8px;
   border-radius: 999px;
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
 }
 
@@ -433,7 +433,7 @@
   border-radius: 8px;
   background: var(--accent-soft);
   color: var(--danger);
-  font-size: 10px;
+  font-size: var(--font-control);
   line-height: 1.45;
 }
 
@@ -447,7 +447,7 @@
 
 .qa-citations > span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .qa-citations button {
@@ -459,7 +459,7 @@
   background: var(--surface-soft);
   color: var(--teal);
   font: inherit;
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 700;
   cursor: pointer;
 }
@@ -479,7 +479,7 @@
   padding-top: 8px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .qa-loading {
@@ -509,13 +509,13 @@
 }
 
 .qa-loading strong {
-  font-size: 11px;
+  font-size: var(--font-body);
 }
 
 .qa-loading small {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 @keyframes qa-spin {
@@ -536,7 +536,7 @@
 }
 
 .qa-composer > label {
-  font-size: 10px;
+  font-size: var(--font-control);
   font-weight: 700;
 }
 
@@ -561,7 +561,7 @@
   gap: 8px;
   min-height: 22px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .qa-estimate span:last-child {
@@ -577,7 +577,7 @@
 
 .qa-composer-actions > span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .qa-composer-actions .primary-button {
@@ -593,7 +593,7 @@
   margin: 0;
   padding: 0 18px 11px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--font-control);
   line-height: 1.45;
 }
 
@@ -658,7 +658,7 @@
 .qa-drawer-header p {
   max-width: none;
   overflow: hidden;
-  font-size: 10px;
+  font-size: var(--font-control);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -683,7 +683,7 @@
   background: var(--surface-solid);
   color: var(--ink-soft);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-control);
   font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
@@ -734,14 +734,14 @@
 }
 
 .qa-history-bar label {
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .qa-history-bar select {
   height: 32px;
   border-color: var(--line);
   background: var(--surface-solid);
-  font-size: 10px;
+  font-size: var(--font-body);
 }
 
 .qa-history-bar span {
@@ -772,7 +772,7 @@
 .qa-paragraph-summary strong {
   overflow: hidden;
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--font-body);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -787,7 +787,7 @@
   background: var(--teal-soft);
   color: var(--teal);
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 750;
 }
 
@@ -805,7 +805,7 @@
   background: transparent;
   color: var(--ink-soft);
   font: inherit;
-  font-size: 9px;
+  font-size: var(--font-control);
   font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
@@ -860,7 +860,7 @@
 
 .qa-selected-passage blockquote {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-control);
 }
 
 .qa-current-paragraph details {
@@ -901,7 +901,7 @@
   padding: 9px 11px;
   border-radius: 12px 12px 4px 12px;
   background: var(--navy);
-  font-size: 11px;
+  font-size: var(--font-control);
 }
 
 .qa-ai-answer {
@@ -921,7 +921,7 @@
 .qa-cache-badge {
   min-height: 20px;
   padding: 0 7px;
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .qa-ai-answer > p {
@@ -934,14 +934,14 @@
 }
 
 .qa-citations > span {
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .qa-citations button {
   min-width: 29px;
   min-height: 26px;
   padding: 0 7px;
-  font-size: 8px;
+  font-size: var(--font-control);
 }
 
 .qa-turn-details {
@@ -952,7 +952,7 @@
 
 .qa-turn-details summary {
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
   font-weight: 650;
   cursor: pointer;
 }
@@ -963,7 +963,7 @@
   gap: 5px 10px;
   margin-top: 5px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .qa-loading {
@@ -988,7 +988,7 @@
 
 .qa-composer > label {
   color: var(--ink-soft);
-  font-size: 9px;
+  font-size: var(--font-control);
 }
 
 .qa-composer textarea {
@@ -996,13 +996,13 @@
   max-height: 160px;
   padding: 9px 10px;
   resize: vertical;
-  font-size: 12px;
+  font-size: var(--font-body);
 }
 
 .qa-estimate {
   min-height: 0;
   gap: 5px 10px;
-  font-size: 8px;
+  font-size: var(--font-meta);
 }
 
 .qa-estimate[hidden] {
@@ -1016,7 +1016,7 @@
 .qa-composer-actions .primary-button {
   min-height: 36px;
   padding: 0 15px;
-  font-size: 10px;
+  font-size: var(--font-control);
 }
 
 .qa-privacy-note {
