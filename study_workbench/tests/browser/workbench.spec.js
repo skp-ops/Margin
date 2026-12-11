@@ -1107,6 +1107,120 @@ test("selected sentence question sends the exact quote and stays focused on that
   await expect(page.locator("#qaQuestionInput")).toHaveValue("");
 });
 
+test("cached paragraph context is replaced when the selection moves to another paragraph", async ({ page }) => {
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  // Open the drawer on P1 so the P1 context gets cached.
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await expect(page.locator("#qaCurrentParagraphHeading")).toContainText("P1");
+  const firstTopic = (await page.locator("#qaCurrentParagraphTopic").textContent()).trim();
+  expect(firstTopic).not.toBe("");
+  // Now select a sentence in P2 and ask about it.
+  const secondCard = studyFrame.locator(".reading-card").nth(1);
+  await secondCard.scrollIntoViewIfNeeded();
+  const secondTopic = (await secondCard.locator(".paragraph-title-wrap h3").textContent()).trim();
+  const selectedQuote = await secondCard.locator(".english-text").evaluate((element) => {
+    const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    if (!node) throw new Error("no text node");
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, Math.min(40, node.data.length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    return range.toString().replace(/\s+/g, " ").trim();
+  });
+  await studyFrame.getByRole("button", { name: "提问", exact: true }).click();
+  // The card must now describe P2, not the cached P1 context.
+  await expect(page.locator("#qaCurrentParagraphHeading")).toContainText("P2");
+  await expect(page.locator("#qaCurrentParagraphTopic")).toHaveText(secondTopic);
+  await expect(page.locator("#qaSelectedPassageText")).toHaveText(selectedQuote);
+});
+
+test("question drawer recovers from a 409 conversation conflict", async ({ page }) => {
+  await configureBrowserModel(page);
+  let submits = 0;
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          scope: "whole_paragraph",
+          selected_passage: null,
+          estimated_input_tokens: 180,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.002,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+        }),
+      });
+      return;
+    }
+    submits += 1;
+    if (submits === 1) {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "追问必须来自同一篇文章的同一段落。" }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: "qa-conflict-recovered-thread",
+        turn_id: "qa-conflict-recovered-turn",
+        turn_index: 0,
+        question: body.question,
+        scope: "whole_paragraph",
+        selected_passage: null,
+        answer: "冲突恢复后的回答。[P1]",
+        evidence_paragraphs: [1],
+        confidence: "high",
+        external_context_needed: false,
+        reliable: true,
+        warning: "",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        usage: { total_tokens: 300 },
+        calls: 1,
+        estimated_cost: 0.0004,
+        currency: "USD",
+      }),
+    });
+  });
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await page.locator("#qaQuestionInput").fill("第一段的主要观点是什么？");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator("#qaError")).toContainText("已为你开启新对话");
+  await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  await page.click("#submitQaQuestion");
+  await expect(page.locator(".qa-turn")).toHaveCount(1);
+  await expect(page.locator("#qaError")).toBeHidden();
+});
+
 test("article question marks uncited external answer as unreliable", async ({ page }) => {
   await configureBrowserModel(page);
   await page.route("**/api/qa", async (route) => {

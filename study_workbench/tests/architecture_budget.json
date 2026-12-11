@@ -1,5 +1,5 @@
 {
-  "description": "Line-count ratchet for runtime modules. Values are the sizes recorded after phase 6 coupling convergence; a module may shrink freely but must not grow without an explicit budget update. Bumped for the 2026-12 level pacing change (steeper XP curve, curve migration, and four new XP sources) in learner/levels.py, learner/profile.py, api/routes/learner.py and api/routes/qa.py.",
+  "description": "Line-count ratchet for runtime modules. Values are the sizes recorded after phase 6 coupling convergence; a module may shrink freely but must not grow without an explicit budget update. Bumped for the 2026-12 level pacing change (steeper XP curve, curve migration, and four new XP sources) in learner/levels.py, learner/profile.py, api/routes/learner.py and api/routes/qa.py; QA drawer paragraph anchoring reads the explicit data-paragraph index (2026-12-11 LLM spec A1).",
   "modules": {
     "workbench/api/handler.py": 457,
     "workbench/api/http.py": 35,
@@ -71,7 +71,7 @@
     "workbench/qa/service.py": 894,
     "workbench/render/inject.py": 310,
     "workbench/render/renderer.py": 130,
-    "workbench/render/study_bridge.py": 625,
+    "workbench/render/study_bridge.py": 629,
     "workbench/search/documents.py": 453,
     "workbench/search/errors.py": 12,
     "workbench/search/index.py": 15,

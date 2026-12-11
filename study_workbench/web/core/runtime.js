@@ -242,6 +242,7 @@
       articleId: "",
       paragraphIndex: 0,
       selection: null,
+      selectionParagraphIndex: -1,
       paragraphContext: null,
       paragraphCollapsed: false,
       contextLoading: false,

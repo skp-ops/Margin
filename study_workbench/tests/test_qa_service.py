@@ -289,6 +289,78 @@ class QAServiceTests(unittest.TestCase):
             )
         self.caller.assert_not_called()
 
+    def test_followup_from_another_paragraph_is_rejected_with_409(self):
+        self.caller.return_value = call_result(
+            {
+                "answer": "第一段说明政策目标。",
+                "evidence_paragraphs": [1],
+                "confidence": "medium",
+                "external_context_needed": False,
+            }
+        )
+        first = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            0,
+            "第一段讲了什么？",
+            model_chain(),
+        )
+        with self.assertRaises(QAServiceError) as caught:
+            self.service.answer(
+                "art_qa",
+                "sha256:qa-content",
+                self.article,
+                1,
+                "那第二段呢？",
+                model_chain(),
+                thread_id=first["thread_id"],
+            )
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(self.caller.call_count, 1)
+
+    def test_changed_selection_in_an_existing_thread_is_rejected_with_409(self):
+        self.caller.return_value = call_result(
+            {
+                "answer": "这句话用 however 限制前一句。",
+                "evidence_paragraphs": [2],
+                "confidence": "high",
+                "external_context_needed": False,
+            }
+        )
+        first = self.service.answer(
+            "art_qa",
+            "sha256:qa-content",
+            self.article,
+            1,
+            "这句话为什么重要？",
+            model_chain(),
+            selection={
+                "quote": "However, the available evidence does not prove",
+                "text_kind": "en",
+                "start_offset": 0,
+                "end_offset": 48,
+            },
+        )
+        with self.assertRaises(QAServiceError) as caught:
+            self.service.answer(
+                "art_qa",
+                "sha256:qa-content",
+                self.article,
+                1,
+                "换个选区再问？",
+                model_chain(),
+                thread_id=first["thread_id"],
+                selection={
+                    "quote": "The writer therefore recommends",
+                    "text_kind": "en",
+                    "start_offset": 0,
+                    "end_offset": 34,
+                },
+            )
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(self.caller.call_count, 1)
+
     def test_followups_are_unlimited_and_history_keeps_every_turn(self):
         self.caller.side_effect = [
             call_result(
