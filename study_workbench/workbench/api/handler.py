@@ -33,7 +33,12 @@ from workbench.library.exporter import HtmlExportError
 from workbench.library.importer import ImportServiceError
 from workbench.library.store import LibraryError
 from workbench.llm.client import ModelError, assign_exercise_paragraphs
-from workbench.llm.prompts import PROMPT_VERSION
+from workbench.llm.focus import FOCUS_PRESETS
+from workbench.llm.prompts import (
+    EXERCISE_LEVEL_LABELS,
+    EXERCISE_LEVELS,
+    PROMPT_VERSION,
+)
 from workbench.notes.annotations import AnnotationError
 from workbench.notes.notebook import NotebookError
 from workbench.platform.data_safety import DataSafetyError
@@ -195,18 +200,38 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 {
                     "value": "basic",
                     "label": "基础解析",
-                    "description": "入门到初级：完整直译、高频词与基础句型也讲、约 10 道选择题型练习。",
+                    "description": "入门到初级：完整直译、高频词与基础句型也讲；练习数量按所选档位由模型决定。",
                 },
                 {
                     "value": "standard",
                     "label": "标准解析",
-                    "description": "中级：只挑值得掌握的表达、自然译文、约 14 道混合练习。",
+                    "description": "中级：只挑值得掌握的表达、自然译文；练习数量与题型配比按所选档位。",
                 },
                 {
                     "value": "advanced",
                     "label": "高阶解析",
-                    "description": "中高级以上：只讲抽象表达与复杂句式、英文优先、16-18 道产出型练习。",
+                    "description": "中高级以上：只讲抽象表达与复杂句式、英文优先；练习数量按所选档位。",
                 },
+            ],
+            "exercise_levels": [
+                {
+                    "id": level,
+                    "label": EXERCISE_LEVEL_LABELS[level],
+                    "description": {
+                        "few": "每 1000 词约 4–6 道，单次调用最多 12 道。",
+                        "medium": "每 1000 词约 8–12 道，单次调用最多 24 道；默认档位。",
+                        "many": "每 1000 词约 14–20 道，单次调用最多 40 道。",
+                    }[level],
+                }
+                for level in EXERCISE_LEVELS
+            ],
+            "focus_presets": [
+                {
+                    "id": preset["id"],
+                    "label": preset["label"],
+                    "description": preset["description"],
+                }
+                for preset in FOCUS_PRESETS
             ],
             "levels": {
                 "max_level": MAX_LEVEL,

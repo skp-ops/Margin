@@ -48,7 +48,8 @@ from workbench.llm.client import (
     normalize_model_chain,
     test_model,
 )
-from workbench.llm.prompts import PROMPT_VERSION
+from workbench.llm.focus import normalize_focus_presets
+from workbench.llm.prompts import PROMPT_VERSION, normalize_exercise_level
 from workbench.notes.annotations import AnnotationError
 from workbench.core.text import normalize_term
 from workbench.notes.notebook import NotebookError
@@ -97,6 +98,8 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
                 source_hint=str(article.get("source_hint") or ""),
                 focus=str(options.get("focus") or ""),
                 exercise_count=exercise_count,
+                exercise_level=options.get("exercise_level"),
+                focus_presets=options.get("focus_presets"),
                 analysis_depth=analysis_depth,
                 learner_description=str(options.get("learner_description") or ""),
                 api_config=chain,
@@ -122,9 +125,20 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
                 if not isinstance(row, dict):
                     continue
                 chain = row.get("api") if isinstance(row.get("api"), (list, dict)) else shared_chain
+                row_count = row.get("exercise_count")
+                if row_count is None:
+                    row_count = options.get("exercise_count")
+                row_level = row.get("exercise_level")
+                if row_level is None:
+                    row_level = options.get("exercise_level")
+                row_presets = row.get("focus_presets")
+                if not isinstance(row_presets, list):
+                    row_presets = options.get("focus_presets")
                 row_options = {
                     **options,
-                    "exercise_count": row.get("exercise_count") or options.get("exercise_count") or 14,
+                    "exercise_count": row_count,
+                    "exercise_level": row_level,
+                    "focus_presets": row_presets,
                     "fallback_limit": fallback_limit,
                     "max_attempts": max_attempts,
                 }
@@ -212,6 +226,10 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
             )
         except (TypeError, ValueError):
             exercise_count = None
+        exercise_level = normalize_exercise_level(options.get("exercise_level"))
+        focus_ids, _focus_warnings = normalize_focus_presets(
+            options.get("focus_presets")
+        )
         fallback_limit = int(options.get("fallback_limit") or 0)
         max_attempts = int(options.get("max_attempts") or 1)
         with ctx.locks["budget"]:
@@ -224,6 +242,8 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
                 source_hint=str(article.get("source_hint") or ""),
                 focus=str(options.get("focus") or ""),
                 exercise_count=exercise_count,
+                exercise_level=exercise_level,
+                focus_presets=focus_ids,
                 analysis_depth=analysis_depth,
                 learner_description=str(options.get("learner_description") or ""),
                 fallback_limit=fallback_limit,
@@ -253,6 +273,8 @@ def _post_jobs_and_analyze(handler: Any, path: str, body: dict, ctx: AppContext)
                 "estimated_cost": api_meta.get("estimated_cost", 0.0),
                 "currency": api_meta.get("currency", "USD"),
                 "analysis_depth": analysis_depth,
+                "exercise_level": exercise_level,
+                "focus_presets": focus_ids,
                 "repaired_fields": api_meta.get("repaired_fields", []),
                 "repair_diffs": api_meta.get("repair_diffs", []),
             },

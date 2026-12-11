@@ -113,6 +113,7 @@ def submission_chain(
         )
     except (TypeError, ValueError):
         exercise_count = None
+    exercise_level = options.get("exercise_level")
     estimate = estimate_article_request(
         str(article.get("text") or ""),
         chain,
@@ -120,6 +121,8 @@ def submission_chain(
         source_hint=str(article.get("source_hint") or ""),
         focus=str(options.get("focus") or ""),
         exercise_count=exercise_count,
+        exercise_level=exercise_level,
+        focus_presets=options.get("focus_presets"),
         analysis_depth=analysis_depth,
         learner_description=str(options.get("learner_description") or ""),
         fallback_limit=int(fallback_limit or 0),

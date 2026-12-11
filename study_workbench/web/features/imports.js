@@ -229,7 +229,7 @@
         title: row.title || "导入文章",
         title_hint: row.title || "导入文章",
         source_hint: row.source || "import",
-        exerciseCount: window.readExerciseCount("#batchExerciseCount"),
+        exerciseLevel: window.readExerciseLevel("batch"),
         analysisDepth: $("#batchAnalysisDepth")?.value || DEFAULT_ANALYSIS_DEPTH,
       });
     }

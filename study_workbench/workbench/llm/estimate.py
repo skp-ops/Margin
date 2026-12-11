@@ -8,11 +8,15 @@ from typing import Any
 
 from workbench.core.common import strict_text_value as _text
 from workbench.llm.chain import normalize_model_chain, public_api_config
+from workbench.llm.focus import normalize_focus_presets
 from workbench.llm.prompts import (
+    DEFAULT_EXERCISE_LEVEL,
     build_system_prompt,
     build_user_prompt,
+    exercise_bounds,
     normalize_analysis_depth,
     normalize_exercise_count,
+    normalize_exercise_level,
 )
 from workbench.llm.errors import ModelError
 from workbench.llm.normalize import _estimated_paragraph_count, assign_exercise_paragraphs
@@ -28,12 +32,20 @@ def estimate_article_request(
     source_hint: str = "",
     focus: str = "",
     exercise_count: int | None = None,
+    exercise_level: str = DEFAULT_EXERCISE_LEVEL,
+    focus_presets: list[str] | None = None,
     analysis_depth: str = "standard",
     learner_description: str = "",
     fallback_limit: int = 2,
     max_attempts: int = 3,
 ) -> dict:
-    """Estimate input/output token ranges and worst-case chain cost."""
+    """Estimate input/output token ranges and worst-case chain cost.
+
+    Precise mode (``exercise_count`` given) keeps the legacy formulas and the
+    integer ``exercise_count`` result field. Band mode (count is ``None``)
+    uses :func:`exercise_bounds` for the token formulas and reports
+    ``exercise_count`` as ``None`` with ``exercise_count_min/max`` instead.
+    """
     text = (article_text or "").strip()
     if len(text) < 120:
         raise ModelError("文章内容太短，至少需要一段完整的英文段落。", 400, kind="config")
@@ -45,17 +57,27 @@ def estimate_article_request(
         max_attempts=max_attempts,
     )
     depth = normalize_analysis_depth(analysis_depth)
-    exercise_count = normalize_exercise_count(
-        exercise_count,
-        depth=depth,
-        article_text=text,
-    )
+    level = normalize_exercise_level(exercise_level)
+    focus_ids, focus_warnings = normalize_focus_presets(focus_presets)
+    words = len(re.findall(r"[A-Za-z]+(?:['’-][A-Za-z]+)*", text))
+    if exercise_count is not None:
+        exercise_count = normalize_exercise_count(
+            exercise_count,
+            depth=depth,
+            article_text=text,
+        )
+        count_min = count_max = exercise_count
+    else:
+        exercise_count = None
+        count_min, count_max, _cap = exercise_bounds(level, words)
     prompt = build_user_prompt(
         text,
         title_hint=title_hint,
         source_hint=source_hint,
         focus=focus,
         exercise_count=exercise_count,
+        exercise_level=level,
+        focus_presets=focus_ids,
         analysis_depth=depth,
         learner_description=learner_description,
     )
@@ -64,11 +86,11 @@ def estimate_article_request(
     paragraphs = _estimated_paragraph_count(text)
     output_min = min(
         384_000,
-        max(2_500, paragraphs * 420 + exercise_count * 130 + 2_000),
+        max(2_500, paragraphs * 420 + count_min * 130 + 2_000),
     )
     output_max = min(
         384_000,
-        max(output_min, paragraphs * 900 + exercise_count * 310 + 6_500),
+        max(output_min, paragraphs * 900 + count_max * 310 + 6_500),
     )
     models = []
     currencies: dict[str, dict] = {}
@@ -121,10 +143,14 @@ def estimate_article_request(
         bucket["maximum"] = round(bucket["maximum"], 8)
     paragraph_count = _estimated_paragraph_count(text)
     return {
-        "word_count": len(re.findall(r"[A-Za-z]+(?:['’-][A-Za-z]+)*", text)),
+        "word_count": words,
         "character_count": len(text),
         "estimated_paragraphs": paragraph_count,
         "exercise_count": exercise_count,
+        "exercise_level": level,
+        "exercise_count_min": count_min,
+        "exercise_count_max": count_max,
+        "focus_preset_warnings": focus_warnings,
         "analysis_depth": depth,
         "estimated_input_tokens": input_tokens,
         "estimated_output_tokens_min": total_output_min,

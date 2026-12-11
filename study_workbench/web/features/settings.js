@@ -56,6 +56,8 @@
   }
 
   window.normalizeExerciseCount = function normalizeExerciseCount(value, fallback) {
+    // Kept for the legacy default_exercise_count migration and for article
+    // data display; the practice-volume UI itself no longer edits a number.
     const base = Math.round(
       Number(fallback ?? state.defaultExerciseCount ?? DEFAULT_EXERCISE_COUNT)
     );
@@ -69,42 +71,189 @@
     return Math.max(EXERCISE_COUNT_MIN, Math.min(EXERCISE_COUNT_MAX, parsed));
   }
 
-  function exerciseCountInputFor(scope) {
-    const inputId = EXERCISE_COUNT_INPUTS[scope];
-    return inputId ? $(`#${inputId}`) : null;
+  window.normalizeExerciseLevel = function normalizeExerciseLevel(value, fallback) {
+    const fallbackLevel = EXERCISE_LEVELS.includes(fallback)
+      ? fallback
+      : DEFAULT_EXERCISE_LEVEL;
+    const text = String(value ?? "").trim().toLowerCase();
+    return EXERCISE_LEVELS.includes(text) ? text : fallbackLevel;
   }
 
-  function syncExerciseCountPresetState(picker) {
-    const scope = picker.dataset.exercisePicker || "";
-    const input = exerciseCountInputFor(scope);
-    const value = input ? Number(input.value) : NaN;
-    for (const button of $$("[data-exercise-preset]", picker)) {
-      const active = Number(button.dataset.exercisePreset) === value;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-pressed", String(active));
+  function exerciseLevelGroupFor(scope) {
+    return $(`[data-exercise-level-control="${scope}"]`);
+  }
+
+  window.setExerciseLevelPicker = function setExerciseLevelPicker(scope, value) {
+    const level = normalizeExerciseLevel(value);
+    const group = exerciseLevelGroupFor(scope);
+    if (group) {
+      for (const button of $$('[role="radio"][data-level]', group)) {
+        const active = button.dataset.level === level;
+        button.setAttribute("aria-checked", String(active));
+        button.classList.toggle("active", active);
+      }
+    }
+    if (scope === "analysis") state.exerciseLevel = level;
+    if (scope === "settings") state.defaultExerciseLevel = level;
+    return level;
+  }
+
+  window.syncExerciseLevelPickers = function syncExerciseLevelPickers() {
+    setExerciseLevelPicker("analysis", state.defaultExerciseLevel);
+    setExerciseLevelPicker("batch", state.defaultExerciseLevel);
+    setExerciseLevelPicker("settings", state.defaultExerciseLevel);
+  }
+
+  window.readExerciseLevel = function readExerciseLevel(inputIdOrScope) {
+    if (typeof inputIdOrScope !== "string") {
+      return normalizeExerciseLevel(inputIdOrScope?.value);
+    }
+    const group = exerciseLevelGroupFor(inputIdOrScope);
+    if (group) {
+      const checked = $('[role="radio"][aria-checked="true"]', group);
+      return normalizeExerciseLevel(checked?.dataset.level ?? null);
+    }
+    const input = $(
+      inputIdOrScope.startsWith("#") ? inputIdOrScope : `#${inputIdOrScope}`
+    );
+    return normalizeExerciseLevel(input?.value);
+  }
+
+  window.migrateDefaultExerciseLevel = function migrateDefaultExerciseLevel() {
+    // One-time migration: 5-10 → few, 11-18 → medium, 19-40 → many.
+    if (safeStorageGet(localStorage, STORAGE.defaultExerciseLevel) !== null) return;
+    const raw = safeStorageGet(localStorage, STORAGE.defaultExerciseCount);
+    const count =
+      raw === null || String(raw).trim() === "" ? NaN : Math.round(Number(raw));
+    if (
+      Number.isFinite(count) &&
+      count >= EXERCISE_COUNT_MIN &&
+      count <= EXERCISE_COUNT_MAX
+    ) {
+      const level = count <= 10 ? "few" : count <= 18 ? "medium" : "many";
+      safeStorageSet(localStorage, STORAGE.defaultExerciseLevel, level);
+    }
+    safeStorageRemove(localStorage, STORAGE.defaultExerciseCount);
+  }
+
+  function loadStoredStudyDefaults() {
+    const storedLevel = safeStorageGet(localStorage, STORAGE.defaultExerciseLevel);
+    if (EXERCISE_LEVELS.includes(storedLevel)) {
+      state.defaultExerciseLevel = storedLevel;
+    }
+    try {
+      const storedPresets = JSON.parse(
+        safeStorageGet(localStorage, STORAGE.defaultFocusPresets) || "[]"
+      );
+      if (Array.isArray(storedPresets)) {
+        const known = new Set(focusPresetList().map((item) => item.id));
+        state.defaultFocusPresets = storedPresets
+          .filter((id) => typeof id === "string" && known.has(id))
+          .slice(0, MAX_FOCUS_PRESETS);
+      }
+    } catch (_) {
+      // A malformed value falls back to no default focus presets.
     }
   }
 
-  window.setExerciseCountPicker = function setExerciseCountPicker(scope, value) {
-    const input = exerciseCountInputFor(scope);
-    if (!input) return;
-    input.value = String(normalizeExerciseCount(value));
-    const picker = input.closest("[data-exercise-picker]");
-    if (picker) syncExerciseCountPresetState(picker);
-  }
-
+  // init.js still calls syncExerciseCountPickers at startup; it now performs
+  // the legacy-key migration and restores every picker from stored defaults.
   window.syncExerciseCountPickers = function syncExerciseCountPickers() {
-    setExerciseCountPicker("analysis", state.defaultExerciseCount);
-    setExerciseCountPicker("batch", state.defaultExerciseCount);
-    setExerciseCountPicker("settings", state.defaultExerciseCount);
+    migrateDefaultExerciseLevel();
+    loadStoredStudyDefaults();
+    renderFocusPresetGroups();
+    syncExerciseLevelPickers();
+    syncFocusPresetGroups();
   }
 
-  window.readExerciseCount = function readExerciseCount(inputId) {
-    const input =
-      typeof inputId === "string"
-        ? $(inputId.startsWith("#") ? inputId : `#${inputId}`)
-        : inputId;
-    return normalizeExerciseCount(input?.value);
+  window.focusPresetList = function focusPresetList() {
+    const configured = Array.isArray(state.appConfig?.focus_presets)
+      ? state.appConfig.focus_presets
+      : [];
+    if (configured.length) {
+      return configured
+        .filter((item) => item && typeof item.id === "string" && item.id)
+        .map((item) => ({
+          id: item.id,
+          label: item.label || item.id,
+          description: item.description || "",
+        }));
+    }
+    return FALLBACK_FOCUS_PRESETS;
+  }
+
+  window.renderFocusPresetGroups = function renderFocusPresetGroups() {
+    const markup = focusPresetList()
+      .map(
+        (preset) =>
+          `<button type="button" class="focus-preset-tag" data-focus-preset="${escapeHTML(
+            preset.id
+          )}" aria-pressed="false" title="${escapeHTML(
+            preset.description || preset.label
+          )}">${escapeHTML(preset.label)}</button>`
+      )
+      .join("");
+    for (const scope of ["analysis", "batch", "settings"]) {
+      const container = $(`[data-focus-preset-group="${scope}"]`);
+      if (container) container.innerHTML = markup;
+    }
+  }
+
+  window.updateFocusPresetGroupState = function updateFocusPresetGroupState(scope) {
+    const group = $(`[data-focus-preset-group="${scope}"]`);
+    if (!group) return;
+    const selected = $$('[data-focus-preset][aria-pressed="true"]', group);
+    const atCap = selected.length >= MAX_FOCUS_PRESETS;
+    $$("[data-focus-preset]", group).forEach((button) => {
+      const active = button.getAttribute("aria-pressed") === "true";
+      button.disabled = atCap && !active;
+      button.classList.toggle("active", active);
+    });
+    const desc = $(`[data-focus-preset-desc="${scope}"]`);
+    if (desc) {
+      const preset = focusPresetList().find(
+        (item) => item.id === selected[0]?.dataset.focusPreset
+      );
+      desc.hidden = !preset;
+      if (preset) desc.textContent = preset.description;
+    }
+    const hint = $(`[data-focus-preset-hint="${scope}"]`);
+    if (hint) {
+      hint.textContent = atCap
+        ? `已选 ${selected.length} 个，达到上限（最多 ${MAX_FOCUS_PRESETS} 个）；取消一个后可再选择。`
+        : selected.length
+          ? `已选 ${selected.length} 个学习重点，选择顺序即优先级。`
+          : `可多选，最多 ${MAX_FOCUS_PRESETS} 个；选择顺序即优先级。`;
+    }
+  }
+
+  window.readFocusPresets = function readFocusPresets(scope) {
+    return $$(
+      `[data-focus-preset-group="${scope}"] [data-focus-preset][aria-pressed="true"]`
+    ).map((button) => button.dataset.focusPreset);
+  }
+
+  window.setFocusPresetGroup = function setFocusPresetGroup(scope, ids) {
+    const next = (Array.isArray(ids) ? ids : [])
+      .filter((id) => typeof id === "string")
+      .slice(0, MAX_FOCUS_PRESETS);
+    $$(`[data-focus-preset-group="${scope}"] [data-focus-preset]`).forEach(
+      (button) => {
+        button.setAttribute(
+          "aria-pressed",
+          String(next.includes(button.dataset.focusPreset))
+        );
+      }
+    );
+    updateFocusPresetGroupState(scope);
+    if (scope === "analysis") state.focusPresets = next;
+    if (scope === "settings") state.defaultFocusPresets = next;
+  }
+
+  window.syncFocusPresetGroups = function syncFocusPresetGroups() {
+    setFocusPresetGroup("analysis", state.defaultFocusPresets);
+    setFocusPresetGroup("batch", state.defaultFocusPresets);
+    setFocusPresetGroup("settings", state.defaultFocusPresets);
   }
 
   window.updateStudyDefaultsPreview = function updateStudyDefaultsPreview() {
@@ -113,14 +262,20 @@
       $("#defaultAnalysisDepth")?.value ||
       state.defaultAnalysisDepth ||
       DEFAULT_ANALYSIS_DEPTH;
-    const count = normalizeExerciseCount(
-      $("#defaultExerciseCount")?.value ?? state.defaultExerciseCount
-    );
+    const level = readExerciseLevel("settings");
+    const focusPresets = readFocusPresets("settings");
     // Keep the in-memory defaults live so a new close-reading or batch dialog
     // opened right after editing cannot race the debounced auto-save.
     if (ANALYSIS_DEPTHS.includes(depth)) state.defaultAnalysisDepth = depth;
-    state.defaultExerciseCount = count;
-    if (preview) preview.textContent = `${depthLabel(depth)}解析 · ${count} 道练习`;
+    state.defaultExerciseLevel = level;
+    state.defaultFocusPresets = focusPresets;
+    if (preview) {
+      const levelLabel =
+        EXERCISE_LEVEL_LABELS[level] || EXERCISE_LEVEL_LABELS[DEFAULT_EXERCISE_LEVEL];
+      preview.textContent = `${depthLabel(depth)}解析 · 「${levelLabel}」档练习${
+        focusPresets.length ? ` · ${focusPresets.length} 个学习重点` : ""
+      }`;
+    }
   }
 
   function settingsTimeLabel() {
@@ -149,7 +304,11 @@
   const SETTINGS_PANEL_FIELDS = {
     settingsLibrary: ["libraryPath", "managementPageSize"],
     settingsAppearance: ["fontSize", "theme", "motionPreference"],
-    settingsLearning: ["defaultAnalysisDepth", "defaultExerciseCount"],
+    settingsLearning: [
+      "defaultAnalysisDepth",
+      "defaultExerciseLevel",
+      "defaultFocusPresets",
+    ],
     settingsModels: [
       "name",
       "baseUrl",
@@ -391,9 +550,8 @@
       )
         ? $("#defaultAnalysisDepth").value
         : DEFAULT_ANALYSIS_DEPTH,
-      defaultExerciseCount: normalizeExerciseCount(
-        $("#defaultExerciseCount").value
-      ),
+      defaultExerciseLevel: readExerciseLevel("settings"),
+      defaultFocusPresets: readFocusPresets("settings"),
     };
   }
 
@@ -481,9 +639,12 @@
   }
 
   function applyStudyDefaults(formValues) {
-    state.defaultExerciseCount = normalizeExerciseCount(
-      formValues.defaultExerciseCount
+    state.defaultExerciseLevel = normalizeExerciseLevel(
+      formValues.defaultExerciseLevel
     );
+    state.defaultFocusPresets = Array.isArray(formValues.defaultFocusPresets)
+      ? formValues.defaultFocusPresets.slice(0, MAX_FOCUS_PRESETS)
+      : [];
     state.defaultAnalysisDepth = ANALYSIS_DEPTHS.includes(
       formValues.defaultAnalysisDepth
     )
@@ -491,15 +652,21 @@
       : DEFAULT_ANALYSIS_DEPTH;
     safeStorageSet(
       localStorage,
-      STORAGE.defaultExerciseCount,
-      String(state.defaultExerciseCount)
+      STORAGE.defaultExerciseLevel,
+      state.defaultExerciseLevel
+    );
+    safeStorageSet(
+      localStorage,
+      STORAGE.defaultFocusPresets,
+      JSON.stringify(state.defaultFocusPresets)
     );
     safeStorageSet(
       localStorage,
       STORAGE.defaultAnalysisDepth,
       state.defaultAnalysisDepth
     );
-    window.syncExerciseCountPickers();
+    window.syncExerciseLevelPickers();
+    window.syncFocusPresetGroups();
     $("#batchAnalysisDepth").value = state.defaultAnalysisDepth;
     updateStudyDefaultsPreview();
   }
@@ -753,7 +920,10 @@
         toastTitle = "学习默认已保存";
         toastMessage = `新建与批量精读将默认使用${depthLabel(
           formValues.defaultAnalysisDepth
-        )}解析和 ${formValues.defaultExerciseCount} 道练习。`;
+        )}解析和「${
+          EXERCISE_LEVEL_LABELS[formValues.defaultExerciseLevel] ||
+          EXERCISE_LEVEL_LABELS[DEFAULT_EXERCISE_LEVEL]
+        }」档练习。`;
       } else if (panelId === "settingsModels") {
         const config = buildSettingsModelConfig(formValues);
         const validationError = settingsModelValidationError(formValues, config);
@@ -926,6 +1096,17 @@
       .join(" · ");
   }
 
+  function estimateExerciseRangeText(estimate) {
+    const minimum = Number(estimate.exercise_count_min);
+    const maximum = Number(estimate.exercise_count_max);
+    if (Number.isFinite(minimum) && Number.isFinite(maximum)) {
+      return `${minimum}–${maximum} 道`;
+    }
+    // Legacy estimates (or exact-count mode) only report exercise_count.
+    const count = Number(estimate.exercise_count);
+    return Number.isFinite(count) ? `${count} 道` : "—";
+  }
+
   window.renderAnalysisEstimate = function renderAnalysisEstimate(estimate) {
     state.analysisEstimate = estimate;
     const container = $("#analysisEstimate");
@@ -934,6 +1115,7 @@
       container.innerHTML = `
         <div><span>预计输入</span><strong>—</strong></div>
         <div><span>预计输出</span><strong>—</strong></div>
+        <div><span>预计练习</span><strong>—</strong></div>
         <div><span>最坏费用</span><strong>—</strong></div>
         <div><span>最多调用</span><strong>—</strong></div>`;
       $("#analysisEstimateNote").textContent = "填写文章后实时估算，不代表实际账单。";
@@ -942,6 +1124,7 @@
     container.innerHTML = `
       <div><span>预计输入</span><strong>${formatNumber(estimate.estimated_input_tokens)}</strong></div>
       <div><span>预计输出</span><strong>${formatNumber(estimate.estimated_output_tokens_min)}–${formatNumber(estimate.estimated_output_tokens_max)}</strong></div>
+      <div><span>预计练习</span><strong>${estimateExerciseRangeText(estimate)}</strong></div>
       <div><span>最坏费用</span><strong>${escapeHTML(estimateCostText(estimate.currencies))}</strong></div>
       <div><span>最多调用</span><strong>${formatNumber(estimate.estimated_calls_max)}</strong></div>`;
     const primary = state.config;
@@ -962,7 +1145,8 @@
     includeRawInput = false,
   } = {}) {
     const options = {
-      exercise_count: readExerciseCount("#exerciseCount"),
+      exercise_level: readExerciseLevel("analysis"),
+      focus_presets: readFocusPresets("analysis"),
       analysis_depth: ANALYSIS_DEPTHS.includes(state.analysisDepth)
         ? state.analysisDepth
         : DEFAULT_ANALYSIS_DEPTH,
@@ -1018,7 +1202,9 @@
     $("#analysisError").textContent = "";
     $("#generateStudy").disabled = false;
     $("#analysisSaveRawInput").checked = state.route.saveRawInput;
-    setExerciseCountPicker("analysis", state.defaultExerciseCount);
+    renderFocusPresetGroups();
+    setExerciseLevelPicker("analysis", state.defaultExerciseLevel);
+    setFocusPresetGroup("analysis", state.defaultFocusPresets);
     let depth = state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
     const hasStoredDepth =
       Boolean(safeStorageGet(localStorage, STORAGE.defaultAnalysisDepth)) ||

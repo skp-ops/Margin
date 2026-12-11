@@ -598,7 +598,7 @@
           title: inferBatchTitle(file, text),
           source: "",
           text,
-          exerciseCount: readExerciseCount("#batchExerciseCount"),
+          exerciseLevel: readExerciseLevel("batch"),
           primaryModelId: state.selectedModelId,
         });
       } catch (error) {
@@ -642,7 +642,9 @@
             </label>
             <label class="field">
               <span>练习</span>
-              <input type="number" min="5" max="40" step="1" data-batch-field="exerciseCount" value="${normalizeExerciseCount(article.exerciseCount)}">
+              <select data-batch-field="exerciseLevel" aria-label="练习档位">
+                ${EXERCISE_LEVELS.map((level) => `<option value="${level}" ${level === article.exerciseLevel ? "selected" : ""}>${EXERCISE_LEVEL_LABELS[level]}</option>`).join("")}
+              </select>
             </label>
             <div class="batch-row-actions">
               <span data-batch-estimate="${escapeHTML(article.clientId)}">等待估算</span>
@@ -681,7 +683,8 @@
               source_hint: article.source,
             },
             options: {
-              exercise_count: normalizeExerciseCount(article.exerciseCount),
+              exercise_level: normalizeExerciseLevel(article.exerciseLevel),
+              focus_presets: readFocusPresets("batch"),
               analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
               fallback_limit: state.route.fallbackLimit,
               max_attempts: state.route.maxAttempts,
@@ -710,11 +713,22 @@
     state.batchEstimateTimer = window.setTimeout(() => void loadBatchEstimates(), delay);
   }
 
+  window.applyBatchExerciseLevel = function applyBatchExerciseLevel(level) {
+    const nextLevel = normalizeExerciseLevel(level);
+    state.batchArticles.forEach((article) => {
+      article.exerciseLevel = nextLevel;
+    });
+    renderBatchArticles();
+    scheduleBatchEstimates();
+  }
+
   window.openBatchDialog = function openBatchDialog() {
     updateApiUI();
     $("#batchError").hidden = true;
     $("#batchSaveRawInput").checked = state.route.saveRawInput;
-    window.setExerciseCountPicker("batch", state.defaultExerciseCount);
+    renderFocusPresetGroups();
+    window.setExerciseLevelPicker("batch", state.defaultExerciseLevel);
+    window.setFocusPresetGroup("batch", state.defaultFocusPresets);
     $("#batchAnalysisDepth").value =
       state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
     state.batchAnalysisDepth = $("#batchAnalysisDepth").value;
@@ -739,14 +753,15 @@
           text: article.text,
           title_hint: article.title,
           source_hint: article.source,
-          exercise_count: normalizeExerciseCount(article.exerciseCount),
+          exercise_level: normalizeExerciseLevel(article.exerciseLevel),
           analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
           api: modelChainForTask(article.primaryModelId),
         })),
         options: {
           fallback_limit: state.route.fallbackLimit,
           max_attempts: state.route.maxAttempts,
-          exercise_count: readExerciseCount("#batchExerciseCount"),
+          exercise_level: readExerciseLevel("batch"),
+          focus_presets: readFocusPresets("batch"),
           analysis_depth: $("#batchAnalysisDepth").value || DEFAULT_ANALYSIS_DEPTH,
         },
         save_raw_input: $("#batchSaveRawInput").checked,

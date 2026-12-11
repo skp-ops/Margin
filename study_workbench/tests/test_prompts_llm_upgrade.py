@@ -18,9 +18,13 @@ from workbench.llm.client import (
     call_model,
     estimate_article_request,
 )
+from workbench.llm.normalize import normalize_study
 from workbench.llm.prompts import (
     DEFAULT_ANALYSIS_DEPTH,
     DEFAULT_EXERCISE_COUNT,
+    DEFAULT_EXERCISE_LEVEL,
+    EXERCISE_LEVEL_LABELS,
+    EXERCISE_LEVELS,
     MAX_EXERCISE_COUNT,
     MIN_EXERCISE_COUNT,
     PROMPT_VERSION,
@@ -29,7 +33,9 @@ from workbench.llm.prompts import (
     build_system_prompt,
     build_user_prompt,
     default_exercise_count,
+    exercise_bounds,
     normalize_exercise_count,
+    normalize_exercise_level,
 )
 
 
@@ -158,6 +164,46 @@ class ExerciseCountContractTests(unittest.TestCase):
             self.assertGreaterEqual(fallback, MIN_EXERCISE_COUNT)
             self.assertLessEqual(fallback, MAX_EXERCISE_COUNT)
 
+    def test_exercise_level_constants_and_labels(self):
+        self.assertEqual(EXERCISE_LEVELS, ("few", "medium", "many"))
+        self.assertEqual(DEFAULT_EXERCISE_LEVEL, "medium")
+        self.assertEqual(EXERCISE_LEVEL_LABELS["few"], "少")
+        self.assertEqual(EXERCISE_LEVEL_LABELS["medium"], "中")
+        self.assertEqual(EXERCISE_LEVEL_LABELS["many"], "多")
+
+    def test_normalize_exercise_level_accepts_chinese_aliases(self):
+        self.assertEqual(normalize_exercise_level("few"), "few")
+        self.assertEqual(normalize_exercise_level("MEDIUM"), "medium")
+        self.assertEqual(normalize_exercise_level("many"), "many")
+        self.assertEqual(normalize_exercise_level("少"), "few")
+        self.assertEqual(normalize_exercise_level("中"), "medium")
+        self.assertEqual(normalize_exercise_level("多"), "many")
+        self.assertEqual(normalize_exercise_level("unknown"), DEFAULT_EXERCISE_LEVEL)
+        self.assertEqual(normalize_exercise_level(None), DEFAULT_EXERCISE_LEVEL)
+        self.assertEqual(normalize_exercise_level(""), DEFAULT_EXERCISE_LEVEL)
+
+    def test_exercise_bounds_for_a_1800_word_article(self):
+        # Acceptance values from spec 4.8 item 2.
+        self.assertEqual(exercise_bounds("few", 1800), (7, 11, 12))
+        self.assertEqual(exercise_bounds("medium", 1800), (14, 22, 24))
+        self.assertEqual(exercise_bounds("many", 1800), (25, 36, 40))
+        # Chinese aliases resolve to the same bands.
+        self.assertEqual(exercise_bounds("中", 1800), (14, 22, 24))
+
+    def test_exercise_bounds_short_texts_and_caps(self):
+        # Short texts (< 600 words) use the fixed short-text bands.
+        self.assertEqual(exercise_bounds("few", 300), (3, 5, 12))
+        self.assertEqual(exercise_bounds("medium", 300), (6, 10, 24))
+        self.assertEqual(exercise_bounds("many", 300), (10, 16, 40))
+        # The single-call hard cap bounds a very long article.
+        lo, hi, cap = exercise_bounds("few", 5000)
+        self.assertLessEqual(hi, cap)
+        self.assertLessEqual(lo, hi)
+        self.assertEqual(cap, 12)
+        lo, hi, cap = exercise_bounds("many", 5000)
+        self.assertLessEqual(hi, 40)
+        self.assertLessEqual(lo, hi)
+
 
 class UserPromptTests(unittest.TestCase):
     def test_custom_count_is_stated_exactly(self):
@@ -193,6 +239,47 @@ class UserPromptTests(unittest.TestCase):
         prompt = build_user_prompt(ARTICLE, exercise_count=37)
         self.assertIn("Requested exercise count: 37", prompt)
         self.assertIn("it must NOT change the requested exercise count or exercise mix", prompt)
+
+    def test_level_mode_has_no_exact_count_language(self):
+        prompt = build_user_prompt(ARTICLE, exercise_level="medium")
+        self.assertNotIn("create exactly", prompt)
+        self.assertNotIn("Requested exercise count", prompt)
+        self.assertIn("Practice volume: medium", prompt)
+        self.assertIn("At least half of the exercises must be `choice`.", prompt)
+        self.assertIn("You decide the exact number", prompt)
+
+    def test_level_mode_uses_the_short_text_band(self):
+        prompt = build_user_prompt(ARTICLE, exercise_level="medium")
+        self.assertIn("aim for 6-10 exercises in total (hard cap 24)", prompt)
+
+    def test_level_mode_uses_bounds_for_a_1800_word_article(self):
+        long_article = " ".join(["analysis"] * 1800)
+        cases = {
+            "few": "aim for 7-11 exercises in total (hard cap 12)",
+            "medium": "aim for 14-22 exercises in total (hard cap 24)",
+            "many": "aim for 25-36 exercises in total (hard cap 40)",
+        }
+        for level, expected in cases.items():
+            with self.subTest(level=level):
+                prompt = build_user_prompt(long_article, exercise_level=level)
+                self.assertIn(expected, prompt)
+                self.assertNotIn("create exactly", prompt)
+
+    def test_chinese_level_alias_reaches_the_prompt(self):
+        prompt = build_user_prompt(ARTICLE, exercise_level="多")
+        self.assertIn("Practice volume: many", prompt)
+
+    def test_focus_presets_replace_the_plain_focus_line(self):
+        prompt = build_user_prompt(ARTICLE, focus_presets=["kaoyan"])
+        self.assertNotIn("Extra learner focus:", prompt)
+        self.assertIn("EXTRA LEARNING FOCUS", prompt)
+        self.assertIn("[考研英语 · kaoyan]", prompt)
+        self.assertIn("custom text > earlier preset > later preset", prompt)
+
+    def test_custom_focus_text_still_reaches_the_prompt(self):
+        prompt = build_user_prompt(ARTICLE, focus="多讲让步与转折句式")
+        self.assertNotIn("Extra learner focus:", prompt)
+        self.assertIn("Custom focus: 多讲让步与转折句式", prompt)
 
 
 class DepthPolicyTests(unittest.TestCase):
@@ -232,6 +319,49 @@ class EstimateAndAnalyzeCountTests(unittest.TestCase):
         chain = [api_config()]
         self.assertEqual(estimate_article_request(ARTICLE, chain, exercise_count=3)["exercise_count"], 5)
         self.assertEqual(estimate_article_request(ARTICLE, chain, exercise_count=99)["exercise_count"], 40)
+
+    def test_estimate_level_mode_reports_band_fields(self):
+        chain = [api_config()]
+        estimate = estimate_article_request(ARTICLE, chain, exercise_level="medium")
+        self.assertIsNone(estimate["exercise_count"])
+        self.assertEqual(estimate["exercise_level"], "medium")
+        self.assertEqual(estimate["exercise_count_min"], 6)
+        self.assertEqual(estimate["exercise_count_max"], 10)
+        many = estimate_article_request(ARTICLE, chain, exercise_level="many")
+        self.assertEqual(many["exercise_level"], "many")
+        self.assertEqual(many["exercise_count_min"], 10)
+        self.assertEqual(many["exercise_count_max"], 16)
+
+    def test_estimate_level_mode_scales_with_article_length(self):
+        chain = [api_config()]
+        short = estimate_article_request(ARTICLE, chain, exercise_level="medium")
+        long_text = " ".join(["analysis"] * 1800)
+        long = estimate_article_request(long_text, chain, exercise_level="medium")
+        self.assertEqual(long["exercise_count_min"], 14)
+        self.assertEqual(long["exercise_count_max"], 22)
+        self.assertGreater(
+            long["estimated_output_tokens_min"],
+            short["estimated_output_tokens_min"],
+        )
+
+    def test_estimate_precise_mode_keeps_integer_count_and_min_max(self):
+        chain = [api_config()]
+        estimate = estimate_article_request(ARTICLE, chain, exercise_count=23)
+        self.assertEqual(estimate["exercise_count"], 23)
+        self.assertEqual(estimate["exercise_count_min"], 23)
+        self.assertEqual(estimate["exercise_count_max"], 23)
+        self.assertEqual(estimate["exercise_level"], "medium")
+
+    def test_estimate_normalizes_level_and_surfaces_preset_warnings(self):
+        chain = [api_config()]
+        estimate = estimate_article_request(
+            ARTICLE,
+            chain,
+            exercise_level="多",
+            focus_presets=["kaoyan", "unknown-preset", "kaoyan"],
+        )
+        self.assertEqual(estimate["exercise_level"], "many")
+        self.assertTrue(any("unknown-preset" in warning for warning in estimate["focus_preset_warnings"]))
 
 
 class OutputLimitRecoveryTests(unittest.TestCase):
@@ -384,6 +514,151 @@ class ProviderTokenLimitTests(unittest.TestCase):
         self.assertIsNone(_provider_token_limit("maximum is 128 tokens", 100_000))
         self.assertIsNone(_provider_token_limit("invalid api key", 100_000))
         self.assertIsNone(_provider_token_limit("max_tokens is too large", 100_000))
+
+
+class ChoiceAnswerBalanceTests(unittest.TestCase):
+    """Spec 4.4: local answer-letter balancing over 20 choice exercises."""
+
+    THREE_OPTION = {1, 2}
+    ANSWERS = ["A", "B", "C", "D", "A", "B", "C", "D", "A", "B", "C", "D", "A", "B", "C", "D", "A", "B", "C", "D"]
+    WITH_INDEX = {0, 3, 7}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        def choice(index):
+            option_count = 3 if index in cls.THREE_OPTION else 4
+            exercise = {
+                "type": "choice",
+                "prompt_cn": f"选择题 {index}。",
+                "options": [f"option {index}-{j}" for j in range(option_count)],
+                "answer": cls.ANSWERS[index],
+            }
+            if index in cls.WITH_INDEX:
+                exercise["answer_index"] = ord(cls.ANSWERS[index]) - 64
+            return exercise
+
+        cls.original = {
+            "meta": {
+                "title_en": "Balance fixture",
+                "title_cn": "均衡夹具",
+                "source": "",
+                "difficulty": "",
+                "category": "",
+                "background": "",
+                "reading_question": "",
+                "argument_map": [{"label": "l", "text": "t"}],
+            },
+            "paragraphs": [
+                {
+                    "index": 1,
+                    "topic": "t",
+                    "reading_note": "",
+                    "en": "Alpha words of the first paragraph in this fixture text.",
+                    "cn": "译",
+                    "vocab": [],
+                    "short_sentences": [],
+                    "grammar": [],
+                    "exercises": [choice(index) for index in range(6)],
+                    "c2e_practice": [],
+                }
+            ],
+            "exercises": [choice(index) for index in range(6, 20)],
+            "vocab_summary": {"notes": "", "extra_items": []},
+        }
+        import copy
+
+        cls.data, cls.warnings = normalize_study(copy.deepcopy(cls.original), exercise_level="medium")
+
+    @staticmethod
+    def _ordered_choices(data):
+        choices = []
+        for paragraph in data.get("paragraphs", []):
+            for exercise in paragraph.get("exercises", []):
+                if exercise.get("type") == "choice":
+                    choices.append(exercise)
+        for exercise in data.get("exercises", []):
+            if exercise.get("type") == "choice":
+                choices.append(exercise)
+        return choices
+
+    def test_answer_letters_are_evenly_distributed(self):
+        letters = [exercise["answer"] for exercise in self._ordered_choices(self.data)]
+        self.assertEqual(len(letters), 20)
+        counts = {letter: letters.count(letter) for letter in "ABCD"}
+        self.assertLessEqual(max(counts.values()) - min(counts.values()), 1, letters)
+
+    def test_no_two_consecutive_answers_share_a_letter(self):
+        letters = [exercise["answer"] for exercise in self._ordered_choices(self.data)]
+        for previous, current in zip(letters, letters[1:]):
+            self.assertNotEqual(previous, current, letters)
+
+    def test_each_choice_has_exactly_one_correct_option(self):
+        for exercise in self._ordered_choices(self.data):
+            letter = exercise["answer"]
+            self.assertIn(letter, "ABCD")
+            options = exercise["options"]
+            self.assertIn(len(options), {3, 4})
+            position = ord(letter) - ord("A")
+            self.assertLess(position, len(options))
+
+    def test_balancing_only_reorders_options_and_keeps_correct_content(self):
+        for position, balanced in enumerate(self._ordered_choices(self.data)):
+            if position < 6:
+                original = self.original["paragraphs"][0]["exercises"][position]
+            else:
+                original = self.original["exercises"][position - 6]
+            letter = balanced["answer"]
+            correct_text = balanced["options"][ord(letter) - ord("A")]
+            original_correct = original["options"][ord(self.ANSWERS[position]) - ord("A")]
+            self.assertEqual(correct_text, original_correct, f"exercise {position}")
+            self.assertEqual(
+                sorted(balanced["options"]),
+                sorted(original["options"]),
+                f"exercise {position}",
+            )
+
+    def test_numeric_answer_aliases_are_removed(self):
+        for exercise in self._ordered_choices(self.data):
+            self.assertNotIn("answer_index", exercise)
+            self.assertNotIn("correct", exercise)
+        for exercise in self.data["exercises"] + self.data["paragraphs"][0]["exercises"]:
+            self.assertTrue(exercise.get("_balanced"))
+
+    def test_rebalancing_is_deterministic(self):
+        import copy
+
+        again, _warnings = normalize_study(
+            copy.deepcopy(self.original),
+            exercise_level="medium",
+        )
+        self.assertEqual(
+            [exercise["answer"] for exercise in self._ordered_choices(again)],
+            [exercise["answer"] for exercise in self._ordered_choices(self.data)],
+        )
+
+    def test_level_mode_warns_below_band_floor(self):
+        low = {
+            "meta": self.original["meta"],
+            "paragraphs": [dict(self.original["paragraphs"][0])],
+            "exercises": [],
+            "vocab_summary": {"notes": "", "extra_items": []},
+        }
+        low["paragraphs"][0]["exercises"] = []
+        _data, warnings = normalize_study(low, exercise_level="medium")
+        self.assertTrue(
+            any("低于「中」档建议的 6–10 道" in warning for warning in warnings),
+            warnings,
+        )
+        self.assertFalse(any("10-18" in warning for warning in warnings))
+
+    def test_precise_mode_emits_no_count_warning(self):
+        import copy
+
+        low = copy.deepcopy(self.original)
+        low["paragraphs"][0]["exercises"] = []
+        low["exercises"] = []
+        _data, warnings = normalize_study(low)
+        self.assertFalse(any("低于" in warning for warning in warnings), warnings)
 
 
 if __name__ == "__main__":

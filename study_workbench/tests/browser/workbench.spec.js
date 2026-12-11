@@ -2671,8 +2671,34 @@ test("additional workspace preferences persist after saving settings", async ({ 
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
   await page.selectOption("#defaultAnalysisDepth", "advanced");
-  await page.locator("#defaultExerciseCount").fill("23");
-  await page.locator("#defaultExerciseCount").dispatchEvent("change");
+  // Practice volume is a segmented level control now.
+  await page.locator('#defaultExerciseLevelControl [data-level="many"]').click();
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="medium"]')
+  ).toHaveAttribute("aria-checked", "false");
+  // Focus presets: two selected stay enabled, the third still selects, and
+  // everything else disables at the cap of three.
+  await page
+    .locator('[data-focus-preset-group="settings"] [data-focus-preset="kaoyan"]')
+    .click();
+  await page
+    .locator('[data-focus-preset-group="settings"] [data-focus-preset="ielts_reading"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="cet6"]')
+  ).toBeEnabled();
+  await page
+    .locator('[data-focus-preset-group="settings"] [data-focus-preset="cet4"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="cet6"]')
+  ).toBeDisabled();
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
 
@@ -2694,7 +2720,8 @@ test("additional workspace preferences persist after saving settings", async ({ 
   const saved = await page.evaluate(() => ({
     motion: document.documentElement.dataset.motion,
     depth: window.state.defaultAnalysisDepth,
-    exerciseCount: window.state.defaultExerciseCount,
+    exerciseLevel: window.state.defaultExerciseLevel,
+    focusPresets: window.state.defaultFocusPresets,
     pageSize: window.state.managementPageSize,
     notifyJobFailures: window.state.route.notifyJobFailures,
     systemNotifications: window.state.route.systemNotifications,
@@ -2702,7 +2729,8 @@ test("additional workspace preferences persist after saving settings", async ({ 
   expect(saved).toEqual({
     motion: "reduced",
     depth: "advanced",
-    exerciseCount: 23,
+    exerciseLevel: "many",
+    focusPresets: ["kaoyan", "ielts_reading", "cet4"],
     pageSize: 20,
     notifyJobFailures: false,
     systemNotifications: true,
@@ -2711,15 +2739,102 @@ test("additional workspace preferences persist after saving settings", async ({ 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
-  await expect(page.locator("#defaultExerciseCount")).toHaveValue("23");
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    page.locator('[data-focus-preset-group="settings"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
+  const stored = await page.evaluate(() => ({
+    level: localStorage.getItem("periodical_workbench_default_exercise_level_v1"),
+    presets: JSON.parse(
+      localStorage.getItem("periodical_workbench_default_focus_presets_v1") || "[]"
+    ),
+  }));
+  expect(stored).toEqual({ level: "many", presets: ["kaoyan", "ielts_reading", "cet4"] });
 
   // The saved defaults, not the last per-article choice, prefill a new close reading.
   await page.locator("#settingsDialog .dialog-footer [data-close-dialog]").click();
   await page.click("#topbarNewStudy");
-  await expect(page.locator("#exerciseCount")).toHaveValue("23");
+  await expect(
+    page.locator('#exerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    page.locator('[data-focus-preset-group="analysis"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(
     page.locator('#analysisDepthControl [aria-checked="true"]')
   ).toHaveAttribute("data-depth", "advanced");
+});
+
+test("exercise level and focus presets reach the analysis request body", async ({ page }) => {
+  await configureBrowserModel(page);
+  let requestBody = null;
+  await page.route("**/api/analyze-jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      requestBody = JSON.parse(route.request().postData() || "{}");
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          job: {
+            id: "level-contract-job",
+            status: "queued",
+            stage: "排队中",
+            model: "qa-browser-v1",
+            model_chain: [
+              { name: "QA Browser Model", model: "qa-browser-v1" },
+            ],
+            article: null,
+            created_at: "2026-12-11T09:00:00+00:00",
+            progress: 0,
+            warnings: [],
+            repair_fields: [],
+            repair_diffs: [],
+            repairs: [],
+          },
+        }),
+      });
+    } else {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ jobs: [], batches: [], queue_paused: false }),
+      });
+    }
+  });
+  await waitForStartup(page);
+  await page.click("#topbarNewStudy");
+  await page.locator('#exerciseLevelControl [data-level="few"]').click();
+  await expect(
+    page.locator('#exerciseLevelControl [data-level="few"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await page
+    .locator('[data-focus-preset-group="analysis"] [data-focus-preset="kaoyan"]')
+    .click();
+  await page
+    .locator('[data-focus-preset-group="analysis"] [data-focus-preset="ielts_reading"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="analysis"] [data-focus-preset="kaoyan"]')
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .locator('[data-focus-preset-group="analysis"] [data-focus-preset="cet4"]')
+    .click();
+  await expect(
+    page.locator('[data-focus-preset-group="analysis"] [data-focus-preset="cet6"]')
+  ).toBeDisabled();
+  await page
+    .locator("#articleText")
+    .fill(
+      "This is a complete English article paragraph used for contract testing. ".repeat(4)
+    );
+  await page.click("#generateStudy");
+  await expect.poll(() => requestBody).not.toBeNull();
+  expect(requestBody.options.exercise_level).toBe("few");
+  expect(requestBody.options.focus_presets).toEqual(["kaoyan", "ielts_reading", "cet4"]);
+  expect(requestBody.options.exercise_count).toBeUndefined();
+  expect(requestBody.options.focus).toBe("");
 });
 
 test("settings auto-save persists changes without pressing save and keeps the dialog open", async ({
@@ -2728,7 +2843,9 @@ test("settings auto-save persists changes without pressing save and keeps the di
   await waitForStartup(page);
   // A fresh install falls back to the documented defaults, not the clamp floor.
   await page.click("#topbarNewStudy");
-  await expect(page.locator("#exerciseCount")).toHaveValue("14");
+  await expect(
+    page.locator('#exerciseLevelControl [data-level="medium"]')
+  ).toHaveAttribute("aria-checked", "true");
   await page.locator("#analysisDialog .dialog-close").click();
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
@@ -2771,30 +2888,35 @@ test("incomplete model configuration does not block learning defaults", async ({
       })
     );
     localStorage.setItem("periodical_workbench_analysis_depth_v1", "standard");
+    // The legacy exact-count key migrates to the level key on startup.
     localStorage.setItem("periodical_workbench_default_exercise_count_v1", "14");
   });
   await waitForStartup(page);
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await page.selectOption("#defaultAnalysisDepth", "advanced");
-  await page.locator("#defaultExerciseCount").fill("18");
-  await page.locator("#defaultExerciseCount").dispatchEvent("change");
+  await page.locator('#defaultExerciseLevelControl [data-level="many"]').click();
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
   const saved = await page.evaluate(() => ({
     depth: localStorage.getItem(
       "periodical_workbench_default_analysis_depth_v1"
     ),
-    exerciseCount: localStorage.getItem(
+    exerciseLevel: localStorage.getItem(
+      "periodical_workbench_default_exercise_level_v1"
+    ),
+    legacyCount: localStorage.getItem(
       "periodical_workbench_default_exercise_count_v1"
     ),
   }));
-  expect(saved).toEqual({ depth: "advanced", exerciseCount: "18" });
+  expect(saved).toEqual({ depth: "advanced", exerciseLevel: "many", legacyCount: null });
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
-  await expect(page.locator("#defaultExerciseCount")).toHaveValue("18");
+  await expect(
+    page.locator('#defaultExerciseLevelControl [data-level="many"]')
+  ).toHaveAttribute("aria-checked", "true");
 });
 
 test("data center previews restore file actions and delete targets before confirmation", async ({ page }) => {

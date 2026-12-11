@@ -18,7 +18,12 @@ from workbench.llm.client import (
     public_api_config,
 )
 from workbench.core.persistence import UsageLedger, atomic_write_json, recover_json_file
-from workbench.llm.prompts import PROMPT_VERSION
+from workbench.llm.focus import normalize_focus_presets
+from workbench.llm.prompts import (
+    DEFAULT_EXERCISE_LEVEL,
+    PROMPT_VERSION,
+    normalize_exercise_level,
+)
 
 
 # Job id prefix used by the retired capability-assessment question generation.
@@ -159,7 +164,9 @@ class AnalysisJobManager:
         title_hint: str,
         source_hint: str,
         focus: str,
-        exercise_count: int,
+        exercise_count: int | None = None,
+        exercise_level: str = DEFAULT_EXERCISE_LEVEL,
+        focus_presets: list[str] | None = None,
         analysis_depth: str = "standard",
         learner_description: str = "",
         api_config: Any,
@@ -175,6 +182,8 @@ class AnalysisJobManager:
             max_attempts=max_attempts,
         )
         public_chain = [public_api_config(config) for config in chain]
+        level = normalize_exercise_level(exercise_level)
+        focus_ids, focus_warnings = normalize_focus_presets(focus_presets)
         job_id = uuid.uuid4().hex[:16]
         job = {
             "id": job_id,
@@ -184,6 +193,8 @@ class AnalysisJobManager:
             "progress": 2,
             "title_hint": title_hint or "待命名精读",
             "analysis_depth": analysis_depth or "standard",
+            "exercise_level": level,
+            "focus_presets": focus_ids,
             "model": chain[0]["model"],
             "model_chain": public_chain,
             "model_attempts": [],
@@ -199,7 +210,7 @@ class AnalysisJobManager:
             "started_at": "",
             "completed_at": "",
             "article": None,
-            "warnings": [],
+            "warnings": list(focus_warnings),
             "error": "",
             "details": "",
             "repair_fields": [],
@@ -211,6 +222,9 @@ class AnalysisJobManager:
             "_source_hint": source_hint,
             "_focus": focus,
             "_exercise_count": exercise_count,
+            "_exercise_level": level,
+            "_focus_presets": focus_ids,
+            "_focus_preset_warnings": focus_warnings,
             "_learner_description": learner_description,
             "_api_configs": chain,
             "_library": library,
@@ -303,6 +317,13 @@ class AnalysisJobManager:
                     exercise_count = int(exercise_count)
                 except (TypeError, ValueError):
                     exercise_count = None
+            exercise_level = str(
+                old.get("_exercise_level") or old.get("exercise_level") or "medium"
+            )
+            focus_presets = old.get("_focus_presets")
+            if not isinstance(focus_presets, list):
+                focus_presets = old.get("focus_presets")
+            focus_preset_warnings = list(old.get("_focus_preset_warnings") or [])
             analysis_depth = str(old.get("analysis_depth") or "standard")
             learner_description = str(old.get("_learner_description") or "")
             title_hint = str(old.get("title_hint") or "")
@@ -316,12 +337,14 @@ class AnalysisJobManager:
                 409,
                 kind="config",
             )
-        return self.submit(
+        submitted = self.submit(
             article_text=article_text,
             title_hint=title_hint,
             source_hint=source_hint,
             focus=focus,
             exercise_count=exercise_count,
+            exercise_level=exercise_level,
+            focus_presets=focus_presets,
             analysis_depth=analysis_depth,
             learner_description=learner_description,
             api_config=api_configs,
@@ -331,6 +354,17 @@ class AnalysisJobManager:
             batch_id=str(use_batch or ""),
             save_raw_input=save_raw_input,
         )
+        if focus_preset_warnings:
+            # Presets are stored normalized, so re-submitting cannot reproduce
+            # the original normalization warnings; carry them over verbatim.
+            with self._lock:
+                current = self._jobs.get(submitted["id"])
+                if current:
+                    current["warnings"] = list(focus_preset_warnings)
+                    current["_focus_preset_warnings"] = focus_preset_warnings
+                    self._persist_locked()
+            submitted = self._public(current or submitted)
+        return submitted
 
     def resolve_repair(self, job_id: str, *, accept: bool) -> dict:
         with self._lock:
@@ -438,6 +472,9 @@ class AnalysisJobManager:
             source_hint = job["_source_hint"]
             focus = job["_focus"]
             exercise_count = job["_exercise_count"]
+            exercise_level = str(job.get("_exercise_level") or job.get("exercise_level") or "medium")
+            focus_presets = job.get("_focus_presets")
+            focus_preset_warnings = list(job.get("_focus_preset_warnings") or [])
             analysis_depth = str(job.get("analysis_depth") or "standard")
             learner_description = str(job.get("_learner_description") or "")
             api_configs = job["_api_configs"]
@@ -454,11 +491,15 @@ class AnalysisJobManager:
                 source_hint=source_hint,
                 focus=focus,
                 exercise_count=exercise_count,
+                exercise_level=exercise_level,
+                focus_presets=focus_presets,
                 analysis_depth=analysis_depth,
                 learner_description=learner_description,
                 fallback_limit=fallback_limit,
                 max_attempts=max_attempts,
             )
+            if focus_preset_warnings:
+                warnings = list(dict.fromkeys(focus_preset_warnings + warnings))
             self._update(
                 job_id,
                 model=api_meta["model"],
@@ -572,6 +613,8 @@ class AnalysisJobManager:
             batch_id = job.get("batch_id", "")
             title_hint = job.get("title_hint", "")
             analysis_depth = str(job.get("analysis_depth") or "standard")
+            exercise_level = str(job.get("_exercise_level") or job.get("exercise_level") or "medium")
+            focus_presets = job.get("_focus_presets") or job.get("focus_presets") or []
         self._update(job_id, stage="正在校验并保存 JSON", progress=90)
         source_words = len(
             [
@@ -597,6 +640,8 @@ class AnalysisJobManager:
                 "cost_by_currency": api_meta.get("cost_by_currency", {}),
                 "currency": api_meta.get("currency", "USD"),
                 "analysis_depth": analysis_depth,
+                "exercise_level": exercise_level,
+                "focus_presets": focus_presets,
                 "repaired_fields": api_meta.get("repaired_fields", []),
                 "repair_diffs": api_meta.get("repair_diffs", []),
                 "repairs": api_meta.get("repairs", []),

@@ -2530,6 +2530,67 @@ dialog[open] {
   font-size: var(--font-body);
 }
 
+/* ===== 学习重点预设多选标签（最多 3 个） ===== */
+.focus-preset-field {
+  margin-bottom: 14px;
+}
+
+.focus-preset-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.focus-preset-tag {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--font-control);
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.focus-preset-tag:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.focus-preset-tag.active {
+  border-color: var(--action-bg);
+  background: var(--action-bg);
+  color: var(--on-action);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--action-bg) 20%, transparent);
+}
+
+.focus-preset-tag:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.focus-preset-desc {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: var(--font-control);
+  line-height: 1.5;
+}
+
+.focus-preset-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+}
+
 .model-summary .model-limits {
   display: block;
   margin-top: 3px;

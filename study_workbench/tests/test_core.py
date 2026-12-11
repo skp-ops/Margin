@@ -239,9 +239,16 @@ class NormalizationTests(unittest.TestCase):
         self.assertEqual(normalized["paragraphs"][0]["vocab"][0]["kind"], "phrase")
         self.assertEqual(normalized["paragraphs"][0]["vocab"][0]["tier"], "must_master")
         self.assertEqual(normalized["exercises"][0]["type"], "choice")
-        # Numeric answer_index is one-based: 1 means option A. This was
-        # normalized to "B" (zero-based) before the BUG-2 fix.
-        self.assertEqual(normalized["exercises"][0]["answer"], "A")
+        # Numeric answer_index is one-based: 1 means the first option. Local
+        # answer-letter balancing may move that option to any letter, so check
+        # that the answer still points at the first option's content and that
+        # the ambiguous numeric aliases are gone.
+        answer = normalized["exercises"][0]["answer"]
+        options = normalized["exercises"][0]["options"]
+        self.assertIn(answer, {"A", "B", "C"})
+        self.assertEqual(options[ord(answer) - ord("A")], "方向")
+        self.assertNotIn("answer_index", normalized["exercises"][0])
+        self.assertNotIn("correct", normalized["exercises"][0])
 
     def test_analyze_article_with_mocked_model(self):
         raw = json.dumps(sample_study(), ensure_ascii=False)

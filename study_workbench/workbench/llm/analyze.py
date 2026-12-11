@@ -17,16 +17,19 @@ from workbench.core.validation import (
     validate_study_fields,
 )
 from workbench.llm.estimate import estimate_article_request
+from workbench.llm.focus import normalize_focus_presets
 from workbench.llm.limits import (
     DEFAULT_OUTPUT_TOKENS,
     MAX_OUTPUT_TOKENS,
 )
 from workbench.llm.normalize import extract_json_object, normalize_study
 from workbench.llm.prompts import (
+    DEFAULT_EXERCISE_LEVEL,
     build_system_prompt,
     build_user_prompt,
     normalize_analysis_depth,
     normalize_exercise_count,
+    normalize_exercise_level,
 )
 from workbench.llm.chain import normalize_model_chain, public_api_config
 from workbench.llm.errors import ModelError
@@ -215,6 +218,8 @@ def _output_limit_message(current_limit: int) -> str:
 def _analyze_with_model(
     config: dict,
     messages: list[dict],
+    *,
+    exercise_level: str | None = None,
 ) -> tuple[dict, list[str], dict]:
     usage = empty_usage(reported=False)
     usage["usage_reported"] = True
@@ -355,7 +360,7 @@ def _analyze_with_model(
             )
             calls += repair_calls
             raw_responses.extend(repair_raw)
-        data, warnings = normalize_study(parsed)
+        data, warnings = normalize_study(parsed, exercise_level=exercise_level)
         if whole_retry_used:
             warnings.insert(0, "首次模型返回不是有效精读 JSON，系统已整篇重试成功。")
         repaired_fields = list(
@@ -442,6 +447,8 @@ def analyze_article(
     source_hint: str = "",
     focus: str = "",
     exercise_count: int | None = None,
+    exercise_level: str = DEFAULT_EXERCISE_LEVEL,
+    focus_presets: list[str] | None = None,
     analysis_depth: str = "standard",
     learner_description: str = "",
     fallback_limit: int = 2,
@@ -462,17 +469,25 @@ def analyze_article(
         max_attempts=max_attempts,
     )
     depth = normalize_analysis_depth(analysis_depth)
-    exercise_count = normalize_exercise_count(
-        exercise_count,
-        depth=depth,
-        article_text=text,
-    )
+    level = normalize_exercise_level(exercise_level)
+    focus_ids, focus_warnings = normalize_focus_presets(focus_presets)
+    if exercise_count is not None:
+        exercise_count = normalize_exercise_count(
+            exercise_count,
+            depth=depth,
+            article_text=text,
+        )
+        normalize_level = None
+    else:
+        normalize_level = level
     user_prompt = build_user_prompt(
         text,
         title_hint=title_hint,
         source_hint=source_hint,
         focus=focus,
         exercise_count=exercise_count,
+        exercise_level=level,
+        focus_presets=focus_ids,
         analysis_depth=depth,
         learner_description=learner_description,
     )
@@ -485,7 +500,13 @@ def analyze_article(
     for index, config in enumerate(chain):
         started = time.monotonic()
         try:
-            data, warnings, meta = _analyze_with_model(config, messages)
+            data, warnings, meta = _analyze_with_model(
+                config,
+                messages,
+                exercise_level=normalize_level,
+            )
+            if focus_warnings:
+                warnings = list(dict.fromkeys(focus_warnings + warnings))
             duration_ms = int((time.monotonic() - started) * 1000)
             attempts.append(
                 {
