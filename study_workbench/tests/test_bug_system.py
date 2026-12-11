@@ -37,6 +37,7 @@ sys.path.insert(0, str(APP_DIR))
 
 import server as workbench_server  # noqa: E402
 import workbench.app.services as app_services  # noqa: E402
+import workbench.api.handler as api_handler  # noqa: E402
 from workbench.notes.annotations import AnnotationManager  # noqa: E402
 from workbench.library.index import ArticleIndex  # noqa: E402
 from workbench.jobs.batches import BatchManager  # noqa: E402
@@ -1452,7 +1453,7 @@ class WorkbenchSystemTests(unittest.TestCase):
         connection.putheader("Content-Type", "application/json")
         connection.putheader(
             "Content-Length",
-            str(workbench_server.MAX_REQUEST_BYTES + 1),
+            str(api_handler.MAX_REQUEST_BYTES + 1),
         )
         for key, value in self.client_headers.items():
             connection.putheader(key, value)

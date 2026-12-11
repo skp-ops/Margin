@@ -36,4 +36,6 @@ class AppContext:
     qa: Any
     renderer: Any
     secret_store: Any
+    request_guard: Any = None
+    code_fingerprint: str = ""
     locks: dict[str, Any] = field(default_factory=dict)

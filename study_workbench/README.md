@@ -278,19 +278,21 @@ npm run test:traceability
 
 ```text
 study_workbench/
-├── server.py              # 进程入口：组装服务、HTTP 处理器、动态精读渲染
+├── server.py              # 进程入口（组合根）：组装服务并启动 HTTP 服务器
 ├── launch_server.py       # 后台进程启动器（launch.sh 调用）
 ├── workbench/             # 运行时包；依赖方向由 tests/test_architecture.py 守护
 │   ├── core/              # 无内部依赖的基础设施：common、persistence、validation、paths
 │   ├── llm/               # 模型网关：client（模型链、usage、JSON 规范化）、prompts
 │   ├── library/           # 文章库：store、index、difficulty、importer、exporter
 │   ├── learner/           # 学习域：state、levels、profile、retest、plan、weekly、stats
+│   ├── app/               # 应用装配：context（服务容器）、services、workspace
 │   ├── notes/             # 读者产出：notebook（词汇本）、annotations（批注）
 │   ├── qa/                # 文章问答：service
 │   ├── search/            # 全文检索：index
 │   ├── jobs/              # 后台任务与批次：analysis、batches
-│   ├── platform/          # 系统适配：security、dictionary、data_safety
-│   └── api/               # HTTP 适配：routes、study_bridge
+│   ├── platform/          # 系统适配：security、dictionary、data_safety、pickers
+│   ├── render/            # 精读渲染：renderer、inject、study_bridge
+│   └── api/               # HTTP 适配：routes、handler、static、http
 ├── skill/                 # 随项目分发的精读渲染器、前端资源与离线词典索引
 ├── docs/                  # 设计文档与《架构重构方案与执行手册》
 ├── web/

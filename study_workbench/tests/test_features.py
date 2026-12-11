@@ -362,7 +362,14 @@ class FrontendLayoutTests(unittest.TestCase):
         dialog = (web_root / "ui" / "dialog.js").read_text(encoding="utf-8")
         keyboard = (web_root / "ui" / "keyboard.js").read_text(encoding="utf-8")
         bridge = (web_root / "core" / "iframe-bridge.js").read_text(encoding="utf-8")
-        server_source = (APP_DIR / "server.py").read_text(encoding="utf-8")
+        server_source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                APP_DIR / "server.py",
+                APP_DIR / "workbench" / "api" / "handler.py",
+                APP_DIR / "workbench" / "render" / "inject.py",
+            )
+        )
         css = frontend_style_text()
         self.assertIn("DIALOG_RETURN_FOCUS", dialog)
         self.assertIn('dialog.setAttribute("aria-modal", "true")', dialog)
@@ -384,7 +391,14 @@ class FrontendLayoutTests(unittest.TestCase):
     def test_key_storage_modes_and_security_headers_are_wired(self):
         html = (APP_DIR / "web" / "index.html").read_text(encoding="utf-8")
         script = frontend_script_text()
-        server_source = (APP_DIR / "server.py").read_text(encoding="utf-8")
+        server_source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                APP_DIR / "server.py",
+                APP_DIR / "workbench" / "api" / "handler.py",
+                APP_DIR / "workbench" / "render" / "inject.py",
+            )
+        )
         security_source = (APP_DIR / "workbench" / "platform" / "security.py").read_text(encoding="utf-8")
         self.assertIn('id="apiKeyStorage"', html)
         self.assertIn('value="keychain"', html)

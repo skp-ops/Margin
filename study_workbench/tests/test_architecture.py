@@ -37,11 +37,13 @@ ALLOWED_PACKAGE_IMPORTS = {
     "jobs": {"core", "llm"},
     "qa": {"core", "llm", "notes"},
     "app": {"core", "llm", "platform", "search", "notes", "learner", "library", "jobs", "qa"},
+    "render": {"core", "library"},
     "api": {
         "app",
         "core",
         "llm",
         "platform",
+        "render",
         "search",
         "notes",
         "learner",

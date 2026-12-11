@@ -15,12 +15,14 @@ APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
 import workbench.learner.retest as retest  # noqa: E402
+import workbench.render.renderer as renderer_module  # noqa: E402
 import server  # noqa: E402
+from workbench.core.paths import BUNDLED_SKILL_DIR
 
 
 class IntegratedStudyRuntimeTests(unittest.TestCase):
     def test_required_runtime_assets_are_present_in_checkout(self):
-        root = server.BUNDLED_SKILL_DIR
+        root = BUNDLED_SKILL_DIR
         required = (
             root / "scripts" / "generate_html.py",
             root / "scripts" / "collins_dict.py",
@@ -40,20 +42,26 @@ class IntegratedStudyRuntimeTests(unittest.TestCase):
             {"ENGLISH_STUDY_SKILL_DIR": "/tmp/external-codex-skill"},
         ):
             self.assertEqual(
-                server._locate_skill_dir(),
-                server.BUNDLED_SKILL_DIR.resolve(),
+                renderer_module.locate_skill_dir(),
+                BUNDLED_SKILL_DIR.resolve(),
             )
         self.assertEqual(
             server.CTX.renderer.skill_dir,
-            server.BUNDLED_SKILL_DIR.resolve(),
+            BUNDLED_SKILL_DIR.resolve(),
         )
         self.assertEqual(
             server.CTX.html_export.skill_dir,
-            server.BUNDLED_SKILL_DIR.resolve(),
+            BUNDLED_SKILL_DIR.resolve(),
         )
 
     def test_server_has_no_personal_skill_lookup(self):
-        source = (APP_DIR / "server.py").read_text(encoding="utf-8")
+        source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                APP_DIR / "server.py",
+                APP_DIR / "workbench" / "render" / "renderer.py",
+            )
+        )
         self.assertNotIn("ENGLISH_STUDY_SKILL_DIR", source)
         self.assertNotIn("Path.home()", source)
         self.assertNotIn(".codex", source)
@@ -65,10 +73,10 @@ class RetestParityTests(unittest.TestCase):
 
     @staticmethod
     def _renderer_module():
-        scripts_dir = str(server.BUNDLED_SKILL_DIR / "scripts")
+        scripts_dir = str(BUNDLED_SKILL_DIR / "scripts")
         if scripts_dir not in sys.path:
             sys.path.insert(0, scripts_dir)
-        source = server.BUNDLED_SKILL_DIR / "scripts" / "generate_html.py"
+        source = BUNDLED_SKILL_DIR / "scripts" / "generate_html.py"
         spec = importlib.util.spec_from_file_location(
             "periodical_generate_html_retest_parity", source
         )

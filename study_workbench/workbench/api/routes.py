@@ -7,33 +7,37 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+import workbench.api.static as static
 import workbench.app.services as app_services
 from workbench.app.context import AppContext
 from workbench.app.services import (
-    apply_xp_events,
-    article_with_difficulty,
     batch_budget_violations,
-    configure_library,
-    dashboard_overview,
     enforce_budget,
     get_library,
     live_dictionary_search_result,
     query_int,
-    record_plan_task_completion,
     reload_persistent_state_services,
-    retest_next,
-    retest_submit,
     submission_chain,
     sync_search_index,
-    synced_article_records,
+)
+from workbench.app.workspace import configure_library
+from workbench.api.http import Response, handled_response, json_response
+from workbench.core.common import utc_date
+from workbench.learner.dashboard import (
+    article_with_difficulty,
+    dashboard_overview,
+    record_plan_task_completion,
     today_plan,
+)
+from workbench.learner.records import synced_article_records
+from workbench.learner.retest_flow import retest_next, retest_submit
+from workbench.learner.state import LearningStateError
+from workbench.learner.xp import (
+    apply_xp_events,
     xp_for_article_progress,
     xp_for_attempt_result,
     xp_for_sync_results,
 )
-from workbench.api.http import Response, handled_response, json_response
-from workbench.core.common import utc_date
-from workbench.learner.state import LearningStateError
 from workbench.library.exporter import HtmlExportError
 from workbench.library.importer import ImportServiceError
 from workbench.library.store import LibraryError
@@ -193,7 +197,7 @@ def _get_system_and_jobs(handler: Any, parsed: Any, path: str, ctx: AppContext) 
         dictionary = ctx.renderer.dictionary_script
         if not dictionary:
             raise LibraryError("未配置离线词典。", 404)
-        handler._send_file(dictionary, cache_control="public, max-age=3600")
+        static.send_file(handler, dictionary, cache_control="public, max-age=3600")
         return handled_response()
     return None
 
@@ -304,7 +308,7 @@ def _get_articles_and_library(handler: Any, parsed: Any, path: str, ctx: AppCont
             filename = entry.get("file_name") or "study.json"
             encoded = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
             safe_ascii = filename.encode("ascii", "ignore").decode("ascii") or "study.json"
-            handler._send_bytes(
+            static.send_bytes(handler, 
                 200,
                 encoded,
                 content_type="application/json; charset=utf-8",
@@ -407,7 +411,7 @@ def _get_learning_and_stats(handler: Any, parsed: Any, path: str, ctx: AppContex
         if kind not in {"tsv", "anki"}:
             raise LibraryError("导出格式只支持 tsv 或 anki。", 400)
         content, filename = ctx.notebook.export(kind=kind)
-        handler._send_download_text(
+        static.send_download_text(handler, 
             content,
             content_type="text/tab-separated-values; charset=utf-8",
             filename=filename,
@@ -590,7 +594,7 @@ def _get_search_and_export(handler: Any, parsed: Any, path: str, ctx: AppContext
             file_path, task = ctx.html_export.task_file(task_id)
             encoded = file_path.read_bytes()
             safe_ascii = task["filename"].encode("ascii", "ignore").decode("ascii")
-            handler._send_bytes(
+            static.send_bytes(handler, 
                 200,
                 encoded,
                 content_type="text/html; charset=utf-8",
@@ -663,7 +667,7 @@ def _get_qa_and_annotations(handler: Any, parsed: Any, path: str, ctx: AppContex
         data, entry = library.read(article_uid)
         canonical_uid = str(entry.get("article_uid") or entry.get("id") or "")
         markdown = ctx.annotations.export_markdown(canonical_uid, data)
-        handler._send_download_text(
+        static.send_download_text(handler, 
             markdown,
             content_type="text/markdown; charset=utf-8",
             filename=f"annotations-{canonical_uid}.md",
