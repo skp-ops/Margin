@@ -444,6 +444,16 @@
     }
     updateBulkToolbar(pageArticles);
     renderManagementPagination(totalPages, filtered.length);
+    syncLibraryOverview();
+  }
+
+  /** Keep the four overview cards in sync with the active status filter. */
+  window.syncLibraryOverview = function syncLibraryOverview() {
+    for (const card of $$(".library-overview [data-overview-filter]")) {
+      const active = card.dataset.overviewFilter === state.readingStatus;
+      card.classList.toggle("is-active", active);
+      card.setAttribute("aria-pressed", String(active));
+    }
   }
 
   window.selectedArticles = function selectedArticles() {

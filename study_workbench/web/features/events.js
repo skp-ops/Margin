@@ -299,6 +299,18 @@
       state.selectedArticleIds.clear();
       renderManagement();
     });
+    $(".library-overview")?.addEventListener("click", (event) => {
+      const card = event.target.closest("[data-overview-filter]");
+      if (!card) return;
+      const filter = card.dataset.overviewFilter;
+      const select = $("#managementStatusFilter");
+      if (!select) return;
+      select.value = filter;
+      state.readingStatus = filter;
+      state.managementPage = 1;
+      state.selectedArticleIds.clear();
+      renderManagement();
+    });
     $("#managementSort").addEventListener("change", (event) => {
       state.articleSort = event.target.value;
       state.managementPage = 1;

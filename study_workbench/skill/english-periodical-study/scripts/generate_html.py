@@ -538,6 +538,7 @@ def render_inline_analysis(para: dict) -> str:
     <details class="inline-analysis-panel" id="inline-analysis-{esc(idx)}">
       <summary>
         <div><strong>本段解析</strong><span>{count_text}</span></div>
+        <span class="fold-hint"><span class="when-closed">展开</span><span class="when-open">收起</span></span>
         <span class="chevron">⌄</span>
       </summary>
       <div class="inline-analysis-body">
@@ -600,13 +601,6 @@ def render_paragraph(para: dict, total: int) -> str:
         stats.append(f"<span>练习 {exercise_count}</span>")
     stats_html = "".join(stats) or "<span>仅译文</span>"
     inline_analysis = render_inline_analysis(para)
-    inline_toggle = (
-        f'<button type="button" class="paragraph-action-button" data-inline-analysis-toggle '
-        f'aria-controls="inline-analysis-{esc(idx)}" aria-expanded="false">'
-        f'<span>展开本段解析</span><span class="action-arrow" aria-hidden="true">→</span></button>'
-        if inline_analysis
-        else ""
-    )
     return f"""
     <article class="reading-card" id="para-{esc(idx)}" data-paragraph="{esc(idx)}">
       <header class="reading-head">
@@ -632,7 +626,6 @@ def render_paragraph(para: dict, total: int) -> str:
         </div>
       </div>
       <footer class="paragraph-actions">
-        {inline_toggle}
         <button type="button" class="paragraph-action-button" data-goto-view="practice" data-paragraph-jump="{esc(idx)}">
           <span>练本段表达</span><span class="action-arrow" aria-hidden="true">→</span>
         </button>

@@ -104,21 +104,13 @@
   $("#open-all-translations")?.addEventListener("click", () => setAllTranslations(true));
   $("#close-all-translations")?.addEventListener("click", () => setAllTranslations(false));
 
+  // The panel's own <summary> is the single control; just keep it in view.
   $$(".inline-analysis-panel").forEach((panel) => {
-    const toggle = $(`[data-inline-analysis-toggle][aria-controls="${CSS.escape(panel.id)}"]`);
-    if (!toggle) return;
-    const syncToggle = () => {
-      toggle.setAttribute("aria-expanded", String(panel.open));
-      toggle.textContent = panel.open ? "收起本段解析 ↑" : "展开本段解析 →";
-    };
-    panel.addEventListener("toggle", syncToggle);
-    toggle.addEventListener("click", () => {
-      panel.open = !panel.open;
+    panel.addEventListener("toggle", () => {
       if (panel.open) {
         requestAnimationFrame(() => panel.scrollIntoView({ behavior: "smooth", block: "nearest" }));
       }
     });
-    syncToggle();
   });
 
   let analysisFilter = "all";

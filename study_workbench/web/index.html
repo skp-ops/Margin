@@ -328,11 +328,19 @@
             </div>
           </header>
 
-          <div class="library-overview">
-            <article><span>全部文章</span><strong id="managementTotalCount">0</strong></article>
-            <article><span>正在阅读</span><strong id="managementReadingCount">0</strong></article>
-            <article><span>已完成</span><strong id="managementCompletedCount">0</strong></article>
-            <article class="favorite-overview"><span>本地收藏</span><strong id="managementFavoriteCount">0</strong></article>
+          <div class="library-overview" role="group" aria-label="按状态筛选文章">
+            <button type="button" data-overview-filter="all" aria-pressed="true">
+              <span>全部文章</span><strong id="managementTotalCount">0</strong>
+            </button>
+            <button type="button" data-overview-filter="reading" aria-pressed="false">
+              <span>正在阅读</span><strong id="managementReadingCount">0</strong>
+            </button>
+            <button type="button" data-overview-filter="completed" aria-pressed="false">
+              <span>已完成</span><strong id="managementCompletedCount">0</strong>
+            </button>
+            <button type="button" class="favorite-overview" data-overview-filter="favorites" aria-pressed="false">
+              <span>本地收藏</span><strong id="managementFavoriteCount">0</strong>
+            </button>
           </div>
 
           <section class="library-toolbar">

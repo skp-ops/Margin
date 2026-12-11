@@ -373,7 +373,7 @@
   margin-bottom: 12px;
 }
 
-.library-overview article {
+.library-overview button {
   display: flex;
   min-height: 92px;
   flex-direction: column;
@@ -382,6 +382,9 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.75);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .library-overview span {

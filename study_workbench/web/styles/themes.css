@@ -469,7 +469,7 @@ html[data-theme] :is(
 html[data-theme] :is(
   .dialog-footer,
   .surface-soft,
-  .library-overview article,
+  .library-overview button,
   .library-toolbar,
   .management-grid
 ) {

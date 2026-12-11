@@ -712,11 +712,82 @@
 
   const exitingViews = new Set();
 
+  const SLIDE_DISTANCE = 44;
+  const CARD_SELECTOR = [
+    ".recent-grid > *",
+    ".dashboard-cards > *",
+    ".import-method-grid > *",
+    ".management-grid > *",
+    ".achievement-grid > *",
+    ".stats-card",
+  ].join(", ");
+
+  /** The edge an element travels from: whichever side it sits nearest to. */
+  function directionVector(element) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width && !rect.height) return [0, 1];
+    const dx = rect.left + rect.width / 2 - window.innerWidth / 2;
+    const dy = rect.top + rect.height / 2 - window.innerHeight / 2;
+    if (Math.abs(dx) > Math.abs(dy)) return [dx < 0 ? -1 : 1, 0];
+    return [0, dy < 0 ? -1 : 1];
+  }
+
+  /** Slide along the element's own axis; `translate` keeps inline transforms intact. */
+  function slideFrames(element, entering) {
+    const [x, y] = directionVector(element);
+    const offset = `${x * SLIDE_DISTANCE}px ${y * SLIDE_DISTANCE}px`;
+    return entering
+      ? [
+          { opacity: 0, translate: offset },
+          { opacity: 1, translate: "0 0" },
+        ]
+      : [
+          { opacity: 1, translate: "0 0" },
+          { opacity: 0, translate: offset },
+        ];
+  }
+
+  function animateElements(
+    elements,
+    { entering, baseDelay = 0, step = 55, duration = 460 }
+  ) {
+    const animations = [];
+    elements.forEach((element, index) => {
+      if (typeof element.animate !== "function") return;
+      animations.push(
+        element.animate(slideFrames(element, entering), {
+          duration,
+          delay: baseDelay + index * step,
+          easing: entering
+            ? "cubic-bezier(0.16, 1, 0.3, 1)"
+            : "cubic-bezier(0.4, 0, 1, 1)",
+          fill: entering ? "backwards" : "forwards",
+        })
+      );
+    });
+    return animations;
+  }
+
+  function viewSections(view) {
+    const container = view.children.length === 1 ? view.firstElementChild : view;
+    return Array.from(container.children)
+      .filter((element) => !element.hidden && element.tagName !== "SCRIPT")
+      .slice(0, 8);
+  }
+
+  function viewCards(view) {
+    return Array.from(view.querySelectorAll(CARD_SELECTOR))
+      .filter((element) => !element.hidden)
+      .slice(0, 24);
+  }
+
   function finishViewExit(view) {
     if (!exitingViews.has(view)) return;
     exitingViews.delete(view);
     view._viewExitAnimation?.cancel?.();
     view._viewExitAnimation = null;
+    for (const animation of view._viewExitAnimations || []) animation.cancel();
+    view._viewExitAnimations = [];
     for (const key of [
       "position",
       "left",
@@ -750,47 +821,47 @@
       pointerEvents: "none",
       margin: "0",
     });
-    const animation = view.animate(
-      [
-        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
-        { opacity: 0, transform: "translate3d(0, -12px, 0) scale(0.985)" },
-      ],
-      { duration: 200, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" }
-    );
+    const animation = view.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 220,
+      easing: "cubic-bezier(0.4, 0, 1, 1)",
+      fill: "forwards",
+    });
+    view._viewExitAnimations = [
+      ...animateElements(viewSections(view), {
+        entering: false,
+        step: 20,
+        duration: 200,
+      }),
+      ...animateElements(viewCards(view), {
+        entering: false,
+        step: 12,
+        duration: 180,
+      }),
+    ];
     view._viewExitAnimation = animation;
     animation.finished
       .catch(() => {})
       .finally(() => finishViewExit(view));
   }
 
-  /** Fade the view in, then let its sections rise one after another. */
+  /** Fade the view in, then slide every section and card in from its own edge. */
   function animateViewEnter(view) {
     if (prefersReducedMotion() || typeof view.animate !== "function") return;
-    view.animate(
-      [
-        { opacity: 0, transform: "translate3d(0, 10px, 0)" },
-        { opacity: 1, transform: "translate3d(0, 0, 0)" },
-      ],
-      { duration: 320, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
-    );
-    const container = view.children.length === 1 ? view.firstElementChild : view;
-    const sections = Array.from(container.children)
-      .filter((element) => !element.hidden && element.tagName !== "SCRIPT")
-      .slice(0, 8);
-    sections.forEach((section, index) => {
-      if (typeof section.animate !== "function") return;
-      section.animate(
-        [
-          { opacity: 0, transform: "translate3d(0, 18px, 0)" },
-          { opacity: 1, transform: "translate3d(0, 0, 0)" },
-        ],
-        {
-          duration: 460,
-          delay: 60 + index * 55,
-          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-          fill: "backwards",
-        }
-      );
+    view.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: 260,
+      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    });
+    animateElements(viewSections(view), { entering: true, baseDelay: 40, step: 60 });
+    // Cards are laid out right after the view is shown, so let them settle first.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (view.hidden) return;
+        animateElements(viewCards(view), {
+          entering: true,
+          step: 35,
+          duration: 520,
+        });
+      });
     });
   }
 

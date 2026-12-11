@@ -989,12 +989,16 @@ test("reading paragraph actions are buttons and the translation button toggles c
   const studyFrame = await framePromise;
   const card = studyFrame
     .locator(".reading-card")
-    .filter({ has: studyFrame.locator("[data-inline-analysis-toggle]") })
+    .filter({ has: studyFrame.locator(".inline-analysis-panel") })
     .first();
   await card.scrollIntoViewIfNeeded();
   const translation = card.getByRole("button", { name: /中文译文/ });
   await expect(translation).toBeVisible();
-  await expect(card.getByRole("button", { name: /展开本段解析/ })).toBeVisible();
+  // The fold's own summary is the single control for the paragraph analysis.
+  const analysisSummary = card.locator(".inline-analysis-panel > summary");
+  await expect(analysisSummary).toBeVisible();
+  await expect(analysisSummary).toContainText("本段解析");
+  await expect(card.locator("[data-inline-analysis-toggle]")).toHaveCount(0);
   await expect(card.getByRole("button", { name: /练本段表达/ })).toBeVisible();
   await expect(card.getByRole("button", { name: "问这一段" })).toBeVisible();
   expect(await translation.evaluate((element) => element.tagName)).toBe("BUTTON");

@@ -59,7 +59,7 @@ body {
   letter-spacing: 0.22em;
 }
 
-/* ---------- Reveal: content rises in a short cascade ---------- */
+/* ---------- Reveal: shared entrance for dialog interiors ---------- */
 
 @keyframes rise-in {
   from {
@@ -70,62 +70,6 @@ body {
     opacity: 1;
     transform: none;
   }
-}
-
-.recent-grid > *,
-.dashboard-cards > *,
-.import-method-grid > *,
-.management-grid > *,
-.achievement-grid > * {
-  animation: rise-in var(--reveal) var(--ease-out-expo) both;
-}
-
-.recent-grid > *:nth-child(2),
-.dashboard-cards > *:nth-child(2),
-.import-method-grid > *:nth-child(2),
-.management-grid > *:nth-child(2),
-.achievement-grid > *:nth-child(2) {
-  animation-delay: 70ms;
-}
-
-.recent-grid > *:nth-child(3),
-.dashboard-cards > *:nth-child(3),
-.import-method-grid > *:nth-child(3),
-.management-grid > *:nth-child(3),
-.achievement-grid > *:nth-child(3) {
-  animation-delay: 140ms;
-}
-
-.recent-grid > *:nth-child(4),
-.dashboard-cards > *:nth-child(4),
-.import-method-grid > *:nth-child(4),
-.management-grid > *:nth-child(4),
-.achievement-grid > *:nth-child(4) {
-  animation-delay: 210ms;
-}
-
-.recent-grid > *:nth-child(5),
-.dashboard-cards > *:nth-child(5),
-.import-method-grid > *:nth-child(5),
-.management-grid > *:nth-child(5),
-.achievement-grid > *:nth-child(5) {
-  animation-delay: 280ms;
-}
-
-.recent-grid > *:nth-child(6),
-.dashboard-cards > *:nth-child(6),
-.import-method-grid > *:nth-child(6),
-.management-grid > *:nth-child(6),
-.achievement-grid > *:nth-child(6) {
-  animation-delay: 350ms;
-}
-
-.recent-grid > *:nth-child(n + 7),
-.dashboard-cards > *:nth-child(n + 7),
-.import-method-grid > *:nth-child(n + 7),
-.management-grid > *:nth-child(n + 7),
-.achievement-grid > *:nth-child(n + 7) {
-  animation-delay: 420ms;
 }
 
 /* ---------- Spotlight: cards catch the pointer ---------- */
@@ -328,14 +272,6 @@ dialog::backdrop {
 /* ---------- Respect reduced motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .recent-grid > *,
-  .dashboard-cards > *,
-  .import-method-grid > *,
-  .management-grid > *,
-  .achievement-grid > * {
-    animation: none;
-  }
-
   .has-spotlight::before,
   .hero-primary::after,
   .primary-topbar-button::after,
@@ -349,6 +285,15 @@ dialog::backdrop {
   .sidebar-workflows button:hover,
   .recent-card:hover {
     transform: none;
+  }
+
+  .stats-card::before {
+    animation: none;
+  }
+
+  .stats-card:hover:not(.is-dragging):not(.is-resizing) {
+    translate: none;
+    scale: none;
   }
 }
 
@@ -667,7 +612,22 @@ html[data-theme="midnight"] {
     0 12px 32px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
+.stats-card {
+  /* `translate`/`scale` compose with the inline transform the board positions
+     cards with, so hovering never fights the layout engine. */
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    translate var(--hover) var(--ease-out-expo),
+    scale var(--hover) var(--ease-out-expo),
+    box-shadow 200ms var(--ease-standard),
+    border-color 200ms var(--ease-standard),
+    border-radius 200ms var(--ease-standard),
+    opacity 140ms ease;
+}
+
 .stats-card:hover:not(.is-dragging):not(.is-resizing) {
+  translate: 0 -4px;
+  scale: 1.008;
   border-color: color-mix(in srgb, var(--accent) 28%, var(--line-strong));
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white 70%, transparent),
@@ -680,16 +640,58 @@ html[data-theme="midnight"] {
   position: absolute;
   inset: 0 0 auto 0;
   height: 3px;
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--gold) 60%, var(--accent)));
+  background-image: linear-gradient(
+    90deg,
+    var(--accent),
+    color-mix(in srgb, var(--gold) 60%, var(--accent)),
+    var(--accent)
+  );
+  background-size: 220% 100%;
   opacity: 0.9;
+  animation: stripe-flow 7s linear infinite;
 }
 
 .stats-card[data-category="assets"]::before {
-  background: linear-gradient(90deg, var(--teal), color-mix(in srgb, var(--teal) 55%, white));
+  background-image: linear-gradient(
+    90deg,
+    var(--teal),
+    color-mix(in srgb, var(--teal) 55%, white),
+    var(--teal)
+  );
 }
 
 .stats-card[data-category="insights"]::before {
-  background: linear-gradient(90deg, var(--gold), color-mix(in srgb, var(--accent) 45%, var(--gold)));
+  background-image: linear-gradient(
+    90deg,
+    var(--gold),
+    color-mix(in srgb, var(--accent) 45%, var(--gold)),
+    var(--gold)
+  );
+}
+
+@keyframes stripe-flow {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: 220% 0;
+  }
+}
+
+.stats-card:hover .stats-card-heading span {
+  color: var(--accent-dark);
+}
+
+.stats-drag-handle {
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease,
+    rotate var(--hover) var(--ease-out-expo);
+}
+
+.stats-drag-handle:hover {
+  rotate: 90deg;
 }
 
 .stats-card-header {
@@ -754,4 +756,34 @@ html[data-theme="midnight"] {
   border: 0;
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface-soft) 85%, transparent);
+}
+
+/* ---------- Library overview cards double as status filters ---------- */
+
+.library-overview button {
+  transition:
+    transform var(--hover) var(--ease-out-expo),
+    border-color 200ms var(--ease-standard),
+    box-shadow var(--hover) var(--ease-standard),
+    background-color 200ms var(--ease-standard);
+}
+
+.library-overview button:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.library-overview button:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.library-overview button.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-soft);
+}
+
+.library-overview button.favorite-overview.is-active {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 22%, transparent);
 }

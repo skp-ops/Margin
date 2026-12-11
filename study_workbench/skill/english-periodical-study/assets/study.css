@@ -838,6 +838,18 @@ details[open] > summary .chevron {
   font-size: 13px;
 }
 
+.inline-analysis-panel > summary .when-open {
+  display: none;
+}
+
+.inline-analysis-panel[open] > summary .when-open {
+  display: inline;
+}
+
+.inline-analysis-panel[open] > summary .when-closed {
+  display: none;
+}
+
 .inline-analysis-body {
   padding: 0 10px 10px;
   border-top: 1px solid var(--line);
