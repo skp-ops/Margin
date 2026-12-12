@@ -27,6 +27,7 @@ from workbench.core.common import (
 from workbench.core.persistence import atomic_write_json
 from workbench.core.validation import validate_study_fields
 from workbench.llm.errors import ModelError
+from workbench.llm.long_text_layout import build_sections, merge_short_paragraphs
 from workbench.llm.normalize import assign_exercise_paragraphs, extract_json_object, normalize_study
 from workbench.llm.prompts import PROMPT_VERSION
 from workbench.llm.segment import (
@@ -142,40 +143,6 @@ def _dedupe_extra_items(items: Any) -> list[dict]:
     return kept
 
 
-def build_sections(segment_infos: list[dict[str, Any]]) -> list[dict]:
-    """Chapter index from segment titles: ``[{"title", "start", "end"}]``.
-
-    When the model found no real headings at all, a multi-segment study still
-    gets one synthetic chapter per segment (第一章、第二章 …) so the reading
-    view keeps its novel-like chapter selector for long pasted texts.
-    """
-    sections: list[dict] = []
-    for info in segment_infos:
-        title = _text(info.get("section_title") or "").strip()
-        if not title:
-            continue
-        if sections and sections[-1]["title"] == title:
-            sections[-1]["end"] = int(info.get("end") or sections[-1]["end"])
-            continue
-        sections.append(
-            {
-                "title": title,
-                "start": int(info.get("start") or 1),
-                "end": int(info.get("end") or info.get("start") or 1),
-            }
-        )
-    if not sections and len(segment_infos) > 1:
-        for number, info in enumerate(segment_infos, start=1):
-            sections.append(
-                {
-                    "title": f"Chapter {number}",
-                    "start": int(info.get("start") or 1),
-                    "end": int(info.get("end") or info.get("start") or 1),
-                }
-            )
-    return sections
-
-
 def merge_segments(
     results: list[dict[str, Any]],
     *,
@@ -196,15 +163,22 @@ def merge_segments(
     segment_infos: list[dict[str, Any]] = []
     for entry in results:
         data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
-        paragraphs = _as_list(data.get("paragraphs"))
         start = len(merged_paragraphs) + 1
-        for paragraph in paragraphs:
-            para = copy.deepcopy(paragraph)
-            para["index"] = len(merged_paragraphs) + 1
-            merged_paragraphs.append(para)
+        paragraphs, paragraph_map = merge_short_paragraphs(
+            _as_list(data.get("paragraphs")),
+            start_index=start,
+        )
+        merged_paragraphs.extend(paragraphs)
         end = len(merged_paragraphs)
         for exercise in _as_list(data.get("exercises")):
-            merged_exercises.append(copy.deepcopy(exercise))
+            item = copy.deepcopy(exercise)
+            try:
+                local_index = int(item.get("_paragraph"))
+            except (TypeError, ValueError):
+                local_index = None
+            if local_index in paragraph_map:
+                item["_paragraph"] = paragraph_map[local_index]
+            merged_exercises.append(item)
         summary = data.get("vocab_summary") if isinstance(data.get("vocab_summary"), dict) else {}
         for item in _as_list(summary.get("extra_items")):
             extra_items.append(item)

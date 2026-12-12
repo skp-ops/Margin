@@ -68,6 +68,35 @@ def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
+def exercise_prompt_texts(exercise: dict) -> tuple[str, str]:
+    """Resolve Chinese and English stems across common model output aliases."""
+    prompt_cn = next(
+        (
+            str(exercise.get(key) or "").strip()
+            for key in ("prompt_cn", "question_cn", "stem_cn")
+            if str(exercise.get(key) or "").strip()
+        ),
+        "",
+    )
+    prompt_en = next(
+        (
+            str(exercise.get(key) or "").strip()
+            for key in ("prompt_en", "question_en", "stem_en")
+            if str(exercise.get(key) or "").strip()
+        ),
+        "",
+    )
+    for key in ("instruction", "task", "question", "stem", "prompt"):
+        value = str(exercise.get(key) or "").strip()
+        if not value:
+            continue
+        if re.search(r"[\u3400-\u9fff]", value):
+            prompt_cn = prompt_cn or value
+        else:
+            prompt_en = prompt_en or value
+    return prompt_cn, prompt_en
+
+
 def as_list(value: Any) -> list:
     return value if isinstance(value, list) else []
 
@@ -411,7 +440,7 @@ def render_vocab_card(item: dict) -> str:
         )
     )
     return f"""
-    <details class="analysis-card" data-kind="vocab-{kind}" data-search="{search_text}">
+    <details class="analysis-card" data-kind="vocab-{kind}" data-paragraph-index="{para}" data-search="{search_text}">
       <summary>
         <div class="analysis-summary-main">
           <div class="term-line">
@@ -446,7 +475,7 @@ def render_short_sentence(item: dict) -> str:
     para = esc(item.get("_paragraph", ""))
     search_text = esc(f"{en} {cn} {function} {note}")
     return f"""
-    <details class="analysis-card sentence-card" data-kind="vocab-short_sentence" data-search="{search_text}">
+    <details class="analysis-card sentence-card" data-kind="vocab-short_sentence" data-paragraph-index="{para}" data-search="{search_text}">
       <summary>
         <div class="analysis-summary-main">
           <div class="term-line"><span class="mini-tag kind-sentence">短句</span><span class="function-chip">{function}</span></div>
@@ -470,7 +499,7 @@ def render_pattern(item: dict) -> str:
     para = esc(item.get("_paragraph", ""))
     search_text = esc(f"{point} {quote} {explanation} {example}")
     return f"""
-    <details class="analysis-card pattern-card" data-kind="vocab-pattern" data-search="{search_text}">
+    <details class="analysis-card pattern-card" data-kind="vocab-pattern" data-paragraph-index="{para}" data-search="{search_text}">
       <summary>
         <div class="analysis-summary-main">
           <div class="term-line"><span class="mini-tag kind-pattern">句式</span><strong class="pattern-title">{point}</strong></div>
@@ -648,29 +677,67 @@ def chapter_label(title: str) -> str:
     return text
 
 
-def render_chapter_nav(sections: list[dict]) -> str:
-    """A novel-like chapter selector: one small block per section."""
+def normalize_sections(sections: list[dict], paragraphs: list[dict]) -> list[dict]:
+    """Normalize mixed legacy/new section ranges to sorted 1-based ranges."""
     rows = [row for row in sections if isinstance(row, dict)]
     if not rows:
-        return ""
-    # New merged studies store 1-based paragraph ranges. Older studies may
-    # still carry the original 0-based ranges, so preserve both wire formats
-    # while rendering one consistent human-facing range.
-    zero_based = int(rows[0].get("start") or 0) == 0
-    buttons = []
-    for row in rows:
-        start = max(0, int(row.get("start") or 0))
-        end = max(start, int(row.get("end") or start))
-        display_start = start + 1 if zero_based else max(1, start)
-        display_end = end + 1 if zero_based else max(display_start, end)
-        target = start if zero_based else max(0, start - 1)
-        buttons.append(
-            f'<button type="button" class="chapter-block" data-chapter-start="{target}">'
-            f"<b>{esc(chapter_label(row.get('title')))}</b>"
-            f"<small>第 {display_start}–{display_end} 段</small></button>"
+        return []
+    paragraph_indices: list[int] = []
+    for position, paragraph in enumerate(paragraphs, start=1):
+        try:
+            paragraph_indices.append(int(paragraph.get("index") or position))
+        except (TypeError, ValueError):
+            paragraph_indices.append(position)
+    if not paragraph_indices:
+        return []
+    minimum, maximum = min(paragraph_indices), max(paragraph_indices)
+    try:
+        zero_based = int(rows[0].get("start") or 0) == 0
+    except (TypeError, ValueError):
+        zero_based = False
+    normalized = []
+    for position, row in enumerate(rows, start=1):
+        try:
+            start = int(row.get("start"))
+            end = int(row.get("end") if row.get("end") is not None else start)
+        except (TypeError, ValueError):
+            continue
+        if zero_based:
+            start += 1
+            end += 1
+        start = max(minimum, start)
+        end = min(maximum, max(start, end))
+        if start > maximum or end < minimum:
+            continue
+        normalized.append(
+            {
+                "title": str(row.get("title") or f"Chapter {position}").strip(),
+                "start": start,
+                "end": end,
+            }
         )
-    buttons = "".join(buttons)
-    return f'<nav class="chapter-nav" aria-label="章节导航">{buttons}</nav>'
+    return sorted(normalized, key=lambda row: (row["start"], row["end"]))
+
+
+def render_chapter_nav(sections: list[dict]) -> str:
+    """Render one page button per parsed section."""
+    if not sections:
+        return ""
+    buttons = []
+    for index, row in enumerate(sections):
+        active = " active" if index == 0 else ""
+        current = ' aria-current="page"' if index == 0 else ""
+        buttons.append(
+            f'<button type="button" class="chapter-block{active}" '
+            f'data-section-index="{index}" data-section-start="{row["start"]}" '
+            f'data-section-end="{row["end"]}"{current}>'
+            f"<b>{esc(chapter_label(row.get('title')))}</b>"
+            f'<small>第 {row["start"]}–{row["end"]} 段</small></button>'
+        )
+    return (
+        f'<nav class="chapter-nav" aria-label="精读章节分页">'
+        f'{"".join(buttons)}</nav>'
+    )
 
 
 def fallback_chapter_sections(data: dict, paragraphs: list[dict]) -> list[dict]:
@@ -714,7 +781,7 @@ def render_paragraph(para: dict, total: int, position: int) -> str:
     stats_html = "".join(stats) or "<span>仅译文</span>"
     inline_analysis = render_inline_analysis(para)
     return f"""
-    <article class="reading-card" id="para-{esc(idx)}" data-paragraph="{esc(position)}">
+    <article class="reading-card" id="para-{esc(idx)}" data-paragraph="{esc(position)}" data-paragraph-index="{esc(idx)}">
       <header class="reading-head">
         <div class="paragraph-index"><span>{idx:02d}</span><small>/ {max(total, 1):02d}</small></div>
         <div class="paragraph-title-wrap">
@@ -806,11 +873,11 @@ def render_analysis(data: dict) -> str:
         </div>
       </div>
       <div class="filter-row" role="tablist" aria-label="解析分类">
-        <button type="button" class="filter-pill active" data-analysis-filter="all">全部 <span>{counts['all']}</span></button>
-        <button type="button" class="filter-pill" data-analysis-filter="word">词汇 <span>{counts['word']}</span></button>
-        <button type="button" class="filter-pill" data-analysis-filter="phrase">词组 <span>{counts['phrase']}</span></button>
-        <button type="button" class="filter-pill" data-analysis-filter="short_sentence">短句 <span>{counts['short_sentence']}</span></button>
-        <button type="button" class="filter-pill" data-analysis-filter="pattern">句式 <span>{counts['pattern']}</span></button>
+        <button type="button" class="filter-pill active" data-analysis-filter="all">全部 <span data-analysis-count="all">{counts['all']}</span></button>
+        <button type="button" class="filter-pill" data-analysis-filter="word">词汇 <span data-analysis-count="word">{counts['word']}</span></button>
+        <button type="button" class="filter-pill" data-analysis-filter="phrase">词组 <span data-analysis-count="phrase">{counts['phrase']}</span></button>
+        <button type="button" class="filter-pill" data-analysis-filter="short_sentence">短句 <span data-analysis-count="short_sentence">{counts['short_sentence']}</span></button>
+        <button type="button" class="filter-pill" data-analysis-filter="pattern">句式 <span data-analysis-count="pattern">{counts['pattern']}</span></button>
       </div>
       <div id="analysis-groups">{''.join(groups)}</div>
       <div class="empty-state" id="analysis-empty" hidden>没有匹配的解析，换个关键词试试。</div>
@@ -842,8 +909,10 @@ def option_rows(exercise: dict) -> list[dict]:
 def render_exercise(exercise: dict, number: int) -> str:
     ex_type = exercise.get("type", "cloze")
     meta = EXERCISE_META.get(ex_type, EXERCISE_META["cloze"])
-    prompt_cn = esc(exercise.get("prompt_cn") or exercise.get("prompt") or "")
-    prompt_en = esc(exercise.get("prompt_en") or exercise.get("question_en") or "")
+    prompt_cn_raw, prompt_en_raw = exercise_prompt_texts(exercise)
+    prompt_cn = esc(prompt_cn_raw)
+    prompt_en = esc(prompt_en_raw)
+    summary_prompt = prompt_cn or prompt_en or esc(f"请完成这道{meta['label']}。")
     hints = [esc(hint) for hint in as_list(exercise.get("hints")) if hint]
     answer = esc(
         exercise.get("answer_en")
@@ -890,17 +959,17 @@ def render_exercise(exercise: dict, number: int) -> str:
     </div>
     """
     return f"""
-    <details class="exercise-card" data-exercise-id="{ex_id}" data-type="{esc(ex_type)}" data-paragraph="{paragraph}">
+    <details class="exercise-card" data-exercise-id="{ex_id}" data-type="{esc(ex_type)}" data-paragraph="{paragraph}" data-paragraph-index="{paragraph}">
       <summary>
         <div class="exercise-number">{number:02d}</div>
         <div class="exercise-summary-text">
           <span class="mini-tag {meta['class']}">{meta['label']}</span>
-          <p>{prompt_cn or prompt_en}</p>
+          <p>{summary_prompt}</p>
         </div>
         <div class="exercise-summary-meta"><span>P{paragraph}</span><span class="chevron">⌄</span></div>
       </summary>
       <div class="exercise-body">
-        {f'<p class="prompt-en">{prompt_en}</p>' if prompt_en else ''}
+        {f'<p class="prompt-en">{prompt_en}</p>' if prompt_cn and prompt_en and prompt_en != prompt_cn else ''}
         {hint_html}
         {task_html}
         {answer_html}
@@ -929,7 +998,7 @@ def render_practice(data: dict) -> str:
     ]
     filter_html = "".join(
         f'<button type="button" class="filter-pill {"active" if key == "all" else ""}" '
-        f'data-exercise-filter="{key}">{label} <span>{count}</span></button>'
+        f'data-exercise-filter="{key}">{label} <span data-practice-count="{key}">{count}</span></button>'
         for key, label, count in filters
         if key == "all" or count
     )
@@ -978,7 +1047,7 @@ def render_summary(data: dict, vocab: list[dict]) -> str:
         kind_meta = VOCAB_KIND_META[item["_kind"]]
         rows.append(
             f"""
-            <tr class="summary-row" data-tier="{esc(item.get('tier', 'must_master'))}" data-term="{esc(str(item.get('term', '')).lower())}">
+            <tr class="summary-row" data-tier="{esc(item.get('tier', 'must_master'))}" data-term="{esc(str(item.get('term', '')).lower())}" data-paragraph-index="{paragraph}">
               <td><input type="checkbox" class="mastered-check" data-key="{esc(str(item.get('term', '')).lower())}" aria-label="标记已掌握"></td>
               <td><div class="summary-term">{term}</div><div class="summary-meta">{phonetic} {pos}</div></td>
               <td><span class="mini-tag {kind_meta['class']}">{kind_meta['label']}</span></td>
@@ -1000,9 +1069,9 @@ def render_summary(data: dict, vocab: list[dict]) -> str:
         <button type="button" class="btn btn-primary" id="copy-vocab-btn">复制生词本</button>
       </div>
       <div class="tier-strip">
-        <span class="tier-badge tier-must">重点 {counts['must_master']}</span>
-        <span class="tier-badge tier-upgrade">进阶 {counts['writing_upgrade']}</span>
-        <span class="tier-badge tier-obscure">识别 {counts['obscure']}</span>
+        <span class="tier-badge tier-must">重点 <b data-vocab-count="must_master">{counts['must_master']}</b></span>
+        <span class="tier-badge tier-upgrade">进阶 <b data-vocab-count="writing_upgrade">{counts['writing_upgrade']}</b></span>
+        <span class="tier-badge tier-obscure">识别 <b data-vocab-count="obscure">{counts['obscure']}</b></span>
       </div>
       <div class="table-controls">
         <div class="filter-row">
@@ -1169,6 +1238,7 @@ def build_html(
     sections = as_list(data.get("sections"))
     if not sections:
         sections = fallback_chapter_sections(data, paragraphs)
+    sections = normalize_sections(sections, paragraphs)
     chapter_nav = render_chapter_nav(sections)
     glossary = build_glossary(vocab)
     payload = {
@@ -1179,6 +1249,7 @@ def build_html(
         "dictionarySourceUrl": dictionary_source_url,
         "glossary": glossary,
         "tsv": build_tsv(vocab),
+        "sections": sections,
         "exerciseTotal": len(exercises),
         "dictionaryName": "柯林斯高阶英汉词典" if dictionary_mode != "none" else "",
     }
@@ -1213,9 +1284,9 @@ def build_html(
     </a>
     <nav class="main-tabs" aria-label="学习视图">
       <button type="button" class="main-tab active" id="tab-reading" data-view="reading">精读</button>
-      <button type="button" class="main-tab" id="tab-analysis" data-view="analysis">词语与句式</button>
-      <button type="button" class="main-tab" id="tab-practice" data-view="practice">主动练习 <span>{len(exercises)}</span></button>
-      <button type="button" class="main-tab" id="tab-vocab" data-view="vocab">词汇总表 <span>{len(vocab)}</span></button>
+      <button type="button" class="main-tab" id="tab-analysis" data-view="analysis">词语与句式 <span data-tab-count="analysis">{len(vocab) + len(collect_short_sentences(data)) + len(collect_patterns(data))}</span></button>
+      <button type="button" class="main-tab" id="tab-practice" data-view="practice">主动练习 <span data-tab-count="practice">{len(exercises)}</span></button>
+      <button type="button" class="main-tab" id="tab-vocab" data-view="vocab">词汇总表 <span data-tab-count="vocab">{len(vocab)}</span></button>
     </nav>
   </header>
 

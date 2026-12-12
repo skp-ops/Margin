@@ -28,6 +28,123 @@
     }
   }
 
+  const chapterBlocks = $$(".chapter-block");
+  let activeSectionIndex = chapterBlocks.length ? 0 : -1;
+
+  function sectionRange(index = activeSectionIndex) {
+    const block = chapterBlocks[index];
+    if (!block) return null;
+    const start = Number(block.dataset.sectionStart);
+    const end = Number(block.dataset.sectionEnd);
+    return Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null;
+  }
+
+  function isInActiveSection(element) {
+    const range = sectionRange();
+    if (!range) return true;
+    const paragraph = Number(element?.dataset?.paragraphIndex);
+    return (
+      Number.isFinite(paragraph) &&
+      paragraph >= range.start &&
+      paragraph <= range.end
+    );
+  }
+
+  function activateSection(index, options = {}) {
+    if (!chapterBlocks.length) return;
+    const next = Number(index);
+    if (!Number.isInteger(next) || next < 0 || next >= chapterBlocks.length) return;
+    activeSectionIndex = next;
+    chapterBlocks.forEach((block, blockIndex) => {
+      const active = blockIndex === next;
+      block.classList.toggle("active", active);
+      if (active) block.setAttribute("aria-current", "page");
+      else block.removeAttribute("aria-current");
+    });
+    applyReadingSectionFilter();
+    applyAnalysisFilter();
+    applyExerciseFilter();
+    applyVocabFilter();
+    updatePracticeProgress();
+    updateSectionCounts();
+    if (options.scrollToStart) {
+      requestAnimationFrame(() => {
+        const range = sectionRange();
+        const card = $$(".reading-card").find((item) => {
+          const paragraph = Number(item.dataset.paragraphIndex);
+          return range && paragraph >= range.start && paragraph <= range.end;
+        });
+        if (card) {
+          card.scrollIntoView({ behavior: "smooth", block: "start" });
+          card.classList.remove("focus-flash");
+          requestAnimationFrame(() => {
+            card.classList.add("focus-flash");
+            setTimeout(() => card.classList.remove("focus-flash"), 900);
+          });
+        }
+      });
+    }
+  }
+
+  function activateSectionForParagraph(paragraph, zeroBased = false) {
+    const number = Number(paragraph);
+    if (!Number.isFinite(number) || !chapterBlocks.length) return;
+    const paragraphIndex = zeroBased ? number + 1 : number;
+    const index = chapterBlocks.findIndex((block) => {
+      const start = Number(block.dataset.sectionStart);
+      const end = Number(block.dataset.sectionEnd);
+      return paragraphIndex >= start && paragraphIndex <= end;
+    });
+    if (index >= 0) activateSection(index);
+  }
+
+  function applyReadingSectionFilter() {
+    $$(".reading-card").forEach((card) => {
+      card.hidden = !isInActiveSection(card);
+    });
+  }
+
+  function updateSectionCounts() {
+    const analysisCards = $$("#analysis-groups .analysis-card").filter(isInActiveSection);
+    const practiceCards = $$(".exercise-card").filter(isInActiveSection);
+    const vocabRows = $$(".summary-row").filter(isInActiveSection);
+    const analysisCounts = {
+      all: analysisCards.length,
+      word: analysisCards.filter((card) => card.dataset.kind === "vocab-word").length,
+      phrase: analysisCards.filter((card) => card.dataset.kind === "vocab-phrase").length,
+      short_sentence: analysisCards.filter(
+        (card) => card.dataset.kind === "vocab-short_sentence"
+      ).length,
+      pattern: analysisCards.filter((card) => card.dataset.kind === "vocab-pattern").length,
+    };
+    Object.entries(analysisCounts).forEach(([kind, count]) => {
+      const target = $(`[data-analysis-count="${kind}"]`);
+      if (target) target.textContent = String(count);
+    });
+    $$("[data-practice-count]").forEach((target) => {
+      const type = target.dataset.practiceCount;
+      target.textContent = String(
+        type === "all"
+          ? practiceCards.length
+          : practiceCards.filter((card) => card.dataset.type === type).length
+      );
+    });
+    $$("[data-vocab-count]").forEach((target) => {
+      target.textContent = String(
+        vocabRows.filter((row) => row.dataset.tier === target.dataset.vocabCount).length
+      );
+    });
+    const tabCounts = {
+      analysis: analysisCards.length,
+      practice: practiceCards.length,
+      vocab: vocabRows.length,
+    };
+    Object.entries(tabCounts).forEach(([view, count]) => {
+      const target = $(`[data-tab-count="${view}"]`);
+      if (target) target.textContent = String(count);
+    });
+  }
+
   function switchView(view, options = {}) {
     $$(".main-tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.view === view));
     $$(".view-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `view-${view}`));
@@ -47,6 +164,7 @@
     button.addEventListener("click", () => {
       const view = button.dataset.gotoView;
       const paragraph = button.dataset.paragraphJump;
+      activateSectionForParagraph(paragraph);
       switchView(view, { keepScroll: true });
       requestAnimationFrame(() => {
         let target = null;
@@ -73,25 +191,17 @@
   });
 
   // Novel-style chapter selector: each block jumps to its chapter's first
-  // paragraph in the reading view.
+  // paragraph and becomes the active section for every study view.
   document.addEventListener("click", (event) => {
     const block = event.target.closest(".chapter-block");
     if (!block) return;
-    const start = Number(block.dataset.chapterStart);
     switchView("reading", { keepScroll: true });
-    requestAnimationFrame(() => {
-      const card = document.querySelector(
-        `.reading-card[data-paragraph="${CSS.escape(String(start))}"]`
-      );
-      if (!card) return;
-      card.scrollIntoView({ behavior: "smooth", block: "start" });
-      card.classList.remove("focus-flash");
-      requestAnimationFrame(() => {
-        card.classList.add("focus-flash");
-        setTimeout(() => card.classList.remove("focus-flash"), 900);
-      });
-    });
+    activateSection(Number(block.dataset.sectionIndex), { scrollToStart: true });
   });
+
+  window.__periodicalStudyFocusParagraph = (paragraphIndex) => {
+    activateSectionForParagraph(paragraphIndex, true);
+  };
 
   const progressBar = $("#reading-progress-bar");
   function updateReadingProgress() {
@@ -140,9 +250,10 @@
   function applyAnalysisFilter() {
     const query = (analysisSearch?.value || "").trim().toLowerCase();
     $$("#analysis-groups .analysis-card").forEach((card) => {
+      const sectionMatch = isInActiveSection(card);
       const wantsKind = analysisFilter === "all" || card.dataset.kind === `vocab-${analysisFilter}`;
       const textMatch = !query || (card.dataset.search || "").toLowerCase().includes(query);
-      card.hidden = !(wantsKind && textMatch);
+      card.hidden = !(sectionMatch && wantsKind && textMatch);
     });
     let visibleGroups = 0;
     $$("#analysis-groups .analysis-group").forEach((group) => {
@@ -180,8 +291,9 @@
   function applyExerciseFilter() {
     const cards = $$(".exercise-card");
     cards.forEach((card) => {
+      const sectionMatch = isInActiveSection(card);
       const typeMatch = exerciseFilter === "all" || card.dataset.type === exerciseFilter;
-      card.hidden = !typeMatch;
+      card.hidden = !(sectionMatch && typeMatch);
     });
     const empty = $("#exercise-empty");
     if (empty) empty.hidden = cards.some((card) => !card.hidden);
@@ -196,13 +308,17 @@
   function updatePracticeProgress() {
     const cards = $$(".exercise-card");
     let mastered = 0;
+    let sectionTotal = 0;
     cards.forEach((card) => {
       const record = state.practice[card.dataset.exerciseId] || {};
       const cardMastered =
         record.status === "correct" ||
         (card.dataset.type !== "choice" && record.confidence === "easy");
       card.classList.toggle("is-mastered", cardMastered);
-      if (cardMastered) mastered += 1;
+      if (isInActiveSection(card)) {
+        sectionTotal += 1;
+        if (cardMastered) mastered += 1;
+      }
       if (record.status === "correct") {
         const correctOption = $('[data-correct="true"]', card);
         if (correctOption) correctOption.classList.add("is-correct");
@@ -218,8 +334,10 @@
     });
     const text = $("#practice-progress-text");
     const bar = $("#practice-progress-bar");
-    if (text) text.textContent = `${mastered} / ${cards.length}`;
-    if (bar) bar.style.width = cards.length ? `${(mastered / cards.length) * 100}%` : "0%";
+    if (text) text.textContent = `${mastered} / ${sectionTotal}`;
+    if (bar) {
+      bar.style.width = sectionTotal ? `${(mastered / sectionTotal) * 100}%` : "0%";
+    }
   }
 
   document.addEventListener("click", (event) => {
@@ -307,9 +425,10 @@
   function applyVocabFilter() {
     const query = (vocabSearch?.value || "").trim().toLowerCase();
     $$(".summary-row").forEach((row) => {
+      const sectionMatch = isInActiveSection(row);
       const tierMatch = vocabFilter === "all" || row.dataset.tier === vocabFilter;
       const textMatch = !query || row.textContent.toLowerCase().includes(query);
-      row.hidden = !(tierMatch && textMatch);
+      row.hidden = !(sectionMatch && tierMatch && textMatch);
     });
   }
   $$("[data-vocab-filter]").forEach((button) => {
@@ -330,6 +449,9 @@
       saveState();
     });
   });
+
+  if (chapterBlocks.length) activateSection(0);
+  else updateSectionCounts();
 
   async function copyText(text) {
     try {
@@ -353,10 +475,23 @@
     }
   }
 
+  function copyableVocabTsv() {
+    const range = sectionRange();
+    if (!range || !study.tsv) return study.tsv || "";
+    const [header, ...rows] = String(study.tsv).split("\n");
+    return [
+      header,
+      ...rows.filter((row) => {
+        const paragraph = Number(row.split("\t")[6]);
+        return Number.isFinite(paragraph) && paragraph >= range.start && paragraph <= range.end;
+      }),
+    ].join("\n");
+  }
+
   $("#copy-vocab-btn")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
     const original = button.textContent;
-    const copied = await copyText(study.tsv);
+    const copied = await copyText(copyableVocabTsv());
     button.textContent = copied ? "已复制，可粘贴到表格或 Anki" : "复制失败，请检查权限";
     setTimeout(() => (button.textContent = original), 2200);
   });

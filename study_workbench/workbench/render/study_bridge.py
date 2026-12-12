@@ -425,7 +425,7 @@ _ANNOTATION_BRIDGE_TEMPLATE = r"""
       return;
     }
     if (message.type === 'periodical-focus-paragraph') {
-      switchToReadingView();
+      window.__periodicalStudyFocusParagraph?.(message.paragraph_index); switchToReadingView();
       var cards = Array.prototype.slice.call(
         document.querySelectorAll('.reading-card')
       );

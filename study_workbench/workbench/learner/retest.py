@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from workbench.core.common import list_value as _as_list, text_value as _text
+from workbench.core.exercises import exercise_prompts
 
 
 RETEST_QUESTION_LIMIT = 5
@@ -94,8 +95,7 @@ def _choice_question(exercise: dict) -> dict | None:
     correct = [option for option in options if option["correct"]]
     if len(correct) != 1:
         return None
-    prompt_cn = _text(exercise.get("prompt_cn") or exercise.get("prompt"))
-    prompt_en = _text(exercise.get("prompt_en") or exercise.get("question_en"))
+    prompt_cn, prompt_en = exercise_prompts(exercise)
     return {
         "exercise_id": str(exercise.get("_id") or ""),
         "type": "choice",

@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from workbench.core.common import list_value as _as_list, strict_text_value as _text
+from workbench.core.exercises import exercise_prompts
 from workbench.llm.errors import ModelError
 from workbench.llm.prompts import (
     EXERCISE_LEVEL_LABELS,
@@ -139,8 +140,7 @@ def _normalize_exercise(raw: Any, paragraph_index: int | None = None) -> dict | 
     if ex_type not in {"choice", "cloze", "correction", "paraphrase", "c2e", "speaking", "writing", "recall"}:
         ex_type = "cloze"
     exercise["type"] = ex_type
-    exercise["prompt_cn"] = _text(exercise.get("prompt_cn") or exercise.get("prompt"))
-    exercise["prompt_en"] = _text(exercise.get("prompt_en") or exercise.get("question_en"))
+    exercise["prompt_cn"], exercise["prompt_en"] = exercise_prompts(exercise)
     exercise["hints"] = [_text(item) for item in _as_list(exercise.get("hints")) if _text(item)]
     exercise["explanation"] = _text(exercise.get("explanation"))
     if paragraph_index is not None:
@@ -238,8 +238,7 @@ def prepare_study_for_validation(data: Any) -> Any:
                 continue
             ex_type = _infer_exercise_type(item, fallback=fallback_type)
             item["type"] = ex_type
-            prompt_cn = _text(item.get("prompt_cn") or item.get("prompt"))
-            prompt_en = _text(item.get("prompt_en") or item.get("question_en"))
+            prompt_cn, prompt_en = exercise_prompts(item)
             if not prompt_cn:
                 prompt_cn = (
                     prompt_en
@@ -579,9 +578,7 @@ def assign_exercise_paragraphs(data: dict) -> dict:
             continue
         if exercise.get("_paragraph") not in {None, "", "-"}:
             continue
-        assigned = best_paragraph(
-            exercise.get("prompt_en") or exercise.get("question_en")
-        )
+        assigned = best_paragraph(exercise_prompts(exercise)[1])
         if assigned is None:
             assigned = paragraph_indices[counter % len(paragraph_indices)]
             counter += 1

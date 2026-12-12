@@ -161,8 +161,7 @@ class RetestParityTests(unittest.TestCase):
 
 
 class RendererMarkupTests(unittest.TestCase):
-    """The study page must hand out zero-based paragraph positions and a
-    novel-style chapter selector for sectioned (segmented) studies."""
+    """The study page keeps QA wire indexes while section filtering is 1-based."""
 
     def _render(self, study: dict) -> str:
         module = RetestParityTests._renderer_module()
@@ -186,7 +185,7 @@ class RendererMarkupTests(unittest.TestCase):
             for index in range(1, count + 1)
         ]
 
-    def test_reading_cards_carry_zero_based_data_paragraph_positions(self):
+    def test_reading_cards_carry_wire_and_display_paragraph_positions(self):
         study = {
             "meta": {"title_en": "Positions", "title_cn": "位置"},
             "paragraphs": self._paragraphs(3),
@@ -194,6 +193,7 @@ class RendererMarkupTests(unittest.TestCase):
         html = self._render(study)
         for position in range(3):
             self.assertIn(f'data-paragraph="{position}"', html)
+            self.assertIn(f'data-paragraph-index="{position + 1}"', html)
         # The 1-based display index must never leak into the wire position.
         self.assertNotIn('data-paragraph="3"', html)
 
@@ -210,11 +210,79 @@ class RendererMarkupTests(unittest.TestCase):
         self.assertIn('class="chapter-nav"', html)
         self.assertIn("第一章", html)
         self.assertIn("第二部", html)
-        self.assertIn('data-chapter-start="0"', html)
-        self.assertIn('data-chapter-start="3"', html)
+        self.assertIn('data-section-index="0"', html)
+        self.assertIn('data-section-index="1"', html)
+        self.assertIn('data-section-start="1"', html)
+        self.assertIn('data-section-end="3"', html)
+        self.assertIn('data-section-start="4"', html)
+        self.assertIn('data-section-end="6"', html)
         self.assertIn("第 1–3 段", html)
         self.assertIn("第 4–6 段", html)
-        self.assertEqual(html.count('class="chapter-block"'), 2)
+        self.assertEqual(html.count('class="chapter-block'), 2)
+        self.assertEqual(html.count('class="chapter-block active"'), 1)
+        self.assertEqual(html.count("data-section-index="), 2)
+
+    def test_nine_sections_render_nine_page_buttons(self):
+        sections = [
+            {"title": f"Chapter {index}", "start": index, "end": index}
+            for index in range(1, 10)
+        ]
+        study = {
+            "meta": {"title_en": "Nine pages", "title_cn": "九页"},
+            "paragraphs": self._paragraphs(9),
+            "sections": sections,
+        }
+        html = self._render(study)
+        self.assertEqual(html.count('class="chapter-block'), 9)
+        self.assertEqual(html.count("data-section-index="), 9)
+        self.assertIn("第九章", html)
+
+    def test_section_filters_have_paragraph_anchors_on_every_study_view(self):
+        study = {
+            "meta": {"title_en": "Anchors", "title_cn": "锚点"},
+            "paragraphs": self._paragraphs(2),
+            "sections": [
+                {"title": "Chapter 1", "start": 1, "end": 1},
+                {"title": "Chapter 2", "start": 2, "end": 2},
+            ],
+            "vocab_summary": {"notes": "", "extra_items": []},
+        }
+        first, second = study["paragraphs"]
+        first["vocab"] = [
+            {"term": "alpha", "meaning": "甲", "kind": "word", "tier": "must_master"}
+        ]
+        second["vocab"] = [
+            {"term": "beta", "meaning": "乙", "kind": "word", "tier": "must_master"}
+        ]
+        first["exercises"] = [
+            {
+                "type": "choice",
+                "question": "Which word belongs to paragraph one?",
+                "options": ["alpha", "beta", "gamma"],
+                "answer": "A",
+            }
+        ]
+        second["exercises"] = [
+            {
+                "type": "choice",
+                "stem_cn": "哪一个词属于第二段？",
+                "options": ["alpha", "beta", "gamma"],
+                "answer": "B",
+            }
+        ]
+        html = self._render(study)
+        self.assertIn(
+            'class="analysis-card" data-kind="vocab-word" data-paragraph-index="1"',
+            html,
+        )
+        self.assertIn(
+            'class="analysis-card" data-kind="vocab-word" data-paragraph-index="2"',
+            html,
+        )
+        self.assertIn("Which word belongs to paragraph one?", html)
+        self.assertIn("哪一个词属于第二段？", html)
+        self.assertIn('data-tab-count="practice"', html)
+        self.assertIn('data-practice-count="all"', html)
 
     def test_chapter_nav_hidden_without_sections(self):
         study = {

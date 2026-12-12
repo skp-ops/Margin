@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from workbench.core.common import list_value as _as_list, strict_text_value as _text
+from workbench.core.exercises import exercise_prompts
 
 
 def _issue(
@@ -82,10 +83,8 @@ def _validate_exercise(exercise: Any, path: str, *, paragraph_index: int | None 
     ex_type = aliases.get(ex_type, ex_type)
     if not ex_type:
         issues.append(_issue(_join(path, "type"), "练习缺少 type", "exercises", paragraph_index=paragraph_index))
-    if not _text(exercise.get("prompt_cn") or exercise.get("prompt")):
-        issues.append(
-            _issue(_join(path, "prompt_cn"), "练习缺少中文题干", "exercises", paragraph_index=paragraph_index)
-        )
+    if not any(exercise_prompts(exercise)):
+        issues.append(_issue(_join(path, "prompt_cn"), "练习缺少中文题干", "exercises", paragraph_index=paragraph_index))
     if ex_type == "choice":
         options = _as_list(exercise.get("options"))
         if len(options) not in {3, 4}:

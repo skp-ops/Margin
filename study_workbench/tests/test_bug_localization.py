@@ -114,6 +114,30 @@ class LibraryBugTests(unittest.TestCase):
 
 
 class NormalizationBugTests(unittest.TestCase):
+    def test_exercise_stem_aliases_are_preserved(self):
+        normalized = _normalize_exercise(
+            {
+                "type": "choice",
+                "stem": "Which option completes the sentence?",
+                "options": ["one", "two", "three"],
+                "answer": "A",
+            },
+            1,
+        )
+        self.assertEqual(
+            normalized["prompt_en"], "Which option completes the sentence?"
+        )
+        normalized_cn = _normalize_exercise(
+            {
+                "type": "choice",
+                "question_cn": "哪一项最符合原文？",
+                "options": ["甲", "乙", "丙"],
+                "answer": "B",
+            },
+            1,
+        )
+        self.assertEqual(normalized_cn["prompt_cn"], "哪一项最符合原文？")
+
     def test_one_based_answer_index_maps_to_option_a(self):
         """BUG-2a: ``answer_index: 1`` (one-based) normalizes to "B" instead of "A".
 

@@ -24,6 +24,10 @@ from workbench.llm.merge import (  # noqa: E402
     merge_segments,
     synthesize_meta,
 )
+from workbench.llm.long_text_layout import (  # noqa: E402
+    MAX_PARAGRAPH_WORDS,
+    merge_short_paragraphs,
+)
 from workbench.llm.segment import (  # noqa: E402
     LONG_INPUT_SEGMENT_WORDS,
     MAX_SEGMENT_WORDS,
@@ -404,7 +408,7 @@ class AlignTests(unittest.TestCase):
 
 
 class MergeTests(unittest.TestCase):
-    def make_result(self, index, section, paragraph_count, extra_terms):
+    def make_result(self, index, section, paragraph_count, extra_terms, words=70):
         return {
             "index": index,
             "section_title": section,
@@ -414,7 +418,7 @@ class MergeTests(unittest.TestCase):
                         "index": 99,
                         "topic": "主题",
                         "reading_note": "",
-                        "en": f"Block {index}-{number}",
+                        "en": f"Block {index}-{number}. {block_text(words)}",
                         "cn": "译文",
                         "vocab": [],
                         "short_sentences": [],
@@ -447,7 +451,8 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(
             merged["sections"],
             [
-                {"title": "Chapter 1", "start": 1, "end": 5},
+                {"title": "Chapter 1", "start": 1, "end": 2},
+                {"title": "Chapter 1", "start": 3, "end": 5},
                 {"title": "Chapter 2", "start": 6, "end": 6},
             ],
         )
@@ -490,6 +495,142 @@ class MergeTests(unittest.TestCase):
                 {"title": "Chapter 2", "start": 3, "end": 3},
             ],
         )
+
+    def test_every_parsed_segment_gets_a_page_even_when_titles_are_missing(self):
+        titles = [
+            "Chapter 1",
+            "",
+            "Chapter 1",
+            "",
+            "Chapter 2",
+            "",
+            "",
+            "Chapter 3",
+            "",
+        ]
+        results = [
+            self.make_result(index, title, 1, [])
+            for index, title in enumerate(titles)
+        ]
+        merged, _warnings = merge_segments(
+            results,
+            meta={
+                "title_en": "Nine sections",
+                "title_cn": "九段长文",
+                "source": "Test",
+                "difficulty": "外刊进阶 / C1",
+                "category": "Testing",
+                "background": "",
+                "reading_question": "九段如何展开？",
+                "argument_map": [{"label": "一", "text": "逐步展开。"}],
+            },
+            vocab_notes="",
+        )
+        self.assertEqual(len(merged["sections"]), 9)
+        self.assertEqual(
+            [row["start"] for row in merged["sections"]],
+            list(range(1, 10)),
+        )
+        self.assertEqual(
+            [row["end"] for row in merged["sections"]],
+            list(range(1, 10)),
+        )
+        self.assertEqual(merged["sections"][1]["title"], "Chapter 2")
+        self.assertEqual(merged["sections"][3]["title"], "Chapter 4")
+        self.assertEqual(merged["sections"][4]["title"], "Chapter 2")
+        finalized, _final_warnings = finalize_study(merged, exercise_level="medium")
+        self.assertEqual(finalized["sections"], merged["sections"])
+
+    def test_short_paragraph_merge_combines_content_and_remaps_exercises(self):
+        paragraphs = [
+            {
+                "index": 1,
+                "topic": "第一主题",
+                "reading_note": "第一条提示。",
+                "en": "short words " * 10,
+                "cn": "第一段。",
+                "vocab": [{"term": "short"}],
+                "short_sentences": [{"en": "short words"}],
+                "grammar": [],
+                "exercises": [{"type": "choice", "_paragraph": 1}],
+                "c2e_practice": [],
+            },
+            {
+                "index": 2,
+                "topic": "第二主题",
+                "reading_note": "第二条提示。",
+                "en": "more words " * 10,
+                "cn": "第二段。",
+                "vocab": [{"term": "more"}],
+                "short_sentences": [],
+                "grammar": [{"point": "比较结构"}],
+                "exercises": [{"type": "cloze", "_paragraph": 2}],
+                "c2e_practice": [{"prompt_cn": "翻译第二段。"}],
+            },
+        ]
+        merged, index_map = merge_short_paragraphs(paragraphs, start_index=5)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(index_map, {1: 5, 2: 5})
+        paragraph = merged[0]
+        self.assertEqual(paragraph["index"], 5)
+        self.assertEqual(paragraph["topic"], "第一主题")
+        self.assertIn("short words", paragraph["en"])
+        self.assertIn("more words", paragraph["en"])
+        self.assertEqual([item["term"] for item in paragraph["vocab"]], ["short", "more"])
+        self.assertEqual(len(paragraph["short_sentences"]), 1)
+        self.assertEqual(paragraph["grammar"][0]["point"], "比较结构")
+        self.assertEqual(
+            [item["_paragraph"] for item in paragraph["exercises"]],
+            [5, 5],
+        )
+        self.assertEqual(paragraph["c2e_practice"][0]["_paragraph"], 5)
+        self.assertIn("第一条提示。 第二条提示。", paragraph["reading_note"])
+
+    def test_short_paragraph_does_not_merge_past_the_word_cap(self):
+        paragraphs = [
+            {"index": 1, "en": "long words " * 100},
+            {"index": 2, "en": "short words " * 60},
+        ]
+        merged, _index_map = merge_short_paragraphs(paragraphs)
+        self.assertEqual(len(merged), 2)
+        self.assertGreater(
+            len((paragraphs[0]["en"] + paragraphs[1]["en"]).split()),
+            MAX_PARAGRAPH_WORDS,
+        )
+
+    def test_merge_segments_never_combines_paragraphs_across_sections(self):
+        results = [
+            self.make_result(0, "Chapter 1", 1, [], words=10),
+            self.make_result(1, "Chapter 2", 1, [], words=10),
+        ]
+        merged, _warnings = merge_segments(
+            results,
+            meta={"title_en": "Two sections", "title_cn": "两段"},
+            vocab_notes="",
+        )
+        self.assertEqual(len(merged["paragraphs"]), 2)
+        self.assertEqual(
+            merged["sections"],
+            [
+                {"title": "Chapter 1", "start": 1, "end": 1},
+                {"title": "Chapter 2", "start": 2, "end": 2},
+            ],
+        )
+
+    def test_top_level_exercise_follows_its_merged_paragraph(self):
+        result = self.make_result(0, "Chapter 1", 2, [], words=10)
+        for number, paragraph in enumerate(result["data"]["paragraphs"], start=1):
+            paragraph["index"] = number
+        result["data"]["exercises"] = [
+            {"type": "choice", "prompt_en": "second paragraph", "_paragraph": 2}
+        ]
+        merged, _warnings = merge_segments(
+            [result],
+            meta={"title_en": "Mapped", "title_cn": "映射"},
+            vocab_notes="",
+        )
+        self.assertEqual(len(merged["paragraphs"]), 1)
+        self.assertEqual(merged["exercises"][0]["_paragraph"], 1)
 
 
 class MetaSynthesisTests(unittest.TestCase):
