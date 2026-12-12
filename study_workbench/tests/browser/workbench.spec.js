@@ -384,6 +384,74 @@ test("study iframe bridge rejects wrong origins, sources, schemas, and oversized
   expect(result.acceptedShape).toBe(true);
 });
 
+test("library mirrors section-aware reading progress from the study frame", async ({ page }) => {
+  await waitForStartup(page);
+  const result = await page.evaluate(async () => {
+    const articleId = window.state.articles[0].id;
+    const frame = document.querySelector("#studyFrame");
+    frame.srcdoc = `
+      <!doctype html>
+      <section id="view-reading" class="active">
+        <div id="reading-progress-bar" data-progress="100"></div>
+        <article class="reading-card" data-paragraph-index="1"></article>
+      </section>`;
+    await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+
+    let captured = null;
+    const original = window.updateArticleProgress;
+    window.updateArticleProgress = (id, patch) => {
+      captured = { id, patch };
+    };
+    try {
+      window.syncFrameReadingProgress(articleId);
+    } finally {
+      window.updateArticleProgress = original;
+    }
+    return captured;
+  });
+
+  expect(result?.id).toBeTruthy();
+  expect(result?.patch?.reading).toBe(100);
+});
+
+test("library replaces a stale completed value with authoritative section progress", async ({ page }) => {
+  await waitForStartup(page);
+  const result = await page.evaluate(async () => {
+    const articleId = window.state.articles[0].id;
+    window.state.progress[articleId] = {
+      ...(window.state.progress[articleId] || {}),
+      reading: 100,
+      activeParagraph: 3,
+    };
+    const frame = document.querySelector("#studyFrame");
+    frame.srcdoc = `
+      <!doctype html>
+      <section id="view-reading" class="active">
+        <div id="reading-progress-bar" data-progress="0"></div>
+        <article class="reading-card" data-paragraph-index="1"></article>
+        <article class="reading-card" data-paragraph-index="2"></article>
+        <article class="reading-card" data-paragraph-index="3"></article>
+      </section>`;
+    await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+
+    let captured = null;
+    const original = window.updateArticleProgress;
+    window.updateArticleProgress = (id, patch) => {
+      captured = { id, patch };
+    };
+    try {
+      window.syncFrameReadingProgress(articleId);
+    } finally {
+      window.updateArticleProgress = original;
+    }
+    return captured;
+  });
+
+  expect(result?.id).toBeTruthy();
+  expect(result?.patch?.reading).toBe(0);
+  expect(result?.patch?.readingAuthoritative).toBe(true);
+});
+
 test("selection toolbar creates a paragraph note, renders its highlight, and restores it after reload", async ({ page }) => {
   let annotations = [];
   await page.route("**/api/annotations?*", async (route) => {

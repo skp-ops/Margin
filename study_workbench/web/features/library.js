@@ -745,6 +745,14 @@
     const visible =
       document.visibilityState === "visible" && doc.visibilityState !== "hidden";
     const threshold = frame.contentWindow.innerHeight * 0.72;
+    const progressBar = doc.getElementById("reading-progress-bar");
+    const reportedProgress = Number(progressBar?.dataset.progress);
+    const sectionReading = Number.isFinite(reportedProgress)
+      ? Math.min(100, Math.max(0, reportedProgress))
+      : 0;
+    const sectionAwareReading = Boolean(
+      doc.querySelector(".chapter-block") && progressBar?.dataset.progress !== undefined
+    );
     let reached = 0;
     cards.forEach((card, index) => {
       const rect = card.getBoundingClientRect();
@@ -763,14 +771,25 @@
     const readCount = cards.filter(
       (_card, index) => (Number(tracker.dwell[index]) || 0) >= PARAGRAPH_DWELL_MS
     ).length;
-    const reading = Math.round((readCount / cards.length) * 100);
     const previous = state.progress[articleId] || {};
+    const dwellReading = Math.round((readCount / cards.length) * 100);
+    // Section progress is authoritative: it already preserves the highest
+    // ratio for each section, while the old total-paragraph value can contain
+    // an incorrect 100% from builds that ignored pagination.
+    const reading = Math.round(
+      sectionAwareReading
+        ? sectionReading
+        : Math.max(Number(previous.reading) || 0, dwellReading)
+    );
+    const readingAuthoritative = sectionAwareReading || previous.readingAuthoritative === true;
     if (
       reading !== Number(previous.reading || 0) ||
-      reached !== Number(previous.activeParagraph || 0)
+      reached !== Number(previous.activeParagraph || 0) ||
+      readingAuthoritative !== (previous.readingAuthoritative === true)
     ) {
       updateArticleProgress(articleId, {
         reading,
+        readingAuthoritative,
         activeParagraph: reached,
         dwell: tracker.dwell.slice(),
       });

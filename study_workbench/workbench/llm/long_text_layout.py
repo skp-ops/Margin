@@ -6,6 +6,7 @@ import copy
 from typing import Any
 
 from workbench.core.common import strict_text_value as _text
+from workbench.llm.section_titles import titles_follow_source_order
 from workbench.llm.segment import word_count
 
 MIN_PARAGRAPH_WORDS = 60
@@ -16,14 +17,20 @@ _LIST_FIELDS = ("vocab", "short_sentences", "grammar", "exercises", "c2e_practic
 
 def build_sections(segment_infos: list[dict[str, Any]]) -> list[dict]:
     """Return one reading page for every parsed segment, in source order."""
+    source_titles = [
+        _text(info.get("section_title") or "").strip() for info in segment_infos
+    ]
+    preserve_titles = titles_follow_source_order(source_titles)
     sections: list[dict] = []
     for position, info in enumerate(segment_infos, start=1):
         start = int(info.get("start") or 1)
         end = max(start, int(info.get("end") or start))
+        source_title = source_titles[position - 1]
         sections.append(
             {
-                "title": _text(info.get("section_title") or "").strip()
-                or f"Chapter {position}",
+                "title": source_title
+                if preserve_titles and source_title
+                else f"Chapter {position}",
                 "start": start,
                 "end": end,
             }

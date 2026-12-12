@@ -452,8 +452,8 @@ class MergeTests(unittest.TestCase):
             merged["sections"],
             [
                 {"title": "Chapter 1", "start": 1, "end": 2},
-                {"title": "Chapter 1", "start": 3, "end": 5},
-                {"title": "Chapter 2", "start": 6, "end": 6},
+                {"title": "Chapter 2", "start": 3, "end": 5},
+                {"title": "Chapter 3", "start": 6, "end": 6},
             ],
         )
         terms = [item["term"] for item in merged["vocab_summary"]["extra_items"]]
@@ -499,14 +499,14 @@ class MergeTests(unittest.TestCase):
     def test_every_parsed_segment_gets_a_page_even_when_titles_are_missing(self):
         titles = [
             "Chapter 1",
-            "",
             "Chapter 1",
-            "",
             "Chapter 2",
-            "",
-            "",
             "Chapter 3",
-            "",
+            "Chapter 3",
+            "Chapter 4",
+            "Chapter 5",
+            "Chapter 10",
+            "Chapter 6",
         ]
         results = [
             self.make_result(index, title, 1, [])
@@ -535,11 +535,27 @@ class MergeTests(unittest.TestCase):
             [row["end"] for row in merged["sections"]],
             list(range(1, 10)),
         )
-        self.assertEqual(merged["sections"][1]["title"], "Chapter 2")
-        self.assertEqual(merged["sections"][3]["title"], "Chapter 4")
-        self.assertEqual(merged["sections"][4]["title"], "Chapter 2")
+        self.assertEqual(
+            [row["title"] for row in merged["sections"]],
+            [f"Chapter {number}" for number in range(1, 10)],
+        )
         finalized, _final_warnings = finalize_study(merged, exercise_level="medium")
         self.assertEqual(finalized["sections"], merged["sections"])
+
+    def test_unique_ordered_source_titles_are_preserved(self):
+        results = [
+            self.make_result(0, "Chapter 1", 1, []),
+            self.make_result(1, "Part II", 1, []),
+        ]
+        merged, _warnings = merge_segments(
+            results,
+            meta={"title_en": "Ordered titles", "title_cn": "有序标题"},
+            vocab_notes="",
+        )
+        self.assertEqual(
+            [row["title"] for row in merged["sections"]],
+            ["Chapter 1", "Part II"],
+        )
 
     def test_short_paragraph_merge_combines_content_and_remaps_exercises(self):
         paragraphs = [

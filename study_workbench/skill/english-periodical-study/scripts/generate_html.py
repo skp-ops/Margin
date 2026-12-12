@@ -716,7 +716,12 @@ def normalize_sections(sections: list[dict], paragraphs: list[dict]) -> list[dic
                 "end": end,
             }
         )
-    return sorted(normalized, key=lambda row: (row["start"], row["end"]))
+    normalized = sorted(normalized, key=lambda row: (row["start"], row["end"]))
+    labels = [chapter_label(row.get("title")) for row in normalized]
+    if len(labels) != len(set(labels)):
+        for position, row in enumerate(normalized, start=1):
+            row["title"] = f"Chapter {position}"
+    return normalized
 
 
 def render_chapter_nav(sections: list[dict]) -> str:

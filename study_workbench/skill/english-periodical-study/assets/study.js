@@ -30,6 +30,9 @@
 
   const chapterBlocks = $$(".chapter-block");
   let activeSectionIndex = chapterBlocks.length ? 0 : -1;
+  let sectionReadRatios = Array.isArray(state.readingSections)
+    ? state.readingSections.slice(0, chapterBlocks.length)
+    : [];
 
   function sectionRange(index = activeSectionIndex) {
     const block = chapterBlocks[index];
@@ -67,6 +70,7 @@
     applyVocabFilter();
     updatePracticeProgress();
     updateSectionCounts();
+    updateReadingProgress();
     if (options.scrollToStart) {
       requestAnimationFrame(() => {
         const range = sectionRange();
@@ -81,6 +85,7 @@
             card.classList.add("focus-flash");
             setTimeout(() => card.classList.remove("focus-flash"), 900);
           });
+          updateReadingProgress();
         }
       });
     }
@@ -154,6 +159,7 @@
       window.scrollTo({ top, behavior: options.instant ? "auto" : "smooth" });
     }
     if (view === "practice") updatePracticeProgress();
+    if (view === "reading") updateReadingProgress();
   }
 
   $$(".main-tab").forEach((tab) => {
@@ -205,9 +211,61 @@
 
   const progressBar = $("#reading-progress-bar");
   function updateReadingProgress() {
-    const scrollable = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    const percent = Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100));
+    if (!progressBar) return;
+    const readingPanel = $("#view-reading");
+    if (chapterBlocks.length && !readingPanel?.classList.contains("active")) return;
+
+    let percent = 0;
+    if (chapterBlocks.length) {
+      if (sectionReadRatios.length !== chapterBlocks.length) {
+        sectionReadRatios = Array.from(
+          { length: chapterBlocks.length },
+          (_unused, index) => Number(sectionReadRatios[index]) || 0
+        );
+      }
+      const sectionCards = $$(".reading-card").filter(isInActiveSection);
+      if (sectionCards.length) {
+        const first = sectionCards[0].getBoundingClientRect();
+        const last = sectionCards[sectionCards.length - 1].getBoundingClientRect();
+        const sectionTop = first.top + window.scrollY;
+        const sectionBottom = last.bottom + window.scrollY;
+        const readingAnchor = window.scrollY + Math.max(1, window.innerHeight - 24);
+        let ratio = Math.min(
+          1,
+          Math.max(0, (readingAnchor - sectionTop) / Math.max(1, sectionBottom - sectionTop))
+        );
+        const atPageBottom =
+          window.scrollY + window.innerHeight >=
+          document.documentElement.scrollHeight - 2;
+        const sectionAtViewportBottom =
+          last.bottom <= window.innerHeight + 8;
+        if (
+          sectionAtViewportBottom ||
+          (atPageBottom && activeSectionIndex === chapterBlocks.length - 1)
+        ) {
+          ratio = 1;
+        }
+        const previousRatio = sectionReadRatios[activeSectionIndex] || 0;
+        if (ratio > previousRatio) {
+          sectionReadRatios[activeSectionIndex] = ratio;
+          state.readingSections = sectionReadRatios.slice();
+          if (ratio >= 1 || ratio - previousRatio >= 0.05) saveState();
+        }
+      }
+      const totalRatio = sectionReadRatios.reduce((total, ratio) => total + ratio, 0);
+      percent = (totalRatio / chapterBlocks.length) * 100;
+    } else {
+      const scrollable = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      percent = (window.scrollY / scrollable) * 100;
+    }
+
+    percent = Math.min(100, Math.max(0, percent));
+    if (percent >= 99.95) percent = 100;
     progressBar.style.width = `${percent}%`;
+    progressBar.dataset.progress = percent.toFixed(1);
   }
   window.addEventListener("scroll", updateReadingProgress, { passive: true });
   window.addEventListener("resize", updateReadingProgress);

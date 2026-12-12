@@ -100,10 +100,16 @@
       serverRecord.practiceAttempts,
       localRecord.practiceAttempts
     );
+    const readingAuthoritative =
+      serverRecord.readingAuthoritative === true ||
+      localRecord.readingAuthoritative === true;
     return {
       ...serverRecord,
       ...newer,
-      reading: Math.max(numeric(serverRecord.reading), numeric(localRecord.reading)),
+      reading: readingAuthoritative
+        ? numeric(newer.reading)
+        : Math.max(numeric(serverRecord.reading), numeric(localRecord.reading)),
+      readingAuthoritative,
       practice: Math.max(numeric(serverRecord.practice), numeric(localRecord.practice)),
       practiceTotal: Math.max(
         numeric(serverRecord.practiceTotal),

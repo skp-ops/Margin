@@ -76,6 +76,26 @@ test("progress merge preserves the strongest progress and latest active paragrap
   assert.deepEqual(merged.activityDates, ["2026-12-07", "2026-12-08"]);
 });
 
+test("authoritative section reading can replace a stale higher value", () => {
+  const merged = sync.mergeProgressRecords(
+    {
+      reading: 100,
+      activeParagraph: 3,
+      revision: 4,
+      updatedAt: "2026-12-08T08:00:00Z",
+    },
+    {
+      reading: 12,
+      readingAuthoritative: true,
+      activeParagraph: 1,
+      revision: 4,
+      updatedAt: "2026-12-08T09:00:00Z",
+    }
+  );
+  assert.equal(merged.reading, 12);
+  assert.equal(merged.readingAuthoritative, true);
+});
+
 test("article patches coalesce only for the same article while unsent", () => {
   let outbox = sync.enqueueArticlePatch([], {
     article_uid: "art-1",

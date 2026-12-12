@@ -224,8 +224,21 @@ class RendererMarkupTests(unittest.TestCase):
 
     def test_nine_sections_render_nine_page_buttons(self):
         sections = [
-            {"title": f"Chapter {index}", "start": index, "end": index}
-            for index in range(1, 10)
+            {"title": title, "start": index, "end": index}
+            for index, title in enumerate(
+                [
+                    "Chapter 1",
+                    "Chapter 1",
+                    "Chapter 2",
+                    "Chapter 3",
+                    "Chapter 3",
+                    "Chapter 4",
+                    "Chapter 5",
+                    "Chapter 10",
+                    "Chapter 6",
+                ],
+                start=1,
+            )
         ]
         study = {
             "meta": {"title_en": "Nine pages", "title_cn": "九页"},
@@ -235,7 +248,12 @@ class RendererMarkupTests(unittest.TestCase):
         html = self._render(study)
         self.assertEqual(html.count('class="chapter-block'), 9)
         self.assertEqual(html.count("data-section-index="), 9)
+        for label in "一二三四五六七八九":
+            self.assertEqual(html.count(f"<b>第{label}章</b>"), 1)
+        self.assertNotIn("<b>第十章</b>", html)
         self.assertIn("第九章", html)
+        self.assertIn("sectionReadRatios", html)
+        self.assertIn("progressBar.dataset.progress", html)
 
     def test_section_filters_have_paragraph_anchors_on_every_study_view(self):
         study = {
