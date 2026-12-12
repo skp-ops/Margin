@@ -102,7 +102,7 @@ class ExerciseLevelContractTests(unittest.TestCase):
         self.assertIn("window.EXERCISE_LEVEL_LABELS", self.runtime_js)
         self.assertIn("periodical_workbench_default_exercise_level_v1", self.runtime_js)
 
-    def test_three_segmented_level_controls_with_help_text(self):
+    def test_three_segmented_level_controls_keep_dialog_help_text(self):
         for control_id in (
             "exerciseLevelControl",
             "defaultExerciseLevelControl",
@@ -110,7 +110,7 @@ class ExerciseLevelContractTests(unittest.TestCase):
         ):
             self.assertIn(f'id="{control_id}"', self.html)
         self.assertEqual(
-            self.html.count("题数由模型按文章长度与考点密度决定"), 3
+            self.html.count("题数由模型按文章长度与考点密度决定"), 2
         )
         self.assertIn('role="radiogroup"', self.html)
         self.assertIn('aria-checked="true"', self.html)

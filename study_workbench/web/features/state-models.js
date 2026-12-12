@@ -211,14 +211,17 @@
 
   window.persistSettings = function persistSettings(config) {
     const index = state.models.findIndex((model) => model.id === config.id);
-    if (index >= 0) state.models.splice(index, 1);
-    config.fallbackPriority = 0;
-    state.models.unshift({ ...config });
+    const existing = index >= 0;
+    const wasSelected = state.selectedModelId === config.id;
+    if (existing) state.models.splice(index, 1, { ...config });
+    else state.models.unshift({ ...config });
     state.models.forEach((model, order) => {
       model.fallbackPriority = order;
     });
-    state.selectedModelId = config.id;
-    state.config = { ...config };
+    if (!existing || wasSelected) {
+      state.selectedModelId = config.id;
+      state.config = { ...config };
+    }
     persistModels();
   }
 

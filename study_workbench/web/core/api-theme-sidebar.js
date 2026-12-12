@@ -94,7 +94,7 @@
     const allowed = new Set(["normal", "large", "xlarge"]);
     state.fontSize = allowed.has(size) ? size : "normal";
     document.documentElement.dataset.fontSize = state.fontSize;
-    if ($("#fontSizeSelect")) $("#fontSizeSelect").value = state.fontSize;
+    window.setFontSizePicker?.(state.fontSize);
     if (persist) safeStorageSet(localStorage, STORAGE.fontSize, state.fontSize);
     applyFrameFontSize();
   }
@@ -108,7 +108,7 @@
     const allowed = new Set(["system", "reduced"]);
     state.motion = allowed.has(value) ? value : "system";
     document.documentElement.dataset.motion = state.motion;
-    if ($("#motionPreference")) $("#motionPreference").value = state.motion;
+    window.setMotionPicker?.(state.motion);
     if (persist) safeStorageSet(localStorage, STORAGE.motion, state.motion);
   }
 

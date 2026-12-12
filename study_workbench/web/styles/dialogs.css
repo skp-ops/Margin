@@ -963,6 +963,11 @@ dialog[open] {
   margin-left: auto;
 }
 
+.settings-dialog:has(#settingsNotifications:not([hidden])) .settings-footer,
+.settings-dialog:has(#settingsSafety:not([hidden])) .settings-footer {
+  border-top-color: transparent;
+}
+
 .manual-vocab-dialog {
   width: min(580px, calc(100vw - 36px));
 }
@@ -1091,12 +1096,71 @@ dialog[open] {
 }
 
 .settings-panel {
+  position: relative;
   min-height: 100%;
   padding: 22px;
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--surface-raised);
   animation: settings-panel-in 160ms ease both;
+}
+
+.model-library-view,
+.model-editor-sheet {
+  min-width: 0;
+}
+
+.model-library-view[hidden],
+.model-editor-sheet[hidden] {
+  display: none;
+}
+
+.settings-dialog .model-library-view {
+  padding-top: 2px;
+}
+
+.settings-dialog .model-editor-sheet {
+  margin-top: 2px;
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.model-editor-sheet-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.model-editor-sheet-header h4 {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.model-editor-back {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: var(--font-control);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.model-editor-back:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
 @keyframes settings-panel-in {
@@ -1319,6 +1383,23 @@ dialog[open] {
 .model-workflow {
   display: grid;
   gap: 14px;
+}
+
+.settings-dialog .model-editor-sheet .model-workflow-step {
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.settings-dialog .model-editor-sheet .model-workflow-step:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.settings-dialog .model-editor-sheet .model-workflow-heading {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .model-workflow-step {
@@ -1795,6 +1876,14 @@ dialog[open] {
     padding: 14px;
   }
 
+  .settings-dialog .model-editor-sheet {
+    padding: 13px;
+  }
+
+  .model-editor-sheet-header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
   .model-workflow-heading {
     grid-template-columns: 32px minmax(0, 1fr);
   }
@@ -1855,6 +1944,30 @@ dialog[open] {
 
 .settings-preference-grid .field {
   margin-bottom: 0;
+}
+
+.settings-preference-control {
+  width: min(100%, 320px);
+  margin-top: 7px;
+}
+
+.settings-preference-control button {
+  min-height: 34px;
+}
+
+.segmented-control.settings-preference-two {
+  width: min(100%, 180px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.settings-preference-two button {
+  width: 100%;
+}
+
+.settings-preference-control button[aria-checked="true"] {
+  background: var(--paper-strong);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(23, 32, 51, 0.14);
 }
 
 .path-input-row {

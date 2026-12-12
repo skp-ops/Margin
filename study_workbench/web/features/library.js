@@ -70,7 +70,6 @@
       list.innerHTML = `
         <div class="model-profile-empty" role="listitem">
           <strong>还没有模型配置</strong>
-          <span>从第 1 步开始填写连接信息，再设置费率和调用优先级。</span>
         </div>`;
       return;
     }

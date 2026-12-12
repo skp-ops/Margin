@@ -1442,7 +1442,7 @@
     </form>
   </dialog>
 
-  <dialog class="app-dialog settings-dialog" id="settingsDialog">
+  <dialog class="app-dialog settings-dialog" id="settingsDialog" data-close-on-backdrop="false">
     <form id="settingsForm" method="dialog">
       <header class="dialog-header">
         <div>
@@ -1502,7 +1502,6 @@
                 <div>
                   <span class="section-kicker">01 · ARTICLE LIBRARY</span>
                   <h3>文章库</h3>
-                  <p>管理精读文件的扫描位置，以及文章管理页的默认浏览方式。</p>
                 </div>
               </div>
               <div class="settings-field-stack">
@@ -1523,10 +1522,8 @@
                     <option value="10">10 篇</option>
                     <option value="20">20 篇</option>
                   </select>
-                  <small>只影响文章管理页，不改变文章内容。</small>
                 </label>
               </div>
-              <p class="settings-inline-note">路径切换会在保存时检查目录是否可读；已有文章与学习记录不会被移动。</p>
             </section>
 
             <section class="settings-panel" id="settingsAppearance" role="tabpanel"
@@ -1535,38 +1532,37 @@
                 <div>
                   <span class="section-kicker">02 · INTERFACE</span>
                   <h3>外观与阅读</h3>
-                  <p>主题和字号会同步到工作台与精读正文，并保存在当前浏览器。</p>
                 </div>
               </div>
-              <div class="settings-field-grid">
-                <label class="field">
+              <div class="settings-field-grid settings-preference-grid">
+                <div class="field">
                   <span>界面字号</span>
-                  <select id="fontSizeSelect" aria-label="调整界面字号">
-                    <option value="normal">标准字号</option>
-                    <option value="large">大字号</option>
-                    <option value="xlarge">特大字号</option>
-                  </select>
-                </label>
-                <label class="field">
+                  <div class="segmented-control settings-preference-control" id="fontSizeControl"
+                       role="radiogroup" aria-label="调整界面字号">
+                    <button type="button" data-font-size="normal" role="radio" aria-checked="false">小</button>
+                    <button type="button" data-font-size="large" role="radio" aria-checked="true">中</button>
+                    <button type="button" data-font-size="xlarge" role="radio" aria-checked="false">大</button>
+                  </div>
+                </div>
+                <div class="field">
                   <span>界面动效</span>
-                  <select id="motionPreference">
-                    <option value="system">跟随系统设置</option>
-                    <option value="reduced">始终减弱动效</option>
-                  </select>
-                  <small>减弱后会关闭页面切换、Toast 和卡片重排动画。</small>
-                </label>
+                  <div class="segmented-control settings-preference-control settings-preference-two"
+                       id="motionControl" role="radiogroup" aria-label="界面动效">
+                    <button type="button" data-motion="system" role="radio" aria-checked="true">开</button>
+                    <button type="button" data-motion="reduced" role="radio" aria-checked="false">关</button>
+                  </div>
+                </div>
               </div>
               <div class="settings-theme-picker">
                 <div class="settings-theme-heading">
                   <div>
                     <strong id="themePickerTitle">阅读主题</strong>
-                    <p id="themePickerHelp">主题会同步到工作台与精读页面，并保存在当前浏览器。</p>
                   </div>
                   <svg aria-hidden="true"><use href="#i-palette"/></svg>
                 </div>
                 <div class="theme-options settings-theme-options" role="radiogroup" aria-labelledby="themePickerTitle">
                   <label class="theme-option theme-option-paper">
-                    <input type="radio" name="workbenchTheme" value="paper" aria-describedby="themePickerHelp" checked>
+                    <input type="radio" name="workbenchTheme" value="paper" checked>
                     <span class="theme-preview" aria-hidden="true">
                       <span class="theme-preview-rail"></span>
                       <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
@@ -1576,7 +1572,7 @@
                     <span class="theme-selected-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
                   </label>
                   <label class="theme-option theme-option-forest">
-                    <input type="radio" name="workbenchTheme" value="forest" aria-describedby="themePickerHelp">
+                    <input type="radio" name="workbenchTheme" value="forest">
                     <span class="theme-preview" aria-hidden="true">
                       <span class="theme-preview-rail"></span>
                       <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
@@ -1586,7 +1582,7 @@
                     <span class="theme-selected-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
                   </label>
                   <label class="theme-option theme-option-midnight">
-                    <input type="radio" name="workbenchTheme" value="midnight" aria-describedby="themePickerHelp">
+                    <input type="radio" name="workbenchTheme" value="midnight">
                     <span class="theme-preview" aria-hidden="true">
                       <span class="theme-preview-rail"></span>
                       <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
@@ -1596,7 +1592,7 @@
                     <span class="theme-selected-mark" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
                   </label>
                   <label class="theme-option theme-option-sea">
-                    <input type="radio" name="workbenchTheme" value="sea" aria-describedby="themePickerHelp">
+                    <input type="radio" name="workbenchTheme" value="sea">
                     <span class="theme-preview" aria-hidden="true">
                       <span class="theme-preview-rail"></span>
                       <span class="theme-preview-sheet"><i></i><i></i><i></i></span>
@@ -1616,18 +1612,17 @@
                 <div>
                   <span class="section-kicker">03 · STUDY DEFAULTS</span>
                   <h3>学习默认</h3>
-                  <p>这些值会预填到新建精读和批量导入窗口，之后仍可逐篇调整。</p>
                 </div>
               </div>
               <div class="settings-field-grid">
                 <div class="field">
                   <span>默认解析程度</span>
-                  <select id="defaultAnalysisDepth" aria-label="默认解析程度">
-                    <option value="basic">基础 · 逐句讲透，补充基础用法与背景</option>
-                    <option value="standard">标准 · 精讲重点，讲清用法与迁移</option>
-                    <option value="advanced">高阶 · 深讲论证、语域与语境延伸</option>
-                  </select>
-                  <small>只决定讲解详细度、背景延伸与举一反三的深度，不决定练习题数量。</small>
+                  <div class="segmented-control" id="defaultAnalysisDepthControl"
+                       role="radiogroup" aria-label="默认解析程度">
+                    <button type="button" data-default-depth="basic" role="radio" aria-checked="false">基础</button>
+                    <button type="button" data-default-depth="standard" role="radio" aria-checked="true">标准</button>
+                    <button type="button" data-default-depth="advanced" role="radio" aria-checked="false">高阶</button>
+                  </div>
                 </div>
                 <div class="field">
                   <span>默认主动练习数量</span>
@@ -1636,45 +1631,37 @@
                     <button type="button" data-level="medium" role="radio" aria-checked="true">中</button>
                     <button type="button" data-level="many" role="radio" aria-checked="false">多</button>
                   </div>
-                  <small>题数由模型按文章长度与考点密度决定：少 ≈ 每千词 4–6 道，中 ≈ 8–12 道，多 ≈ 14–20 道。</small>
                 </div>
                 <div class="field">
-                  <span>默认学习重点 <small>可选 · 最多 3 个</small></span>
+                  <span>默认学习重点</span>
                   <div class="focus-preset-tags" data-focus-preset-group="settings" role="group" aria-label="默认学习重点预设"></div>
-                  <p class="focus-preset-desc" data-focus-preset-desc="settings" hidden></p>
-                  <p class="focus-preset-hint" data-focus-preset-hint="settings">可多选，最多 3 个；选择顺序即优先级。</p>
                 </div>
               </div>
               <div class="settings-defaults-preview">
-                <div><span>当前默认</span><strong id="studyDefaultsPreview">标准解析 · 「中」档练习</strong></div>
-                <p>新建精读和批量导入会带入这组默认值，不会覆盖已经手工调整的当前表单。</p>
+                <div><strong id="studyDefaultsPreview">标准解析 · 「中」档练习</strong></div>
               </div>
               <section class="settings-subsection segmented-settings-subsection"
                        aria-labelledby="segmentedDefaultsHeading">
                 <div class="settings-subsection-heading">
                   <span class="section-kicker">LONG TEXT · SEGMENTED</span>
                   <h4 id="segmentedDefaultsHeading">长文与分段</h4>
-                  <p>超长文章会自动拆成多段逐段解析；以下为分段解析的固定边界与保留策略。</p>
                 </div>
                 <div class="settings-field-grid">
                   <div class="field">
                     <span>分段上限</span>
                     <strong class="settings-static-value">240 段</strong>
-                    <small>单篇文章最多拆成 240 段，超出时会自动调整每段长度。</small>
                   </div>
                   <div class="field">
-                    <span>并行度 <small>高级</small></span>
+                    <span>并行度</span>
                     <select id="maxParallelSegments" aria-label="分段并行度">
-                      <option value="1">1 段（串行 · 默认）</option>
+                      <option value="1">1 段（串行）</option>
                       <option value="2">2 段并行</option>
-                      <option value="3">3 段并行</option>
+                      <option value="3" selected>3 段并行</option>
                     </select>
-                    <small>并行解析更快，但更容易触发模型供应商限流。</small>
                   </div>
                   <div class="field">
                     <span>断点保留天数</span>
                     <strong class="settings-static-value">7 天</strong>
-                    <small>任务完成 7 天后自动清理断点；“清除已结束任务”会立即删除。</small>
                   </div>
                 </div>
               </section>
@@ -1686,7 +1673,6 @@
                 <div>
                   <span class="section-kicker">04 · MODEL CENTER</span>
                   <h3>模型中心</h3>
-                  <p>按“连接模型 → 填写费率 → 选择并排序”的顺序完成模型路由。</p>
                 </div>
                 <button class="subtle-button" id="addModelButton" type="button">
                   <svg><use href="#i-plus"/></svg>
@@ -1694,197 +1680,188 @@
                 </button>
               </div>
 
-              <div class="settings-process-guide" aria-label="模型配置顺序">
-                <span class="is-current"><b>1</b>配置连接</span>
-                <i aria-hidden="true"></i>
-                <span><b>2</b>填写费率</span>
-                <i aria-hidden="true"></i>
-                <span><b>3</b>选择与排序</span>
+              <div class="model-library-view" id="modelLibraryView">
+                <div class="model-profile-list" id="modelProfileList" role="list"
+                     aria-label="按调用优先级排列的模型"></div>
+                <span class="sr-only" id="modelOrderStatus" role="status" aria-live="polite"></span>
               </div>
 
-              <div class="model-workflow">
-                <section class="model-workflow-step" aria-labelledby="modelStepConnection">
-                  <header class="model-workflow-heading">
-                    <span class="model-step-number" aria-hidden="true">1</span>
-                    <div>
-                      <h4 id="modelStepConnection">配置模型连接</h4>
-                      <p>先定义接口、模型名称和密钥。编辑已保存模型时会自动回填。</p>
-                    </div>
-                    <span class="model-editor-status" id="modelEditorStatus"></span>
-                  </header>
-
-                  <div class="settings-field-grid">
-                    <label class="field settings-wide">
-                      <span>配置名称 <b>必填</b></span>
-                      <input id="modelProfileName" type="text" autocomplete="off" placeholder="例如：我的主力模型">
-                    </label>
-                    <label class="field settings-wide">
-                      <span>API Base URL <b>必填</b></span>
-                      <input id="apiBaseUrl" type="url" autocomplete="url" placeholder="手动填写你自己的 API Base URL">
-                      <small>OpenAI-compatible 地址；若已包含完整接口路径，会直接使用。</small>
-                    </label>
-                    <label class="field">
-                      <span>API 模式</span>
-                      <select id="apiMode">
-                        <option value="chat">Chat Completions</option>
-                        <option value="responses">Responses API</option>
-                      </select>
-                    </label>
-                    <label class="field">
-                      <span>模型名称 <b>必填</b></span>
-                      <input id="apiModel" type="text" autocomplete="off" placeholder="手动填写 API 实际使用的模型名称">
-                    </label>
-                    <label class="field settings-wide">
-                      <span>API Key <b>必填</b></span>
-                      <span class="secret-input">
-                        <input id="apiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
-                        <button type="button" id="toggleApiKey">显示</button>
-                      </span>
-                      <small id="apiKeyHelp">密钥不会写入文章 JSON、任务状态或访问日志。</small>
-                    </label>
-                    <label class="field settings-wide">
-                      <span>API Key 存储方式</span>
-                      <select id="apiKeyStorage" aria-describedby="apiKeyStorageHelp">
-                        <option value="session">仅本次浏览器会话 · 默认</option>
-                        <option value="keychain" id="keychainStorageOption" disabled>macOS 钥匙串 · 持久且不写入浏览器</option>
-                        <option value="none">不保存 · 每次任务前重新输入</option>
-                      </select>
-                      <small id="apiKeyStorageHelp">关闭浏览器后，会话密钥自动失效。</small>
-                    </label>
+              <div class="model-editor-sheet" id="modelEditorSheet" hidden>
+                <header class="model-editor-sheet-header">
+                  <button class="model-editor-back" id="closeModelEditor" type="button">返回</button>
+                  <div>
+                    <span class="section-kicker">MODEL PROFILE</span>
+                    <h4 id="modelEditorTitle">模型配置</h4>
                   </div>
+                  <span class="model-editor-status" id="modelEditorStatus"></span>
+                </header>
 
-                  <section class="settings-output-panel" aria-labelledby="modelOutputHeading">
-                    <header class="settings-output-heading">
+                <div class="model-workflow">
+                  <section class="model-workflow-step" aria-labelledby="modelStepConnection">
+                    <header class="model-workflow-heading">
                       <div>
-                        <h4 id="modelOutputHeading">大模型上下文与输出</h4>
-                        <p>决定一次解析能接收多少上下文、能生成多长的结果。精读 JSON 被截断时，优先提高“单次最大输出 tokens”。</p>
+                        <h4 id="modelStepConnection">模型连接</h4>
                       </div>
-                      <span class="settings-output-badge">关键设置</span>
+                    </header>
+
+                    <div class="settings-field-grid">
+                      <label class="field settings-wide">
+                        <span>配置名称 <b>必填</b></span>
+                        <input id="modelProfileName" type="text" autocomplete="off" placeholder="例如：我的主力模型">
+                      </label>
+                      <label class="field settings-wide">
+                        <span>API Base URL <b>必填</b></span>
+                        <input id="apiBaseUrl" type="url" autocomplete="url" placeholder="手动填写你自己的 API Base URL">
+                      </label>
+                      <label class="field">
+                        <span>API 模式</span>
+                        <select id="apiMode">
+                          <option value="chat">Chat Completions</option>
+                          <option value="responses">Responses API</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span>模型名称 <b>必填</b></span>
+                        <input id="apiModel" type="text" autocomplete="off" placeholder="手动填写 API 实际使用的模型名称">
+                      </label>
+                      <label class="field settings-wide">
+                        <span>API Key <b>必填</b></span>
+                        <span class="secret-input">
+                          <input id="apiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
+                          <button type="button" id="toggleApiKey">显示</button>
+                        </span>
+                        <span class="sr-only" id="apiKeyHelp"></span>
+                      </label>
+                      <label class="field settings-wide">
+                        <span>API Key 存储方式</span>
+                        <select id="apiKeyStorage" aria-describedby="apiKeyStorageHelp">
+                          <option value="session">仅本次浏览器会话 · 默认</option>
+                          <option value="keychain" id="keychainStorageOption" disabled>macOS 钥匙串 · 持久且不写入浏览器</option>
+                          <option value="none">不保存 · 每次任务前重新输入</option>
+                        </select>
+                        <span class="sr-only" id="apiKeyStorageHelp"></span>
+                      </label>
+                    </div>
+
+                    <section class="settings-output-panel" aria-labelledby="modelOutputHeading">
+                      <header class="settings-output-heading">
+                        <div>
+                          <h4 id="modelOutputHeading">大模型上下文与输出</h4>
+                        </div>
+                      </header>
+                      <div class="settings-field-grid">
+                        <label class="field">
+                          <span>单次最大输出 tokens</span>
+                          <input id="maxTokens" type="number" min="1000" max="384000" step="1000" value="16000">
+                          <span class="model-field-warning" id="outputLimitWarning" role="status"></span>
+                        </label>
+                        <label class="field">
+                          <span>模型输出上限 tokens</span>
+                          <input id="modelMaxTokens" type="number" min="1000" max="384000" step="1000" value="384000">
+                        </label>
+                        <label class="field">
+                          <span>上下文窗口 tokens</span>
+                          <input id="contextWindow" type="number" min="16000" max="2000000" step="1000" value="1000000">
+                        </label>
+                      </div>
+                    </section>
+
+                    <details class="settings-advanced-panel">
+                      <summary>
+                        <span><strong>网络、证书与容错</strong></span>
+                        <svg aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                      </summary>
+                      <div class="settings-field-grid settings-advanced-grid">
+                        <label class="field">
+                          <span>请求超时（秒）</span>
+                          <input id="timeoutSeconds" type="number" min="30" max="3600" step="30" value="300">
+                        </label>
+                        <label class="field settings-wide">
+                          <span>自定义 CA 证书</span>
+                          <input id="caCertificateFile" type="text" autocomplete="off" spellcheck="false"
+                                 placeholder="留空时自动使用系统证书包">
+                        </label>
+                        <div class="settings-check-grid settings-wide">
+                          <label class="inline-check settings-toggle">
+                            <input id="autoRepairJson" type="checkbox" checked>
+                            <span><strong>JSON 不可解析时整篇重试</strong></span>
+                          </label>
+                          <label class="inline-check settings-toggle">
+                            <input id="allowFallback" type="checkbox" checked>
+                            <span><strong>允许此模型参与自动降级</strong></span>
+                          </label>
+                          <label class="inline-check settings-toggle">
+                            <input id="reviewRepairs" type="checkbox">
+                            <span><strong>局部修复后人工确认</strong></span>
+                          </label>
+                        </div>
+                      </div>
+                    </details>
+
+                    <div class="model-editor-actions">
+                      <button class="text-danger-button" id="deleteModelButton" type="button">删除当前模型配置</button>
+                    </div>
+                    <div class="connection-result" id="connectionResult" role="status" aria-live="polite" hidden></div>
+                  </section>
+
+                  <section class="model-workflow-step" aria-labelledby="modelStepPricing">
+                    <header class="model-workflow-heading">
+                    <div>
+                        <h4 id="modelStepPricing">模型费率</h4>
+                      </div>
                     </header>
                     <div class="settings-field-grid">
                       <label class="field">
-                        <span>单次最大输出 tokens</span>
-                        <input id="maxTokens" type="number" min="1000" max="384000" step="1000" value="16000">
-                        <small id="outputLimitWarning">默认 16K；长文章建议 32K–64K，过低会导致精读 JSON 被截断。</small>
+                        <span>输入价格 / 百万 tokens</span>
+                        <input id="inputPrice" type="number" min="0" step="0.0001" value="0">
                       </label>
                       <label class="field">
-                        <span>模型输出上限 tokens</span>
-                        <input id="modelMaxTokens" type="number" min="1000" max="384000" step="1000" value="384000">
-                        <small>自动重试与自动提升输出时不会超过该上限。</small>
+                        <span>输出价格 / 百万 tokens</span>
+                        <input id="outputPrice" type="number" min="0" step="0.0001" value="0">
                       </label>
                       <label class="field">
-                        <span>上下文窗口 tokens</span>
-                        <input id="contextWindow" type="number" min="16000" max="2000000" step="1000" value="1000000">
-                        <small>按供应商规格手动填写；用于输入长度校验与费用估算。</small>
+                        <span>费用币种</span>
+                        <input id="priceCurrency" type="text" maxlength="8" value="USD" placeholder="USD">
                       </label>
+                      <div class="model-price-summary" aria-live="polite">
+                        <span>当前报价</span>
+                        <strong id="pricingSummary">USD 0.0000 输入 + 0.0000 输出 / 1M tokens</strong>
+                      </div>
                     </div>
                   </section>
 
-                  <details class="settings-advanced-panel">
-                    <summary>
-                      <span><strong>网络、证书与容错</strong><small>通常保持默认；更换供应商、公司代理或需要人工确认修复时再调整。</small></span>
-                      <svg aria-hidden="true"><use href="#i-chevron-down"/></svg>
-                    </summary>
-                    <div class="settings-field-grid settings-advanced-grid">
-                      <label class="field">
-                        <span>请求超时（秒）</span>
-                        <input id="timeoutSeconds" type="number" min="30" max="3600" step="30" value="300">
-                      </label>
-                      <label class="field settings-wide">
-                        <span>自定义 CA 证书 <small>可选</small></span>
-                        <input id="caCertificateFile" type="text" autocomplete="off" spellcheck="false"
-                               placeholder="留空时自动使用系统证书包">
-                        <small>公司代理或自签名 HTTPS 接口需要 PEM 证书绝对路径。</small>
-                      </label>
-                      <div class="settings-check-grid settings-wide">
-                        <label class="inline-check settings-toggle">
-                          <input id="autoRepairJson" type="checkbox" checked>
-                          <span><strong>JSON 不可解析时整篇重试</strong><small>仍失败时按优先级切换备用模型。</small></span>
-                        </label>
-                        <label class="inline-check settings-toggle">
-                          <input id="allowFallback" type="checkbox" checked>
-                          <span><strong>允许此模型参与自动降级</strong><small>认证失败始终停止，不消耗后续模型。</small></span>
-                        </label>
-                        <label class="inline-check settings-toggle">
-                          <input id="reviewRepairs" type="checkbox">
-                          <span><strong>局部修复后人工确认</strong><small>关闭时自动接受通过安全校验的字段 Patch。</small></span>
-                        </label>
+                  <section class="model-workflow-step" aria-labelledby="modelStepPriority">
+                    <header class="model-workflow-heading">
+                      <div>
+                        <h4 id="modelStepPriority">调用策略</h4>
                       </div>
-                    </div>
-                  </details>
-
-                  <div class="model-editor-actions">
-                    <button class="text-danger-button" id="deleteModelButton" type="button">删除当前模型配置</button>
-                    <span>密钥只保存在本机边界内</span>
-                  </div>
-                  <div class="connection-result" id="connectionResult" role="status" aria-live="polite" hidden></div>
-                </section>
-
-                <section class="model-workflow-step" aria-labelledby="modelStepPricing">
-                  <header class="model-workflow-heading">
-                    <span class="model-step-number" aria-hidden="true">2</span>
-                    <div>
-                      <h4 id="modelStepPricing">填写模型费率</h4>
-                      <p>按供应商当前报价填写每百万 tokens 的价格，用于任务预估和预算提醒。</p>
-                    </div>
-                  </header>
-                  <div class="settings-field-grid">
+                    </header>
                     <label class="field">
-                      <span>输入价格 / 百万 tokens</span>
-                      <input id="inputPrice" type="number" min="0" step="0.0001" value="0">
-                    </label>
-                    <label class="field">
-                      <span>输出价格 / 百万 tokens</span>
-                      <input id="outputPrice" type="number" min="0" step="0.0001" value="0">
-                    </label>
-                    <label class="field">
-                      <span>费用币种</span>
-                      <input id="priceCurrency" type="text" maxlength="8" value="USD" placeholder="USD">
-                    </label>
-                    <div class="model-price-summary" aria-live="polite">
-                      <span>当前报价</span>
-                      <strong id="pricingSummary">USD 0.0000 输入 + 0.0000 输出 / 1M tokens</strong>
-                    </div>
-                  </div>
-                  <p class="settings-inline-note">0 表示尚未设置价格；费用估算会提示“未设置价格”，但不会阻止调用模型。</p>
-                </section>
-
-                <section class="model-workflow-step" aria-labelledby="modelStepPriority">
-                  <header class="model-workflow-heading">
-                    <span class="model-step-number" aria-hidden="true">3</span>
-                    <div>
-                      <h4 id="modelStepPriority">选择并排序模型</h4>
-                      <p>列表从上到下就是调用优先级。拖动模型或使用升降级按钮后，第 1 位会成为主模型。</p>
-                    </div>
-                  </header>
-                  <label class="field">
-                    <span>当前主模型</span>
-                    <select id="quickModelSwitch" aria-label="切换当前模型">
-                      <option value="">暂无模型</option>
-                    </select>
-                    <small>选择其他模型时会自动移到第 1 位。</small>
-                  </label>
-                  <div class="model-profile-list" id="modelProfileList" role="list" aria-label="按调用优先级排列的模型"></div>
-                  <span class="sr-only" id="modelOrderStatus" role="status" aria-live="polite"></span>
-                  <div class="model-chain-preview settings-model-chain" id="settingsModelChain" aria-label="当前完整模型链"></div>
-                  <div class="settings-field-grid settings-route-grid">
-                    <label class="field">
-                      <span>自动降级数量</span>
-                      <select id="fallbackLimit">
-                        <option value="0">不降级</option>
-                        <option value="1">最多 1 个备用</option>
-                        <option value="2" selected>最多 2 个备用</option>
-                        <option value="3">最多 3 个备用</option>
-                        <option value="4">最多 4 个备用</option>
+                      <span>当前主模型</span>
+                      <select id="quickModelSwitch" aria-label="切换当前模型">
+                        <option value="">暂无模型</option>
                       </select>
                     </label>
-                    <label class="field">
-                      <span>模型最大尝试次数</span>
-                      <input id="maxModelAttempts" type="number" min="1" max="8" value="3">
-                    </label>
-                    <p class="settings-inline-note" id="fallbackHelp">网络、超时、429、5xx 和 JSON 失败可降级；401 不降级。</p>
-                  </div>
-                </section>
+                    <div class="model-chain-preview settings-model-chain" id="settingsModelChain" aria-label="当前完整模型链"></div>
+                    <div class="settings-field-grid settings-route-grid">
+                      <label class="field">
+                        <span>自动降级数量</span>
+                        <select id="fallbackLimit">
+                          <option value="0">不降级</option>
+                          <option value="1">最多 1 个备用</option>
+                          <option value="2" selected>最多 2 个备用</option>
+                          <option value="3">最多 3 个备用</option>
+                          <option value="4">最多 4 个备用</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span>模型最大尝试次数</span>
+                        <input id="maxModelAttempts" type="number" min="1" max="8" value="3">
+                      </label>
+                    </div>
+                    <span class="sr-only" id="fallbackHelp"></span>
+                  </section>
+                </div>
               </div>
             </section>
 
@@ -1894,26 +1871,19 @@
                 <div>
                   <span class="section-kicker">05 · COST CONTROL</span>
                   <h3>用量与预算</h3>
-                  <p>预算随当前编辑的模型保存；费用依据本机用量账本估算，不代表供应商最终账单。</p>
                 </div>
               </div>
               <div class="settings-field-grid">
                 <label class="field">
                   <span>单次任务预算上限</span>
                   <input id="taskBudget" type="number" min="0" step="0.0001" value="0">
-                  <small>0 表示不启用单任务预算。</small>
                 </label>
                 <label class="field">
                   <span>每日预算上限</span>
                   <input id="dailyBudget" type="number" min="0" step="0.0001" value="0">
-                  <small>按本机用量账本校验，0 表示关闭。</small>
                 </label>
               </div>
               <div class="usage-summary-note" id="usageSummary">正在读取本机用量账本…</div>
-              <div class="settings-cost-routing">
-                <span>模型费率在哪里设置？</span>
-                <button type="button" class="subtle-button" data-settings-target="settingsModels">前往模型中心</button>
-              </div>
             </section>
 
             <section class="settings-panel" id="settingsNotifications" role="tabpanel"
@@ -1922,26 +1892,21 @@
                 <div>
                   <span class="section-kicker">06 · NOTIFICATIONS</span>
                   <h3>通知与任务</h3>
-                  <p>控制后台解析完成或失败时如何提醒，不改动任务的实际执行状态。</p>
                 </div>
               </div>
               <div class="settings-check-grid">
                 <label class="inline-check settings-toggle">
                   <input id="notifyJobCompletion" type="checkbox" checked>
-                  <span><strong>任务完成时提醒</strong><small>在页面内显示完成提示，并刷新文章库。</small></span>
+                  <span><strong>任务完成时提醒</strong></span>
                 </label>
                 <label class="inline-check settings-toggle">
                   <input id="notifyJobFailures" type="checkbox" checked>
-                  <span><strong>失败或待确认时提醒</strong><small>解析失败、服务中断或修复待确认时显示提示。</small></span>
+                  <span><strong>失败或待确认时提醒</strong></span>
                 </label>
                 <label class="inline-check settings-toggle settings-wide">
                   <input id="systemNotifications" type="checkbox">
-                  <span><strong>同时使用系统通知</strong><small>首次开启时会请求浏览器通知权限；可随时在浏览器设置中撤销。</small></span>
+                  <span><strong>同时使用系统通知</strong></span>
                 </label>
-              </div>
-              <div class="security-note">
-                <strong>通知内容边界</strong>
-                <p>完成通知只包含任务数量和文章标题；不会包含原文、模型响应或 API Key。</p>
               </div>
             </section>
 
@@ -1951,18 +1916,13 @@
                 <div>
                   <span class="section-kicker">07 · DATA &amp; SECURITY</span>
                   <h3>数据与安全</h3>
-                  <p>控制原始输入留存，并查看密钥在本机服务中的边界。</p>
                 </div>
               </div>
               <div class="settings-check-grid">
                 <label class="inline-check settings-toggle">
                   <input id="saveRawInputs" type="checkbox">
-                  <span><strong>默认保存原始文章输入</strong><small>写入本机任务/批次目录，便于重启恢复。</small></span>
+                  <span><strong>默认保存原始文章输入</strong></span>
                 </label>
-              </div>
-              <div class="security-note">
-                <strong>密钥边界</strong>
-                <p>API Key 只发送到本机服务，再以 HTTPS 请求转发给模型地址。它不会写入文章 JSON、工作台配置或访问日志。</p>
               </div>
             </section>
           </div>

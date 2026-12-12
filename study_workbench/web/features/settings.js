@@ -2,7 +2,7 @@
   // Segmented long-text analysis preferences. The storage key is fixed by the
   // interface contract and is not part of STORAGE (defined in core/runtime.js).
   const MAX_PARALLEL_SEGMENTS_KEY = "periodical_workbench_max_parallel_segments_v1";
-  const MAX_PARALLEL_SEGMENTS_DEFAULT = 1;
+  const MAX_PARALLEL_SEGMENTS_DEFAULT = 3;
   const MAX_PARALLEL_SEGMENTS_MAX = 3;
 
   function clampMaxParallelSegments(value) {
@@ -155,8 +155,12 @@
   }
 
   function loadStoredStudyDefaults() {
+    const storedParallel = safeStorageGet(
+      localStorage,
+      MAX_PARALLEL_SEGMENTS_KEY
+    );
     state.maxParallelSegments = clampMaxParallelSegments(
-      Number(safeStorageGet(localStorage, MAX_PARALLEL_SEGMENTS_KEY))
+      storedParallel === null ? MAX_PARALLEL_SEGMENTS_DEFAULT : storedParallel
     );
     const storedLevel = safeStorageGet(localStorage, STORAGE.defaultExerciseLevel);
     if (EXERCISE_LEVELS.includes(storedLevel)) {
@@ -279,10 +283,7 @@
 
   window.updateStudyDefaultsPreview = function updateStudyDefaultsPreview() {
     const preview = $("#studyDefaultsPreview");
-    const depth =
-      $("#defaultAnalysisDepth")?.value ||
-      state.defaultAnalysisDepth ||
-      DEFAULT_ANALYSIS_DEPTH;
+    const depth = readDefaultAnalysisDepth();
     const level = readExerciseLevel("settings");
     const focusPresets = readFocusPresets("settings");
     // Keep the in-memory defaults live so a new close-reading or batch dialog
@@ -297,6 +298,75 @@
         focusPresets.length ? ` · ${focusPresets.length} 个学习重点` : ""
       }`;
     }
+  }
+
+  function setPreferenceRadioGroup(groupId, value, dataKey) {
+    const group = document.getElementById(groupId);
+    if (!group) return false;
+    for (const button of $$('[role="radio"]', group)) {
+      const active = button.dataset[dataKey] === value;
+      button.setAttribute("aria-checked", String(active));
+      button.classList.toggle("active", active);
+      button.tabIndex = active ? 0 : -1;
+    }
+    return true;
+  }
+
+  function readPreferenceRadioGroup(groupId, dataKey, fallback) {
+    const group = document.getElementById(groupId);
+    const selected = group
+      ? $('[role="radio"][aria-checked="true"]', group)
+      : null;
+    return selected?.dataset[dataKey] || fallback;
+  }
+
+  window.setFontSizePicker = function setFontSizePicker(value) {
+    return setPreferenceRadioGroup("fontSizeControl", value, "fontSize");
+  };
+
+  window.readFontSizePicker = function readFontSizePicker() {
+    return readPreferenceRadioGroup(
+      "fontSizeControl",
+      "fontSize",
+      state.fontSize || "large"
+    );
+  };
+
+  window.setMotionPicker = function setMotionPicker(value) {
+    return setPreferenceRadioGroup("motionControl", value, "motion");
+  };
+
+  window.readMotionPicker = function readMotionPicker() {
+    return readPreferenceRadioGroup(
+      "motionControl",
+      "motion",
+      state.motion || "system"
+    );
+  };
+
+  window.setDefaultAnalysisDepthPicker =
+    function setDefaultAnalysisDepthPicker(value) {
+      const depth = ANALYSIS_DEPTHS.includes(value)
+        ? value
+        : DEFAULT_ANALYSIS_DEPTH;
+      setPreferenceRadioGroup(
+        "defaultAnalysisDepthControl",
+        depth,
+        "defaultDepth"
+      );
+      state.defaultAnalysisDepth = depth;
+      return depth;
+    };
+
+  function readDefaultAnalysisDepth() {
+    const selected = $(
+      '#defaultAnalysisDepthControl [role="radio"][aria-checked="true"]'
+    );
+    const value =
+      selected?.dataset.defaultDepth ||
+      state.defaultAnalysisDepth ||
+      DEFAULT_ANALYSIS_DEPTH;
+    return ANALYSIS_DEPTHS.includes(value) ? value : DEFAULT_ANALYSIS_DEPTH;
   }
 
   function settingsTimeLabel() {
@@ -504,9 +574,11 @@
     state.editingModelId = state.selectedModelId;
     $("#libraryPath").value = appConfig.library_dir || appConfig.study_dir || "";
     $("#managementPageSizeSelect").value = String(state.managementPageSize || 10);
-    $("#motionPreference").value = state.motion || "system";
-    $("#defaultAnalysisDepth").value =
-      state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH;
+    window.applyFontSize(state.fontSize || "large", { persist: false });
+    window.applyMotionPreference(state.motion || "system", { persist: false });
+    window.setDefaultAnalysisDepthPicker(
+      state.defaultAnalysisDepth || DEFAULT_ANALYSIS_DEPTH
+    );
     window.syncExerciseCountPickers();
     $("#maxParallelSegments").value = String(
       clampMaxParallelSegments(state.maxParallelSegments)
@@ -517,6 +589,7 @@
       : "会递归扫描所选文件夹下的精读 JSON。";
     populateModelFields(state.config);
     renderModelProfileList();
+    window.setModelEditorOpen?.(false);
     $("#fallbackLimit").value = String(state.route.fallbackLimit);
     $("#maxModelAttempts").value = String(state.route.maxAttempts);
     $("#saveRawInputs").checked = state.route.saveRawInput;
@@ -564,17 +637,14 @@
       systemNotifications: $("#systemNotifications").checked,
       libraryPath: $("#libraryPath").value.trim(),
       managementPageSize: Number($("#managementPageSizeSelect").value) === 20 ? 20 : 10,
-      motionPreference: $("#motionPreference").value === "reduced" ? "reduced" : "system",
-      fontSize: $("#fontSizeSelect").value,
+      motionPreference:
+        window.readMotionPicker() === "reduced" ? "reduced" : "system",
+      fontSize: window.readFontSizePicker(),
       theme:
         $$('input[name="workbenchTheme"]').find((input) => input.checked)?.value ||
         state.theme ||
         "paper",
-      defaultAnalysisDepth: ANALYSIS_DEPTHS.includes(
-        $("#defaultAnalysisDepth").value
-      )
-        ? $("#defaultAnalysisDepth").value
-        : DEFAULT_ANALYSIS_DEPTH,
+      defaultAnalysisDepth: readDefaultAnalysisDepth(),
       defaultExerciseLevel: readExerciseLevel("settings"),
       defaultFocusPresets: readFocusPresets("settings"),
       maxParallelSegments: clampMaxParallelSegments(
@@ -701,20 +771,54 @@
       MAX_PARALLEL_SEGMENTS_KEY,
       String(state.maxParallelSegments)
     );
+    window.setDefaultAnalysisDepthPicker(state.defaultAnalysisDepth);
     window.syncExerciseLevelPickers();
     window.syncFocusPresetGroups();
     $("#batchAnalysisDepth").value = state.defaultAnalysisDepth;
     updateStudyDefaultsPreview();
   }
 
+  function modelEditorIsOpen() {
+    return $("#modelEditorSheet")?.hidden === false;
+  }
+
+  window.setModelEditorOpen = function setModelEditorOpen(open) {
+    const library = $("#modelLibraryView");
+    const editor = $("#modelEditorSheet");
+    if (!library || !editor) return;
+    library.hidden = Boolean(open);
+    editor.hidden = !open;
+    const addButton = $("#addModelButton");
+    if (addButton) addButton.hidden = Boolean(open);
+    const testButton = $("#testConnection");
+    if (testButton) {
+      testButton.hidden =
+        !open || activeSettingsPanelId() !== "settingsModels";
+    }
+    if (open) {
+      const model = state.models.find((item) => item.id === state.editingModelId);
+      $("#modelEditorTitle").textContent = model
+        ? modelDisplayName(model)
+        : "新建模型";
+    }
+  };
+
+  function resetModelSettingsSignature() {
+    settingsSavedSignatures.settingsModels = settingsPanelSignature(
+      "settingsModels",
+      window.readSettingsForm()
+    );
+  }
+
   window.beginNewModel = function beginNewModel() {
     state.editingModelId = "";
     populateModelFields({ ...DEFAULT_CONFIG });
     renderModelProfileList();
-    $("#modelEditorStatus").textContent = "新模型尚未保存";
+    resetModelSettingsSignature();
+    window.setModelEditorOpen(true);
     $("#modelProfileName").focus();
     $("#connectionResult").hidden = true;
-  }
+  };
 
   window.editModelProfile = function editModelProfile(modelId) {
     const model = state.models.find((item) => item.id === modelId);
@@ -722,8 +826,31 @@
     state.editingModelId = model.id;
     populateModelFields(model);
     renderModelProfileList();
+    resetModelSettingsSignature();
+    window.setModelEditorOpen(true);
     $("#connectionResult").hidden = true;
-  }
+  };
+
+  window.openModelEditor = function openModelEditor(modelId = "") {
+    if (modelId) editModelProfile(modelId);
+    else beginNewModel();
+  };
+
+  window.closeModelEditor = async function closeModelEditor() {
+    if (!modelEditorIsOpen()) return true;
+    if (
+      settingsPanelDirty("settingsModels") &&
+      !(await window.saveSettings({ auto: true, panelId: "settingsModels" }))
+    ) {
+      return false;
+    }
+    state.editingModelId = state.selectedModelId;
+    populateModelFields(state.config);
+    renderModelProfileList();
+    resetModelSettingsSignature();
+    window.setModelEditorOpen(false);
+    return true;
+  };
 
   window.reorderModel = function reorderModel(
     modelId,
@@ -786,7 +913,7 @@
 
   window.deleteEditingModel = async function deleteEditingModel() {
     if (!state.editingModelId) {
-      beginNewModel();
+      window.setModelEditorOpen(false);
       return;
     }
     const model = state.models.find((item) => item.id === state.editingModelId);
@@ -821,6 +948,8 @@
     populateModelFields(state.config);
     renderModelProfileList();
     updateApiUI();
+    resetModelSettingsSignature();
+    window.setModelEditorOpen(false);
     showToast("模型配置已删除", "", "success", 2400);
   }
 
@@ -862,8 +991,7 @@
         .join(" · ");
       container.innerHTML = `
         <strong>本机今日用量</strong>
-        <span>${escapeHTML(costs || "暂无费用记录")} · ${formatNumber(usage.today_calls || 0)} 次调用 · ${formatNumber(usage.today_tokens || 0)} tokens</span>
-        <small>用量包含模型链的全部实际尝试；供应商未返回 usage 时会标注为估算。</small>`;
+        <span>${escapeHTML(costs || "暂无费用记录")} · ${formatNumber(usage.today_calls || 0)} 次调用 · ${formatNumber(usage.today_tokens || 0)} tokens</span>`;
     } catch (_) {
       container.textContent = "暂时无法读取本机用量账本。";
     }
@@ -1363,6 +1491,7 @@
     if (previousPanel && previousPanel !== target.id) {
       window.clearTimeout(settingsAutoSaveTimer);
       void window.autoSaveSettings(previousPanel);
+      window.setModelEditorOpen?.(false);
     }
     settingsPanels.forEach((panel) => {
       panel.hidden = panel !== target;
@@ -1391,7 +1520,10 @@
     const saveButton = $("#saveSettingsButton");
     if (saveButton) saveButton.textContent = settingsSaveLabel(target.id);
     const testButton = $("#testConnection");
-    if (testButton) testButton.hidden = target.id !== "settingsModels";
+    if (testButton) {
+      testButton.hidden =
+        target.id !== "settingsModels" || !modelEditorIsOpen();
+    }
     if (focusPanel) target.focus({ preventScroll: true });
   }
 

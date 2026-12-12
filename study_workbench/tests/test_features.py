@@ -315,7 +315,7 @@ class FrontendLayoutTests(unittest.TestCase):
         css = frontend_style_text()
         self.assertIn('data-theme="paper"', html)
         self.assertIn('role="radiogroup"', html)
-        self.assertIn("themePickerHelp", html)
+        self.assertNotIn("themePickerHelp", html)
         self.assertIn("periodical_workbench_theme_v1", html)
         for theme in ("paper", "forest", "midnight", "sea"):
             self.assertIn(f'name="workbenchTheme" value="{theme}"', html)

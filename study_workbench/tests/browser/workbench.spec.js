@@ -64,6 +64,12 @@ test("dialog contains focus and restores the trigger after Escape", async ({ pag
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   await expect(dialog).toHaveAttribute("aria-labelledby", /settingsDialog-accessibility-title/);
   await expect(page.locator("#libraryPath")).toBeFocused();
+  await page.evaluate(() =>
+    document
+      .querySelector("#settingsDialog")
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  );
+  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -73,6 +79,7 @@ test("key storage options explain session, Keychain, and no-save boundaries", as
   await waitForStartup(page);
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsModels"]');
+  await page.click("#addModelButton");
   const storage = page.locator("#apiKeyStorage");
   await expect(storage).toBeVisible();
   await storage.selectOption("keychain");
@@ -253,7 +260,7 @@ test("theme, font size, sidebar width, and reading progress survive reload", asy
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
   await page.locator('label.theme-option:has(input[value="forest"])').click();
-  await page.locator("#fontSizeSelect").selectOption("xlarge");
+  await page.locator('#fontSizeControl [data-font-size="xlarge"]').click();
   await page.keyboard.press("Escape");
   await expect(page.locator("#settingsDialog")).toBeHidden();
   await page.locator("#sidebarWidthResize").focus();
@@ -284,7 +291,9 @@ test("theme, font size, sidebar width, and reading progress survive reload", asy
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator("#articleList .article-item").first()).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "forest");
-  await expect(page.locator("#fontSizeSelect")).toHaveValue("xlarge");
+  await expect(
+    page.locator('#fontSizeControl [data-font-size="xlarge"]')
+  ).toHaveAttribute("aria-checked", "true");
   const after = await page.evaluate((articleId) => ({
     sidebarWidth: window.state.sidebarLayout.width,
     reading: Number(window.state.progress[articleId]?.reading || 0),
@@ -2889,6 +2898,26 @@ test("settings dialog groups controls into navigable sections", async ({ page })
   ]) {
     await expect(page.locator(`#${id}`)).toHaveCount(1);
   }
+  await page.click('[data-settings-target="settingsAppearance"]');
+  await expect(page.locator("#fontSizeControl [role='radio']")).toHaveCount(3);
+  await expect(page.locator("#fontSizeControl")).toContainText("小");
+  await expect(page.locator("#fontSizeControl")).toContainText("中");
+  await expect(page.locator("#fontSizeControl")).toContainText("大");
+  await expect(page.locator("#motionControl [role='radio']")).toHaveCount(2);
+  await expect(page.locator("#motionControl")).toContainText("开");
+  await expect(page.locator("#motionControl")).toContainText("关");
+  const fontSizeBox = await page.locator("#fontSizeControl").boundingBox();
+  const motionBox = await page.locator("#motionControl").boundingBox();
+  expect(motionBox.width).toBeLessThan(fontSizeBox.width);
+  expect(motionBox.width).toBeLessThanOrEqual(180);
+  for (const box of await page.locator("#motionControl [role='radio']").evaluateAll(
+    (buttons) => buttons.map((button) => button.getBoundingClientRect().width)
+  )) {
+    expect(box).toBeGreaterThanOrEqual(78);
+  }
+  await page.click('[data-settings-target="settingsLearning"]');
+  await expect(page.locator("#defaultAnalysisDepthControl [role='radio']")).toHaveCount(3);
+  await expect(page.locator("#maxParallelSegments")).toHaveValue("3");
 });
 
 test("model center follows configuration order and makes the top card the primary model", async ({
@@ -2916,7 +2945,8 @@ test("model center follows configuration order and makes the top card the primar
   await waitForStartup(page);
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsModels"]');
-  await expect(page.locator(".settings-process-guide")).toContainText("配置连接");
+  await expect(page.locator("#modelLibraryView")).toBeVisible();
+  await expect(page.locator("#modelEditorSheet")).toBeHidden();
   await expect(page.locator(".model-workflow-step")).toHaveCount(3);
   await expect(page.locator("#modelProfileList .model-profile-card")).toHaveCount(3);
   await expect(page.locator("#modelProfileList .model-profile-card").first()).toContainText(
@@ -2941,6 +2971,9 @@ test("model center follows configuration order and makes the top card the primar
   );
   const order = await page.evaluate(() => window.state.models.map((model) => model.id));
   expect(order).toEqual(["model-bravo", "model-charlie", "model-alpha"]);
+  await page.locator("#modelProfileList .model-profile-main").first().click();
+  await expect(page.locator("#modelLibraryView")).toBeHidden();
+  await expect(page.locator("#modelEditorSheet")).toBeVisible();
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
   const storedOrder = await page.evaluate(() =>
@@ -2957,7 +2990,7 @@ test("additional workspace preferences persist after saving settings", async ({ 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
   await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
-  await page.selectOption("#motionPreference", "reduced");
+  await page.locator('#motionControl [data-motion="reduced"]').click();
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
   await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
@@ -2965,7 +2998,7 @@ test("additional workspace preferences persist after saving settings", async ({ 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
   await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
-  await page.selectOption("#defaultAnalysisDepth", "advanced");
+  await page.locator('#defaultAnalysisDepthControl [data-default-depth="advanced"]').click();
   // Practice volume is a segmented level control now.
   await page.locator('#defaultExerciseLevelControl [data-level="many"]').click();
   await expect(
@@ -3033,7 +3066,9 @@ test("additional workspace preferences persist after saving settings", async ({ 
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
-  await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
+  await expect(
+    page.locator('#defaultAnalysisDepthControl [data-default-depth="advanced"]')
+  ).toHaveAttribute("aria-checked", "true");
   await expect(
     page.locator('#defaultExerciseLevelControl [data-level="many"]')
   ).toHaveAttribute("aria-checked", "true");
@@ -3146,7 +3181,7 @@ test("settings auto-save persists changes without pressing save and keeps the di
   await page.click('.settings-nav [data-settings-target="settingsAppearance"]');
   await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
   await expect(page.locator("#settingsAutoSaveStatus")).toContainText("自动保存");
-  await page.selectOption("#motionPreference", "reduced");
+  await page.locator('#motionControl [data-motion="reduced"]').click();
   await expect(page.locator("#settingsAutoSaveStatus")).toContainText("已自动保存", {
     timeout: 10_000,
   });
@@ -3155,6 +3190,13 @@ test("settings auto-save persists changes without pressing save and keeps the di
   // The footer label is unified across every settings section.
   await page.click('.settings-nav [data-settings-target="settingsModels"]');
   await expect(page.locator("#saveSettingsButton")).toHaveText("保存");
+  await expect(page.locator("#modelLibraryView")).toBeVisible();
+  await expect(page.locator("#modelEditorSheet")).toBeHidden();
+  if (await page.locator("#modelProfileList .model-profile-main").count()) {
+    await page.locator("#modelProfileList .model-profile-main").first().click();
+  } else {
+    await page.click("#addModelButton");
+  }
   await expect(page.locator(".settings-output-panel")).toContainText("大模型上下文与输出");
   await expect(page.locator("#maxTokens")).toBeVisible();
   await expect(page.locator("#contextWindow")).toBeVisible();
@@ -3189,7 +3231,7 @@ test("incomplete model configuration does not block learning defaults", async ({
   await waitForStartup(page);
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
-  await page.selectOption("#defaultAnalysisDepth", "advanced");
+  await page.locator('#defaultAnalysisDepthControl [data-default-depth="advanced"]').click();
   await page.locator('#defaultExerciseLevelControl [data-level="many"]').click();
   await page.click("#saveSettingsButton");
   await expect(page.locator("#settingsDialog")).toBeHidden();
@@ -3208,7 +3250,9 @@ test("incomplete model configuration does not block learning defaults", async ({
 
   await page.click("#openSettings");
   await page.click('.settings-nav [data-settings-target="settingsLearning"]');
-  await expect(page.locator("#defaultAnalysisDepth")).toHaveValue("advanced");
+  await expect(
+    page.locator('#defaultAnalysisDepthControl [data-default-depth="advanced"]')
+  ).toHaveAttribute("aria-checked", "true");
   await expect(
     page.locator('#defaultExerciseLevelControl [data-level="many"]')
   ).toHaveAttribute("aria-checked", "true");

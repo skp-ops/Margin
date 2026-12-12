@@ -3,6 +3,38 @@
     installInteractionFeedback();
     bindSidebarResizers();
     installKeyboardNavigation();
+    function bindPreferenceRadioGroup(control, selector, onChange) {
+      if (!control) return;
+      const buttons = $$(selector, control);
+      const commit = (button) => {
+        button.setAttribute("aria-checked", "true");
+        onChange(button);
+      };
+      control.addEventListener("click", (event) => {
+        const button = event.target.closest?.(selector);
+        if (button) commit(button);
+      });
+      control.addEventListener("keydown", (event) => {
+        const current = event.target.closest?.(selector);
+        if (!current) return;
+        const index = buttons.indexOf(current);
+        let nextIndex = index;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+          nextIndex = (index + 1) % buttons.length;
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+          nextIndex = (index - 1 + buttons.length) % buttons.length;
+        } else if (event.key === "Home") {
+          nextIndex = 0;
+        } else if (event.key === "End") {
+          nextIndex = buttons.length - 1;
+        } else {
+          return;
+        }
+        event.preventDefault();
+        commit(buttons[nextIndex]);
+        buttons[nextIndex].focus();
+      });
+    }
     $$('input[name="workbenchTheme"]').forEach((input) => {
       input.addEventListener("change", (event) => {
         if (event.target.checked) {
@@ -394,9 +426,14 @@
     $("#bulkUnfavorite").addEventListener("click", () => bulkSetFavorite(false));
     $("#bulkExport").addEventListener("click", exportManagementManifest);
     $("#bulkDelete").addEventListener("click", () => void bulkDeleteSelected());
-    $("#fontSizeSelect").addEventListener("change", (event) => {
-      applyFontSize(event.target.value);
-    });
+    bindPreferenceRadioGroup(
+      $("#fontSizeControl"),
+      "[data-font-size]",
+      (button) => {
+        window.applyFontSize(button.dataset.fontSize);
+        window.scheduleSettingsAutoSave();
+      }
+    );
     $("#refreshLibrary").addEventListener("click", async (event) => {
       const button = event.currentTarget;
       button.disabled = true;
@@ -571,6 +608,7 @@
     $$("dialog").forEach((dialog) => {
       dialog.addEventListener("click", (event) => {
         if (event.target !== dialog) return;
+        if (dialog.dataset.closeOnBackdrop === "false") return;
         if (dialog.id === "analysisDialog" && state.analysisBusy) return;
         closeDialog(dialog);
       });
@@ -660,6 +698,7 @@
       if (!raise) return;
       openSettings({ section: "settingsModels" });
       window.requestAnimationFrame(() => {
+        window.openModelEditor(window.state.selectedModelId);
         const input = $("#maxTokens");
         if (!input) return;
         input.scrollIntoView({
@@ -671,6 +710,9 @@
     });
     $("#chooseLibraryPath").addEventListener("click", chooseLibraryPath);
     $("#addModelButton").addEventListener("click", beginNewModel);
+    $("#closeModelEditor").addEventListener("click", () => {
+      void window.closeModelEditor();
+    });
     $("#deleteModelButton").addEventListener("click", deleteEditingModel);
     $("#modelProfileList").addEventListener("click", (event) => {
       const currentButton = event.target.closest("[data-set-current]");
@@ -763,12 +805,23 @@
     for (const inputId of ["inputPrice", "outputPrice", "priceCurrency"]) {
       $(`#${inputId}`).addEventListener("input", updatePricingSummary);
     }
-    for (const inputId of ["defaultAnalysisDepth"]) {
-      $(`#${inputId}`).addEventListener("change", updateStudyDefaultsPreview);
-    }
-    $("#motionPreference").addEventListener("change", (event) => {
-      applyMotionPreference(event.target.value);
-    });
+    bindPreferenceRadioGroup(
+      $("#defaultAnalysisDepthControl"),
+      "[data-default-depth]",
+      (button) => {
+        window.setDefaultAnalysisDepthPicker(button.dataset.defaultDepth);
+        window.updateStudyDefaultsPreview();
+        window.scheduleSettingsAutoSave();
+      }
+    );
+    bindPreferenceRadioGroup(
+      $("#motionControl"),
+      "[data-motion]",
+      (button) => {
+        window.applyMotionPreference(button.dataset.motion);
+        window.scheduleSettingsAutoSave();
+      }
+    );
     for (const inputId of ["fallbackLimit", "maxModelAttempts"]) {
       $(`#${inputId}`).addEventListener("input", () => {
         state.route.fallbackLimit = Math.max(0, Math.min(4, Number($("#fallbackLimit").value) || 0));
