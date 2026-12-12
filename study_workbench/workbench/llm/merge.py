@@ -29,7 +29,13 @@ from workbench.core.validation import validate_study_fields
 from workbench.llm.errors import ModelError
 from workbench.llm.normalize import assign_exercise_paragraphs, extract_json_object, normalize_study
 from workbench.llm.prompts import PROMPT_VERSION
-from workbench.llm.segment import Segment, plan_segments, word_count as _word_count
+from workbench.llm.segment import (
+    MAX_SEGMENT_SPLIT_DEPTH,
+    MIN_SPLIT_SEGMENT_WORDS,
+    Segment,
+    plan_segments,
+    word_count as _word_count,
+)
 from workbench.llm.segment_prompts import (
     META_SYNTHESIS_SYSTEM_PROMPT,
     SEGMENT_SYSTEM_PROMPT,
@@ -833,14 +839,16 @@ def run_segmented_analysis(
         for round_index in range(len(state.chain) + 1):
             model_index, config = state.current_config()
             started_round = time.monotonic()
+            runtime_config = copy.deepcopy(config)
+            runtime_config["_segment_call"] = True
             try:
                 data, warnings, meta = run_with_model(
-                    config,
+                    runtime_config,
                     messages,
                     exercise_level=normalize_level,
                     preprocess=preprocess,
                 )
-                active_config = config
+                active_config = runtime_config
                 attempts.append(
                     _attempt_record(
                         len(attempts),
@@ -862,6 +870,8 @@ def run_segmented_analysis(
                     )
                 )
                 last_error = exc
+                if exc.kind in {"output_limit", "validation"}:
+                    break
                 allowed = exc.fallback_allowed and config.get("allow_fallback", True) is not False
                 if not state.downgrade(model_index, allowed):
                     break
@@ -869,7 +879,8 @@ def run_segmented_analysis(
             if (
                 last_error is not None
                 and last_error.kind in {"output_limit", "validation"}
-                and split_depth < 2
+                and split_depth < MAX_SEGMENT_SPLIT_DEPTH
+                and segment.word_count > MIN_SPLIT_SEGMENT_WORDS
             ):
                 left, right = _halve_segment(segment)
                 reason = (
@@ -878,7 +889,8 @@ def run_segmented_analysis(
                     else "解析结果未通过校验"
                 )
                 all_warnings.append(
-                    f"第 {segment.index + 1} 段{reason}，已对半再切后重试。"
+                    f"第 {segment.index + 1} 段{reason}，已对半再切后重试"
+                    f"（第 {split_depth + 1} 次细分）。"
                 )
                 first_half = execute_one(
                     left, previous_summary, split_depth + 1, persist=False

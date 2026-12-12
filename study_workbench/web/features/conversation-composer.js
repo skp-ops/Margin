@@ -52,8 +52,11 @@
     const session = conversationSession();
     const uid = String(articleUid || session.articleUid || "");
     session.articleUid = uid;
+    session.answerSeq += 1;
+    session.busy = false;
     session.threadId = "";
     session.turns = [];
+    session.pendingTurn = null;
     session.selection = null;
     session.selectionParagraphIndex = -1;
     session.paragraphIndex = 0;
@@ -285,8 +288,11 @@
     session.selection = normalized;
     session.selectionParagraphIndex = detail.paragraphIndex;
     if (switching) {
+      session.answerSeq += 1;
+      session.busy = false;
       session.threadId = "";
       session.turns = [];
+      session.pendingTurn = null;
       session.estimate = null;
       session.memory = null;
       showToast(
@@ -347,7 +353,7 @@
       if (sequence !== session.estimateSeq) return;
       session.estimating = false;
       session.estimate = null;
-      if (error.status === 409) {
+      if (qaSessionIsContextConflict(error)) {
         const alreadyFresh = !session.threadId && !session.turns.length;
         qaSessionConflictReset(session);
         session.error = alreadyFresh
@@ -371,16 +377,28 @@
     const question = conversationQuestion();
     if (!question || !session.estimate || session.busy) return;
     const sequence = ++session.answerSeq;
+    session.pendingTurn = {
+      question,
+      scope: session.selection ? "selected_passage" : "whole_paragraph",
+      selected_passage: session.selection ? { ...session.selection } : null,
+      pending: true,
+      failed: false,
+      error: "",
+    };
     session.busy = true;
     session.error = "";
     renderConversationComposer();
+    window.renderConversationView?.();
+    window.setTimeout(() => {
+      const scroll = $("#conversationChat");
+      if (scroll) scroll.scrollTop = scroll.scrollHeight;
+    }, 0);
     try {
-      const payload = await requestJSON("/api/qa", {
-        method: "POST",
-        body: JSON.stringify(
-          qaSessionPayload(session, session.articleUid, question)
-        ),
-      });
+      const payload = await qaSessionSubmitAnswer(
+        session,
+        session.articleUid,
+        question
+      );
       if (sequence !== session.answerSeq) return;
       session.threadId = payload.thread_id || session.threadId;
       if (payload.selected_passage) {
@@ -393,28 +411,15 @@
           covered_count: Number(payload.conversation_memory.covered_turns) || 0,
         };
       }
+      session.pendingTurn = null;
       session.turns.push(payload);
       session.busy = false;
       session.estimate = null;
       session.question = "";
       $("#conversationQuestionInput").value = "";
-      // Optimistically append the new turn so the learner sees their message
-      // immediately, without waiting for the history refresh.
-      const chat = $("#conversationChat");
-      const chatFollowsSession =
-        !state.insights.conversationSelected ||
-        state.insights.conversationSelected === session.threadId;
       state.insights.conversationSelected = session.threadId;
-      const markup = window.conversationChatTurnMarkup?.(
-        payload,
-        session.turns.length - 1
-      );
-      if (chat && markup && chatFollowsSession) {
-        const placeholder = chat.querySelector(".conversation-chat-placeholder");
-        if (placeholder) chat.innerHTML = "";
-        chat.insertAdjacentHTML("beforeend", markup);
-      }
       renderConversationComposer();
+      window.renderConversationView?.();
       void window.refreshConversationBoard?.();
       window.setTimeout(() => {
         const scroll = $("#conversationChat");
@@ -425,12 +430,21 @@
     } catch (error) {
       if (sequence !== session.answerSeq) return;
       session.busy = false;
-      if (error.status === 409) {
+      let message;
+      if (qaSessionIsContextConflict(error)) {
         qaSessionConflictReset(session);
+        message = "选中的原文已变化，请重新选择后再提问。";
+        session.error = message;
       } else {
-        session.error = qaSessionErrorText(error, "回答失败");
+        message = qaSessionErrorText(error, "回答失败");
+        session.error = message;
+      }
+      if (session.pendingTurn) {
+        session.pendingTurn.failed = true;
+        session.pendingTurn.error = message;
       }
       renderConversationComposer();
+      window.renderConversationView?.();
     }
   }
 

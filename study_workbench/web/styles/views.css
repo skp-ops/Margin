@@ -2025,6 +2025,25 @@
   flex-wrap: wrap;
 }
 
+.conversation-answer.is-pending {
+  border-left-color: var(--accent);
+}
+
+.conversation-answer.is-failed {
+  border-left-color: var(--danger);
+}
+
+.conversation-answer-status {
+  min-height: 1.7em;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.conversation-answer.is-failed .conversation-answer-status {
+  color: var(--danger);
+}
+
 .conversation-citations b {
   margin-right: 4px;
 }

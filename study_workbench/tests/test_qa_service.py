@@ -5,12 +5,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP_DIR))
 
+from workbench.api.handler import WorkbenchHandler  # noqa: E402
 from workbench.llm.client import ModelError  # noqa: E402
 from workbench.core.persistence import UsageLedger  # noqa: E402
 from workbench.qa.service import QAService, QAServiceError  # noqa: E402
@@ -761,6 +763,43 @@ class QAServiceTests(unittest.TestCase):
         self.assertIn("However, the available evidence", messages)
         self.assertIn("The writer therefore recommends", messages)
         self.assertNotIn("unrelated article", messages)
+
+
+class QAHandlerErrorTests(unittest.TestCase):
+    def test_post_qa_preserves_structured_error_details(self):
+        details = json.dumps(
+            {
+                "code": "budget_confirmation_required",
+                "violations": [{"type": "task_budget"}],
+            },
+            ensure_ascii=False,
+        )
+        handler = object.__new__(WorkbenchHandler)
+        handler.path = "/api/qa"
+        handler.server = SimpleNamespace(ctx=SimpleNamespace())
+        handler._guard_request = Mock(return_value=True)
+        handler._read_json_body = Mock(return_value={})
+        with (
+            patch(
+                "workbench.api.handler.hydrate_request_models",
+                return_value={},
+            ),
+            patch(
+                "workbench.api.routes.dispatch_post",
+                side_effect=QAServiceError(
+                    "预计最坏费用超过预算限制。",
+                    409,
+                    details=details,
+                ),
+            ),
+            patch(
+                "workbench.api.handler.static.send_error_json"
+            ) as send_error,
+        ):
+            WorkbenchHandler.do_POST(handler)
+        send_error.assert_called_once()
+        self.assertEqual(send_error.call_args.kwargs["details"], details)
+        self.assertEqual(send_error.call_args.args[1], 409)
 
 
 if __name__ == "__main__":

@@ -514,7 +514,11 @@ class AchievementHttpTests(PendingRequirementTestCase):
         return result.payload
 
     def test_completion_unlocks_reading_and_quiz_hidden_achievements(self):
-        synced = self._sync_completion()
+        with patch(
+            "workbench.learner.xp.local_moment",
+            return_value=datetime(2026, 12, 11, 12, 0).astimezone(),
+        ):
+            synced = self._sync_completion()
         unlocked = {item["id"] for item in synced["xp"]["achievements"]}
         self.assertIn("reading_volume_1", unlocked)
         self.assertIn("hidden_perfect_quiz", unlocked)

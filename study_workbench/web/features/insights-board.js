@@ -277,21 +277,25 @@
 
   function conversationChatTurnMarkup(turn, index) {
     const scopeLabel = turn.scope === "selected_passage" ? "选区提问" : "整段提问";
-    return `
-      <section class="conversation-turn conversation-chat-turn" data-turn-index="${index}">
-        <div class="conversation-question">
-          <span>你</span>
+    const pending = Boolean(turn.pending);
+    const failed = pending && Boolean(turn.failed);
+    const answer = pending
+      ? `
+        <div class="conversation-answer ${failed ? "is-failed" : "is-pending"}" aria-live="polite">
+          <span>AI</span>
           <div>
-            ${
-              turn.selected_passage?.quote
-                ? `<blockquote class="conversation-turn-quote">${escapeHTML(
-                    turn.selected_passage.quote
-                  )}</blockquote>`
-                : ""
-            }
-            <p>${escapeHTML(turn.question || "")}</p>
+            <div class="conversation-answer-badges">
+              <b>${failed ? "提交未完成" : "等待回答"}</b>
+              <em>${scopeLabel}</em>
+            </div>
+            <p class="conversation-answer-status">${
+              failed
+                ? escapeHTML(turn.error || "回答失败，请再次提交。").replace(/\n/g, "<br>")
+                : "正在组织回答…"
+            }</p>
           </div>
-        </div>
+        </div>`
+      : `
         <div class="conversation-answer">
           <span>AI</span>
           <div>
@@ -309,12 +313,55 @@
               <span>${escapeHTML(turn.model || turn.model_id || "模型")}${turn.cache_hit ? " · 本次费用 0" : turn.estimated_cost != null ? ` · ${escapeHTML(turn.currency || "USD")} ${Number(turn.estimated_cost).toFixed(6)}` : ""}</span>
             </footer>
           </div>
+        </div>`;
+    return `
+      <section class="conversation-turn conversation-chat-turn ${pending ? "is-pending-turn" : ""}"
+               data-turn-index="${index}">
+        <div class="conversation-question">
+          <span>你</span>
+          <div>
+            ${
+              turn.selected_passage?.quote
+                ? `<blockquote class="conversation-turn-quote">${escapeHTML(
+                    turn.selected_passage.quote
+                  )}</blockquote>`
+                : ""
+            }
+            <p>${escapeHTML(turn.question || "")}</p>
+          </div>
         </div>
+        ${answer}
       </section>`;
   }
 
   window.conversationChatTurnMarkup = conversationChatTurnMarkup;
   window.renderConversationView = renderConversationView;
+
+  function currentConversationFromSession(panel) {
+    const session = state.insights.conversationSession;
+    if (!session?.articleUid) return null;
+    const pending = Boolean(session.pendingTurn);
+    const selectedCurrentThread =
+      Boolean(session.threadId) &&
+      panel.conversationSelected === session.threadId;
+    const pendingNewConversation = pending && !session.threadId;
+    if (!pendingNewConversation && !selectedCurrentThread) return null;
+    const turns = Array.isArray(session.turns) ? session.turns.slice() : [];
+    if (pending) turns.push(session.pendingTurn);
+    if (!turns.length) return null;
+    const known = (panel.conversations || []).find(
+      (item) => item.thread_id === session.threadId
+    );
+    return {
+      thread_id: session.threadId || "__pending_conversation__",
+      article_uid: session.articleUid,
+      paragraph_index: Math.max(0, Number(session.paragraphIndex) || 0),
+      created_at: known?.created_at || new Date().toISOString(),
+      turns,
+      memory: session.memory,
+      _pending: pending,
+    };
+  }
 
   function renderConversationView() {
     const panel = insightsState();
@@ -345,6 +392,7 @@
       return !query || conversationSearchText(conversation).includes(query);
     });
     const selected =
+      currentConversationFromSession(panel) ||
       filtered.find(
         (conversation) => conversation.thread_id === panel.conversationSelected
       ) || filtered[0] || null;
@@ -374,10 +422,15 @@
         selected.memory.summary
           ? selected.memory
           : null;
+      const pendingSelection = Boolean(selected._pending);
       chatHeader.innerHTML = `
         <div>
           <strong>${escapeHTML(boardArticleTitle(selected.article_uid))} · P${Number(selected.paragraph_index) + 1}</strong>
-          <small>${escapeHTML(formatDate(selected.created_at))} · ${formatNumber(turns.length)} 轮问答</small>
+          <small>${
+            pendingSelection
+              ? `新对话进行中 · ${formatNumber(turns.length)} 轮`
+              : `${escapeHTML(formatDate(selected.created_at))} · ${formatNumber(turns.length)} 轮问答`
+          }</small>
         </div>
         ${
           memory
@@ -390,8 +443,14 @@
       chat.innerHTML = turns
         .map((turn, index) => conversationChatTurnMarkup(turn, index))
         .join("");
-      footer.hidden = false;
-      $("#conversationContinue").dataset.threadId = selected.thread_id;
+      const pendingWithoutThread =
+        pendingSelection && selected.thread_id === "__pending_conversation__";
+      footer.hidden = pendingWithoutThread;
+      if (pendingWithoutThread) {
+        delete $("#conversationContinue").dataset.threadId;
+      } else {
+        $("#conversationContinue").dataset.threadId = selected.thread_id;
+      }
     } else {
       chatHeader.innerHTML = `
         <div>

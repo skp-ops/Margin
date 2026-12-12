@@ -137,7 +137,10 @@ def estimate_article_request(
         segment_input_tokens = 0
         for segment in plan.segments:
             out_min, out_max = _segment_output_estimate(
-                len(segment.blocks), segment.exercise_quota
+                len(segment.blocks),
+                segment.exercise_quota,
+                segment.word_count,
+                depth,
             )
             segments_overview.append(
                 {

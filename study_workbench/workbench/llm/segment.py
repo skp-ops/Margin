@@ -20,19 +20,23 @@ from typing import Any
 from workbench.llm.errors import ModelError
 from workbench.llm.focus import normalize_focus_presets
 from workbench.llm.prompts import (
-    build_system_prompt,
-    build_user_prompt,
-    exercise_bounds,
     normalize_analysis_depth,
     normalize_exercise_count,
     normalize_exercise_level,
 )
-from workbench.llm.units import _estimate_tokens
+from workbench.llm.segment_estimates import (
+    whole_input_estimate,
+    whole_output_estimate,
+)
 
 SEGMENT_SAFE_RATIO = 0.8
+SEGMENT_PLAN_VERSION = "2026-12-12-output-budget-cap-v2"
 MAX_SEGMENTS = 240
 MAX_SEGMENT_WORDS = 6_000
 MIN_SEGMENT_WORDS = 150
+LONG_INPUT_SEGMENT_WORDS = 3_000
+MAX_SEGMENT_SPLIT_DEPTH = 8
+MIN_SPLIT_SEGMENT_WORDS = 80
 
 # Per-segment output estimate coefficients (spec 2.5 step 4).
 SEGMENT_OUT_PER_BLOCK_MAX = 900
@@ -42,15 +46,20 @@ SEGMENT_OUT_PER_BLOCK_MIN = 420
 SEGMENT_OUT_PER_QUOTA_MIN = 130
 SEGMENT_OUT_BASE_MIN = 600
 
-# Whole-article output estimate (existing formula, workbench/llm/estimate.py).
-WHOLE_OUT_PER_PARAGRAPH_MAX = 900
-WHOLE_OUT_PER_EXERCISE_MAX = 310
-WHOLE_OUT_BASE_MAX = 6_500
+# Estimates used to turn the configured output budget into a source-word cap.
+# Close-reading JSON is much larger than the source because every paragraph
+# also carries a translation, teaching notes, vocabulary and exercises.
+SEGMENT_OUTPUT_TOKENS_PER_WORD = {
+    "basic": 16,
+    "standard": 13,
+    "advanced": 10,
+}
+SEGMENT_OUTPUT_QUOTA_RESERVE = 2
 
 _WORD_PATTERN = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
 
 _MARKDOWN_TITLE = re.compile(r"^\s{0,3}#{1,6}\s+(.+)$")
-_ENGLISH_CHAPTER = re.compile(r"^(chapter|part|book|section)\s+[\dIVXLC]+\b", re.IGNORECASE)
+_ENGLISH_CHAPTER = re.compile(r"^(chapter|part|book|section)\s+[\dIVXLCDM]+\b", re.IGNORECASE)
 _CHINESE_CHAPTER = re.compile(r"^第[一二三四五六七八九十百零\d]+[章节篇回]")
 
 # Sentence boundary used to split an oversized block (spec 2.5 step 6).
@@ -111,11 +120,22 @@ def _split_blocks(text: str) -> list[tuple[str, str]]:
 
     Titles are recognized on the first non-empty line of a blank-line-separated
     block. A title-only block switches the current section; a heading followed
-    by body lines on the same block keeps the body under that section.
+    by body lines on the same block keeps the body under that section. When a
+    pasted book uses one newline per paragraph with no blank lines, each line
+    is treated as a block so chapter headings remain detectable.
     """
     entries: list[tuple[str, str]] = []
     current_title = ""
-    for raw in re.split(r"\n\s*\n", text or ""):
+    source = text or ""
+    raw_blocks = re.split(r"\n\s*\n", source)
+    nonempty_lines = [line for line in source.splitlines() if line.strip()]
+    if (
+        len(raw_blocks) == 1
+        and len(nonempty_lines) > 1
+        and not re.search(r"\n\s*\n", source)
+    ):
+        raw_blocks = nonempty_lines
+    for raw in raw_blocks:
         block = raw.strip()
         if not block:
             continue
@@ -132,6 +152,11 @@ def _split_blocks(text: str) -> list[tuple[str, str]]:
         else:
             entries.append((current_title, block))
     return entries
+
+
+def _distinct_section_titles(entries: list[tuple[str, str]]) -> list[str]:
+    """Return recognized non-empty section titles without duplicates."""
+    return list(dict.fromkeys(title for title, _body in entries if title))
 
 
 def _premerge_blocks(entries: list[tuple[str, str]]) -> list[tuple[str, list[str], int]]:
@@ -152,20 +177,61 @@ def _premerge_blocks(entries: list[tuple[str, str]]) -> list[tuple[str, list[str
     return merged
 
 
-def _segment_output_estimate(block_count: int, quota: int | None) -> tuple[int, int]:
+def _segment_output_estimate(
+    block_count: int,
+    quota: int | None,
+    word_count: int = 0,
+    depth: str = "standard",
+) -> tuple[int, int]:
     """``(out_min, out_max)`` for one candidate segment (spec 2.5 step 4)."""
     quota_value = max(0, int(quota or 0))
-    out_max = (
+    structure_max = (
         block_count * SEGMENT_OUT_PER_BLOCK_MAX
         + quota_value * SEGMENT_OUT_PER_QUOTA_MAX
         + SEGMENT_OUT_BASE_MAX
     )
-    out_min = (
+    rate = SEGMENT_OUTPUT_TOKENS_PER_WORD.get(
+        normalize_analysis_depth(depth),
+        SEGMENT_OUTPUT_TOKENS_PER_WORD["standard"],
+    )
+    content_max = (
+        max(0, int(word_count or 0)) * rate
+        + quota_value * SEGMENT_OUT_PER_QUOTA_MAX
+        + SEGMENT_OUT_BASE_MAX
+    )
+    out_max = max(structure_max, content_max)
+    structure_min = (
         block_count * SEGMENT_OUT_PER_BLOCK_MIN
         + quota_value * SEGMENT_OUT_PER_QUOTA_MIN
         + SEGMENT_OUT_BASE_MIN
     )
-    return out_min, out_max
+    content_min = (
+        max(0, int(word_count or 0)) * max(1, rate // 2)
+        + quota_value * SEGMENT_OUT_PER_QUOTA_MIN
+        + SEGMENT_OUT_BASE_MIN
+    )
+    return max(structure_min, content_min), out_max
+
+
+def _max_segment_words_for_budget(call_budget: int, depth: str) -> int:
+    """Return a conservative source-word cap for one model call.
+
+    ``call_budget`` is the effective configured output limit. The planner
+    reserves the normal per-response overhead first, then converts the safe
+    token budget into source words using close-reading output density.
+    """
+    budget = max(256, int(call_budget or 0))
+    safe_budget = int(math.floor(budget * SEGMENT_SAFE_RATIO))
+    reserved = (
+        SEGMENT_OUT_BASE_MAX
+        + SEGMENT_OUT_PER_QUOTA_MAX * SEGMENT_OUTPUT_QUOTA_RESERVE
+    )
+    usable = max(0, safe_budget - reserved)
+    rate = SEGMENT_OUTPUT_TOKENS_PER_WORD.get(
+        normalize_analysis_depth(depth),
+        SEGMENT_OUTPUT_TOKENS_PER_WORD["standard"],
+    )
+    return max(MIN_SEGMENT_WORDS, min(MAX_SEGMENT_WORDS, usable // rate))
 
 
 def _proportional_quota(count: int | None, words: int, total_words: int) -> int | None:
@@ -221,6 +287,7 @@ def _split_oversized_block(
     quota: int | None,
     warnings: list[str],
     max_segment_words: int = MAX_SEGMENT_WORDS,
+    depth: str = "standard",
 ) -> list[str]:
     """Split one block that alone exceeds the per-segment limits.
 
@@ -228,12 +295,16 @@ def _split_oversized_block(
     exceeds the limits is hard-split by words without overlap (spec 2.5
     step 6). A warning records the loss of block integrity.
     """
-    _, out_max = _segment_output_estimate(1, quota)
+    _, out_max = _segment_output_estimate(
+        1, quota, word_count(body), depth
+    )
     if word_count(body) <= max_segment_words and out_max <= safe_budget:
         return [body]
 
     def fits(text: str) -> bool:
-        _min, max_out = _segment_output_estimate(1, quota)
+        _min, max_out = _segment_output_estimate(
+            1, quota, word_count(text), depth
+        )
         return word_count(text) <= max_segment_words and max_out <= safe_budget
 
     parts: list[str] = []
@@ -288,10 +359,16 @@ def _fit_group(
     quota: int | None,
     safe_budget: int,
     max_segment_words: int = MAX_SEGMENT_WORDS,
+    depth: str = "standard",
 ) -> bool:
     if words + extra_words > max_segment_words:
         return False
-    _min, out_max = _segment_output_estimate(len(blocks) + 1, quota)
+    _min, out_max = _segment_output_estimate(
+        len(blocks) + 1,
+        quota,
+        words + extra_words,
+        depth,
+    )
     return out_max <= safe_budget
 
 
@@ -303,6 +380,8 @@ def _pack_segments(
     exercise_count: int | None,
     warnings: list[str],
     max_segment_words: int = MAX_SEGMENT_WORDS,
+    preserve_titles: bool = False,
+    depth: str = "standard",
 ) -> list[dict]:
     """Greedy bin packing with the word and budget constraints (spec 2.5 step 5)."""
     segments: list[dict] = []
@@ -317,11 +396,23 @@ def _pack_segments(
                 quota=_proportional_quota(exercise_count, word_count(body), total_words),
                 warnings=warnings,
                 max_segment_words=max_segment_words,
+                depth=depth,
             )
             for piece in pieces:
                 piece_words = word_count(piece)
                 if not current_blocks:
                     current_title = title
+                elif preserve_titles and title != current_title:
+                    segments.append(
+                        {
+                            "title": current_title,
+                            "blocks": current_blocks,
+                            "words": current_words,
+                        }
+                    )
+                    current_title = title
+                    current_blocks = []
+                    current_words = 0
                 elif _fit_group(
                     current_blocks,
                     current_words,
@@ -329,6 +420,7 @@ def _pack_segments(
                     _proportional_quota(exercise_count, current_words + piece_words, total_words),
                     safe_budget,
                     max_segment_words,
+                    depth,
                 ):
                     pass
                 else:
@@ -359,15 +451,24 @@ def _merge_small_segments(
     total_words: int,
     exercise_count: int | None,
     max_segment_words: int = MAX_SEGMENT_WORDS,
+    preserve_titles: bool = False,
+    depth: str = "standard",
 ) -> list[dict]:
     """Fold fragments below ``MIN_SEGMENT_WORDS`` into a neighbour (spec 2.5 step 5)."""
 
     def can_merge(one: dict, two: dict) -> bool:
+        if preserve_titles and one["title"] != two["title"]:
+            return False
         combined = one["words"] + two["words"]
         if combined > max_segment_words:
             return False
         quota = _proportional_quota(exercise_count, combined, total_words)
-        _min, out_max = _segment_output_estimate(len(one["blocks"]) + len(two["blocks"]), quota)
+        _min, out_max = _segment_output_estimate(
+            len(one["blocks"]) + len(two["blocks"]),
+            quota,
+            combined,
+            depth,
+        )
         return out_max <= safe_budget
 
     while True:
@@ -402,52 +503,6 @@ def _merge_small_segments(
             return segments
 
 
-def _whole_output_estimate(
-    text: str,
-    exercise_count: int | None,
-    exercise_level: str,
-    words: int,
-) -> tuple[int, int]:
-    """Whole-article ``(out_min, out_max)`` mirroring estimate.py's formula."""
-    paragraphs = max(1, len(re.split(r"\n\s*\n", (text or "").strip())))
-    if exercise_count is not None:
-        count_min = count_max = exercise_count
-    else:
-        count_min, count_max, _cap = exercise_bounds(exercise_level, words)
-    output_min = min(384_000, max(2_500, paragraphs * 420 + count_min * 130 + 2_000))
-    output_max = min(
-        384_000,
-        max(output_min, paragraphs * WHOLE_OUT_PER_PARAGRAPH_MAX + count_max * WHOLE_OUT_PER_EXERCISE_MAX + WHOLE_OUT_BASE_MAX),
-    )
-    return output_min, output_max
-
-
-def _whole_input_estimate(
-    text: str,
-    *,
-    title_hint: str,
-    source_hint: str,
-    focus: str,
-    exercise_count: int | None,
-    exercise_level: str,
-    focus_ids: list[str],
-    depth: str,
-    learner_description: str,
-) -> int:
-    prompt = build_user_prompt(
-        text,
-        title_hint=title_hint,
-        source_hint=source_hint,
-        focus=focus,
-        exercise_count=exercise_count,
-        exercise_level=exercise_level,
-        focus_presets=focus_ids,
-        analysis_depth=depth,
-        learner_description=learner_description,
-    )
-    return _estimate_tokens(build_system_prompt(depth) + "\n" + prompt)
-
-
 def plan_hash_for(
     text: str,
     call_budget: int,
@@ -459,6 +514,7 @@ def plan_hash_for(
 ) -> str:
     """Deterministic hash over every input that can change the plan."""
     parts = [
+        SEGMENT_PLAN_VERSION,
         _normalize_plan_text(text),
         str(int(call_budget)),
         str(prompt_version or ""),
@@ -492,9 +548,12 @@ def plan_segments(
 ) -> SegmentPlan:
     """Plan a ``single`` or ``segmented`` run and return a deterministic plan.
 
-    The trigger (spec 2.4): single mode requires ``whole_out_max <=
-    safe_budget`` AND ``input + whole_out_max <= context_window``; everything
-    else is segmented. ``context_window=None`` means no input check.
+    Single mode requires the whole output to fit the safe budget, the complete
+    request to fit the context window, a source no longer than
+    ``LONG_INPUT_SEGMENT_WORDS``, and at most one explicit section title.
+    Long pasted text and multi-chapter sources are segmented even when a
+    provider advertises an output limit large enough for one JSON response.
+    ``context_window=None`` means no input check.
     """
     effective_max_segment_words = max(150, int(max_segment_words or MAX_SEGMENT_WORDS))
     normalized_text = (text or "").strip()
@@ -510,11 +569,12 @@ def plan_segments(
     words = word_count(normalized_text)
     budget = max(256, int(call_budget or 0))
     safe_budget = int(math.floor(budget * SEGMENT_SAFE_RATIO))
+    budget_segment_words = _max_segment_words_for_budget(budget, depth)
     window = int(context_window) if context_window else 0
-    whole_out_min, whole_out_max = _whole_output_estimate(
+    whole_out_min, whole_out_max = whole_output_estimate(
         normalized_text, exercise_count, level, words
     )
-    whole_input_tokens = _whole_input_estimate(
+    whole_input_tokens = whole_input_estimate(
         normalized_text,
         title_hint=title_hint,
         source_hint=source_hint,
@@ -547,9 +607,18 @@ def plan_segments(
         context_window=window,
         exercise_count=exercise_count,
     )
+    entries = _split_blocks(normalized_text)
+    section_titles = _distinct_section_titles(entries)
+    long_input = words > LONG_INPUT_SEGMENT_WORDS
+    multiple_sections = len(section_titles) >= 2
     context_overflow = bool(window) and whole_input_tokens + whole_out_max > window
-    if whole_out_max <= safe_budget and not context_overflow:
-        entries = _split_blocks(normalized_text)
+    if (
+        whole_out_max <= safe_budget
+        and not context_overflow
+        and not long_input
+        and not multiple_sections
+        and words <= budget_segment_words
+    ):
         blocks = [body for _title, body in entries]
         first_title = entries[0][0] if entries else ""
         plan.mode = "single"
@@ -568,26 +637,44 @@ def plan_segments(
     warnings: list[str] = []
     if context_overflow:
         plan.reason = "预计输入与输出超出上下文窗口"
+    elif long_input and multiple_sections:
+        plan.reason = "原文较长且包含多个章节标题"
+    elif long_input:
+        plan.reason = f"原文超过 {LONG_INPUT_SEGMENT_WORDS:,} 词，自动分段解析"
+    elif multiple_sections:
+        plan.reason = "原文包含多个章节标题"
     else:
         plan.reason = "预计输出超过单次输出预算"
     plan.mode = "segmented"
-    entries = _split_blocks(normalized_text)
     merged = _premerge_blocks(entries)
     total_words = words or 1
+    target_segment_words = (
+        min(
+            effective_max_segment_words,
+            budget_segment_words,
+            LONG_INPUT_SEGMENT_WORDS,
+        )
+        if long_input and not multiple_sections
+        else min(effective_max_segment_words, budget_segment_words)
+    )
     packed = _pack_segments(
         merged,
         safe_budget=safe_budget,
         total_words=total_words,
         exercise_count=exercise_count,
         warnings=warnings,
-        max_segment_words=effective_max_segment_words,
+        max_segment_words=target_segment_words,
+        preserve_titles=multiple_sections,
+        depth=depth,
     )
     packed = _merge_small_segments(
         packed,
         safe_budget=safe_budget,
         total_words=total_words,
         exercise_count=exercise_count,
-        max_segment_words=effective_max_segment_words,
+        max_segment_words=target_segment_words,
+        preserve_titles=multiple_sections,
+        depth=depth,
     )
     quotas = _allocate_quotas(exercise_count, [group["words"] for group in packed])
     segments: list[Segment] = []

@@ -123,6 +123,7 @@
       const thread = payload.thread || {};
       panel.threadId = requested;
       panel.turns = Array.isArray(thread.turns) ? thread.turns : [];
+      panel.pendingTurn = null;
       panel.paragraphIndex = Math.max(
         0,
         Number(thread.paragraph_index) || 0
@@ -172,6 +173,7 @@
     }
     panel.threadId = "";
     panel.turns = [];
+    panel.pendingTurn = null;
     panel.selection = null;
     panel.selectionParagraphIndex = -1;
     panel.memory = null;
@@ -310,12 +312,20 @@
   }
 
   function qaTurnMarkup(turn) {
-    return `
-      <article class="qa-turn">
-        <div class="qa-user-question">
-          <span>你</span>
-          <p>${escapeHTML(turn.question || "")}</p>
-        </div>
+    const pending = Boolean(turn.pending);
+    const failed = pending && Boolean(turn.failed);
+    const answer = pending
+      ? `
+        <div class="qa-ai-answer ${failed ? "is-failed" : "is-pending"}">
+          <header>
+            <span class="qa-ai-label"><svg aria-hidden="true"><use href="#i-spark"/></svg> AI 回答</span>
+            <span class="qa-scope-badge ${turn.scope === "selected_passage" ? "is-selection" : ""}">
+              ${turn.scope === "selected_passage" ? "选区提问" : "整段提问"}
+            </span>
+          </header>
+          <p>${failed ? escapeHTML(turn.error || "回答失败，请再次提交。") : "正在阅读当前段落并组织回答…"}</p>
+        </div>`
+      : `
         <div class="qa-ai-answer ${turn.reliable === false ? "is-unreliable" : ""}">
           <header>
             <span class="qa-ai-label"><svg aria-hidden="true"><use href="#i-spark"/></svg> AI 回答</span>
@@ -343,7 +353,14 @@
               <span>${turn.cache_hit ? "本次费用 0" : `${escapeHTML(turn.currency || "USD")} ${Number(turn.estimated_cost || 0).toFixed(6)}`}</span>
             </div>
           </details>
+        </div>`;
+    return `
+      <article class="qa-turn ${pending ? (failed ? "is-failed-turn" : "is-pending-turn") : ""}">
+        <div class="qa-user-question">
+          <span>你</span>
+          <p>${escapeHTML(turn.question || "")}</p>
         </div>
+        ${answer}
       </article>`;
   }
 
@@ -356,10 +373,12 @@
     $("#qaContextLabel").textContent = panel.selection
       ? `P${panel.paragraphIndex + 1} · 围绕选区`
       : `P${panel.paragraphIndex + 1} · 围绕当前段落`;
-    const turns = panel.turns.length
-      ? panel.turns.map(qaTurnMarkup).join("")
+    const visibleTurns = panel.turns.slice();
+    if (panel.pendingTurn) visibleTurns.push(panel.pendingTurn);
+    const turns = visibleTurns.length
+      ? visibleTurns.map(qaTurnMarkup).join("")
       : '<p class="qa-empty-line" id="qaEmptyState">围绕当前段落提问，回答会标注引用。</p>';
-    const loading = panel.busy
+    const loading = panel.busy && !panel.pendingTurn
       ? `<div class="qa-loading" role="status">
            <span></span>
            <div><strong>正在阅读当前段落并组织回答</strong><small>完成后会显示引用和费用记录。</small></div>
@@ -416,6 +435,7 @@
         ? panel.estimate.models[0].name || panel.estimate.models[0].model || ""
         : "";
     if (panel.busy) {
+      thread.scrollTop = thread.scrollHeight;
       thread.scrollIntoView({ block: "nearest" });
     }
   }
@@ -469,6 +489,7 @@
       panel.contextError = "";
       panel.threadId = "";
       panel.turns = [];
+      panel.pendingTurn = null;
       panel.memory = null;
       panel.estimate = null;
       panel.question = "";
@@ -544,6 +565,7 @@
     if (reset) {
       panel.threadId = "";
       panel.turns = [];
+      panel.pendingTurn = null;
       panel.selection = null;
       panel.selectionParagraphIndex = -1;
       panel.memory = null;
@@ -604,7 +626,7 @@
       if (sequence !== panel.estimateSeq) return;
       panel.estimating = false;
       panel.estimate = null;
-      if (error.status === 409) {
+      if (qaSessionIsContextConflict(error)) {
         const alreadyFresh = !panel.threadId && !panel.turns.length;
         qaSessionConflictReset(panel);
         panel.error = alreadyFresh
@@ -636,16 +658,22 @@
       return;
     }
     const sequence = ++panel.answerSeq;
+    panel.pendingTurn = {
+      question,
+      scope: panel.selection ? "selected_passage" : "whole_paragraph",
+      pending: true,
+      failed: false,
+      error: "",
+    };
     panel.busy = true;
     panel.error = "";
     renderQaDrawer();
     try {
-      const payload = await requestJSON("/api/qa", {
-        method: "POST",
-        body: JSON.stringify(
-          qaSessionPayload(panel, qaArticleUid(), question)
-        ),
-      });
+      const payload = await qaSessionSubmitAnswer(
+        panel,
+        qaArticleUid(),
+        question
+      );
       if (sequence !== panel.answerSeq) return;
       panel.threadId = payload.thread_id || panel.threadId;
       if (payload.selected_passage) {
@@ -668,6 +696,7 @@
       } else {
         panel.turns.push(payload);
       }
+      panel.pendingTurn = null;
       panel.busy = false;
       panel.estimate = null;
       panel.question = "";
@@ -686,10 +715,15 @@
     } catch (error) {
       if (sequence !== panel.answerSeq) return;
       panel.busy = false;
-      if (error.status === 409) {
+      if (qaSessionIsContextConflict(error)) {
         qaSessionConflictReset(panel);
+        panel.error = "选中的原文已变化，请重新选择后再提问。";
       } else {
         panel.error = qaSessionErrorText(error, "回答失败");
+      }
+      if (panel.pendingTurn) {
+        panel.pendingTurn.failed = true;
+        panel.pendingTurn.error = panel.error;
       }
       renderQaDrawer();
     }

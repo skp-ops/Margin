@@ -25,9 +25,11 @@ from workbench.llm.merge import (  # noqa: E402
     synthesize_meta,
 )
 from workbench.llm.segment import (  # noqa: E402
+    LONG_INPUT_SEGMENT_WORDS,
     MAX_SEGMENT_WORDS,
     MAX_SEGMENTS,
     _allocate_quotas,
+    _max_segment_words_for_budget,
     _segment_output_estimate,
     plan_segments,
 )
@@ -141,11 +143,54 @@ class PlanDeterminismTests(unittest.TestCase):
         self.assertNotEqual(base.plan_hash, plan(text, call_budget=48000).plan_hash)
         self.assertNotEqual(base.plan_hash, plan(long_text(7, 220), call_budget=32000).plan_hash)
 
+    def test_planner_version_invalidates_old_checkpoint_plans(self):
+        text = long_text(6, 220)
+        current = plan(text, call_budget=32000)
+        with patch(
+            "workbench.llm.segment.SEGMENT_PLAN_VERSION",
+            "older-planner",
+        ):
+            older = plan(text, call_budget=32000)
+        self.assertNotEqual(current.plan_hash, older.plan_hash)
+
     def test_single_mode_keeps_one_segment(self):
         text = long_text(2, 60)
         result = plan(text, call_budget=16000)
         self.assertEqual(result.mode, "single")
         self.assertEqual(len(result.segments), 1)
+
+    def test_long_input_segments_even_when_whole_output_budget_is_generous(self):
+        text = SENTENCE * 280
+        result = plan(text, call_budget=64000)
+        self.assertEqual(result.mode, "segmented")
+        self.assertGreater(len(result.segments), 1)
+        self.assertIn("自动分段", result.reason)
+        for segment in result.segments:
+            self.assertLessEqual(segment.word_count, LONG_INPUT_SEGMENT_WORDS)
+
+    def test_output_budget_caps_each_segment_before_the_model_is_called(self):
+        text = block_text(4_200)
+        result = plan(text, call_budget=32_000)
+        cap = _max_segment_words_for_budget(32_000, "standard")
+        self.assertEqual(result.mode, "segmented")
+        self.assertGreater(len(result.segments), 1)
+        self.assertLess(cap, LONG_INPUT_SEGMENT_WORDS)
+        for segment in result.segments:
+            self.assertLessEqual(segment.word_count, cap)
+
+    def test_multiple_chapter_titles_segment_without_merging_them_together(self):
+        text = (
+            "Chapter 1\n\n"
+            + block_text(220)
+            + "\n\nChapter 2\n\n"
+            + block_text(220)
+        )
+        result = plan(text, call_budget=64000)
+        self.assertEqual(result.mode, "segmented")
+        self.assertEqual(
+            [segment.section_title for segment in result.segments],
+            ["Chapter 1", "Chapter 2"],
+        )
 
 
 class TitleRecognitionTests(unittest.TestCase):
@@ -172,6 +217,20 @@ class TitleRecognitionTests(unittest.TestCase):
         result = plan(text, call_budget=16000)
         blocks = [block for segment in result.segments for block in segment.blocks]
         self.assertFalse(any("Chapter 1" in block for block in blocks))
+
+    def test_single_newline_chapters_are_detected(self):
+        text = (
+            "Chapter 1\n"
+            + block_text(220)
+            + "\nChapter 2\n"
+            + block_text(220)
+        )
+        result = plan(text, call_budget=32_000)
+        self.assertEqual(result.mode, "segmented")
+        self.assertEqual(
+            [segment.section_title for segment in result.segments],
+            ["Chapter 1", "Chapter 2"],
+        )
 
 
 class BlockMergingTests(unittest.TestCase):
@@ -414,6 +473,24 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(data["sections"], [{"title": "Chapter 1", "start": 1, "end": 1}])
         self.assertIn("meta", data)
 
+    def test_untitled_segments_still_build_synthetic_sections(self):
+        results = [
+            self.make_result(0, "", 2, []),
+            self.make_result(1, "", 1, []),
+        ]
+        merged, _warnings = merge_segments(
+            results,
+            meta={"title_en": "Long text", "title_cn": "长文"},
+            vocab_notes="",
+        )
+        self.assertEqual(
+            merged["sections"],
+            [
+                {"title": "Chapter 1", "start": 1, "end": 2},
+                {"title": "Chapter 2", "start": 3, "end": 3},
+            ],
+        )
+
 
 class MetaSynthesisTests(unittest.TestCase):
     def make_infos(self):
@@ -637,7 +714,7 @@ class AutoConversionTests(unittest.TestCase):
         def fake_run(config, messages, exercise_level=None, preprocess=None):
             user = messages[1]["content"]
             blocks = re.findall(r"\[B\d+\]\s*(.*?)(?=\n\[B\d+\]|\n</SEGMENT>|$)", user, re.S)
-            if len(blocks) > 6:
+            if len(blocks) > 2:
                 # A big segment "fails validation" so the runner halves it.
                 raise ModelError(
                     "精读 JSON 含无法局部安全修复的字段：模拟校验失败",
@@ -700,6 +777,111 @@ class AutoConversionTests(unittest.TestCase):
             warnings,
         )
         self.assertEqual(len(data["paragraphs"]), 10)
+
+    def test_segment_output_limit_splits_immediately_without_budget_escalation(self):
+        from workbench.llm.chain import normalize_model_chain
+        from workbench.llm.errors import ModelError
+        from workbench.llm.merge import run_segmented_analysis
+
+        text = long_text(30, 160)
+        config = normalize_model_chain(
+            [
+                {
+                    "base_url": "https://example.invalid/v1",
+                    "api_key": "fake",
+                    "model": "split-model",
+                    "api_mode": "chat",
+                    "max_tokens": 16000,
+                    "timeout_seconds": 30,
+                }
+            ],
+            fallback_limit=0,
+            max_attempts=1,
+        )
+        attempted_words = []
+
+        def fake_run(config, messages, exercise_level=None, preprocess=None):
+            user = messages[1]["content"]
+            blocks = re.findall(
+                r"\[B\d+\]\s*(.*?)(?=\n\[B\d+\]|\n</SEGMENT>|$)",
+                user,
+                re.S,
+            )
+            words = sum(len(block.split()) for block in blocks)
+            attempted_words.append(words)
+            if words > 420:
+                raise ModelError(
+                    "模拟输出截断",
+                    422,
+                    kind="output_limit",
+                    calls=1,
+                )
+            data = {
+                "meta": {"title_en": "x", "title_cn": "x", "source": "x"},
+                "paragraphs": [
+                    {
+                        "index": index + 1,
+                        "topic": "t",
+                        "reading_note": "",
+                        "en": block.strip(),
+                        "cn": "译文",
+                        "vocab": [],
+                        "short_sentences": [],
+                        "grammar": [],
+                        "exercises": [],
+                        "c2e_practice": [],
+                    }
+                    for index, block in enumerate(blocks)
+                ],
+                "exercises": [],
+                "vocab_summary": {"notes": ""},
+            }
+            if preprocess:
+                data = preprocess(data)
+            return data, [], {
+                "model": "split-model",
+                "api_mode": "chat",
+                "currency": "USD",
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 20,
+                    "total_tokens": 30,
+                    "usage_reported": True,
+                },
+                "calls": 1,
+                "estimated_cost": 0.0001,
+            }
+
+        with patch("workbench.llm.merge.call_model", side_effect=[META_PAYLOAD]):
+            data, warnings, meta = run_segmented_analysis(
+                text,
+                config,
+                call_budget=16000,
+                title_hint="",
+                source_hint="",
+                focus="",
+                exercise_count=None,
+                exercise_level="medium",
+                focus_ids=[],
+                depth="standard",
+                learner_description="",
+                normalize_level="medium",
+                public_chain=[],
+                prior_attempts=None,
+                extra_warnings=None,
+                run_with_model=fake_run,
+            )
+        self.assertEqual(len(data["paragraphs"]), 30)
+        self.assertTrue(
+            any("输出仍超出预算" in warning for warning in warnings), warnings
+        )
+        self.assertFalse(
+            any("单次最大输出 tokens 不足" in warning for warning in warnings),
+            warnings,
+        )
+        self.assertTrue(attempted_words)
+        self.assertTrue(any(words > 420 for words in attempted_words))
+        self.assertTrue(any(words <= 420 for words in attempted_words))
 
     def test_coverage_fallback_failure_keeps_the_single_result(self):
         article = block_text(600)

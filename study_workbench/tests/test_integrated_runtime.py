@@ -202,16 +202,18 @@ class RendererMarkupTests(unittest.TestCase):
             "meta": {"title_en": "Sections", "title_cn": "分章"},
             "paragraphs": self._paragraphs(6),
             "sections": [
-                {"title": "Chapter 1", "start": 0, "end": 2},
-                {"title": "Part II", "start": 3, "end": 5},
+                {"title": "Chapter 1", "start": 1, "end": 3},
+                {"title": "Part II", "start": 4, "end": 6},
             ],
         }
         html = self._render(study)
         self.assertIn('class="chapter-nav"', html)
         self.assertIn("第一章", html)
         self.assertIn("第二部", html)
+        self.assertIn('data-chapter-start="0"', html)
         self.assertIn('data-chapter-start="3"', html)
         self.assertIn("第 1–3 段", html)
+        self.assertIn("第 4–6 段", html)
         self.assertEqual(html.count('class="chapter-block"'), 2)
 
     def test_chapter_nav_hidden_without_sections(self):
@@ -220,6 +222,18 @@ class RendererMarkupTests(unittest.TestCase):
             "paragraphs": self._paragraphs(3),
         }
         self.assertNotIn('class="chapter-nav"', self._render(study))
+
+    def test_legacy_long_study_gets_fallback_chapters(self):
+        study = {
+            "meta": {"title_en": "Legacy", "title_cn": "旧长文"},
+            "paragraphs": self._paragraphs(5),
+            "_workspace": {"source_text_words": 78_000},
+        }
+        html = self._render(study)
+        self.assertIn('class="chapter-nav"', html)
+        self.assertIn("第一章", html)
+        self.assertIn("第五章", html)
+        self.assertIn("第 1–1 段", html)
 
 
 class LauncherContractTests(unittest.TestCase):

@@ -350,13 +350,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             static.send_error_json(self, exc.status, str(exc))
         except LearningStateError as exc:
             static.send_error_json(self, exc.status, str(exc), details=exc.details)
+        except QAServiceError as exc:
+            static.send_error_json(self, exc.status, str(exc), details=exc.details)
         except (
             ProfileError,
             RetestError,
             NotebookError,
             AnnotationError,
             SearchIndexError,
-            QAServiceError,
         ) as exc:
             static.send_error_json(self, getattr(exc, "status", 400), str(exc))
         except SecretStoreError as exc:

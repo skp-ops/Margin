@@ -643,7 +643,7 @@ def chapter_label(title: str) -> str:
         if number is None:
             chinese = raw
         else:
-            chinese = raw if "百" in raw or "十" in raw else "一二三四五六七八九十百"[number]
+            chinese = raw if "百" in raw or "十" in raw else _chinese_number(number)
         return f"第{chinese}{match.group(2)}"
     return text
 
@@ -653,13 +653,43 @@ def render_chapter_nav(sections: list[dict]) -> str:
     rows = [row for row in sections if isinstance(row, dict)]
     if not rows:
         return ""
-    buttons = "".join(
-        f'<button type="button" class="chapter-block" data-chapter-start="{esc(int(row.get("start") or 0))}">'
-        f"<b>{esc(chapter_label(row.get('title')))}</b>"
-        f"<small>第 {int(row.get('start') or 0) + 1}–{int(row.get('end') or 0) + 1} 段</small></button>"
-        for row in rows
-    )
+    # New merged studies store 1-based paragraph ranges. Older studies may
+    # still carry the original 0-based ranges, so preserve both wire formats
+    # while rendering one consistent human-facing range.
+    zero_based = int(rows[0].get("start") or 0) == 0
+    buttons = []
+    for row in rows:
+        start = max(0, int(row.get("start") or 0))
+        end = max(start, int(row.get("end") or start))
+        display_start = start + 1 if zero_based else max(1, start)
+        display_end = end + 1 if zero_based else max(display_start, end)
+        target = start if zero_based else max(0, start - 1)
+        buttons.append(
+            f'<button type="button" class="chapter-block" data-chapter-start="{target}">'
+            f"<b>{esc(chapter_label(row.get('title')))}</b>"
+            f"<small>第 {display_start}–{display_end} 段</small></button>"
+        )
+    buttons = "".join(buttons)
     return f'<nav class="chapter-nav" aria-label="章节导航">{buttons}</nav>'
+
+
+def fallback_chapter_sections(data: dict, paragraphs: list[dict]) -> list[dict]:
+    """Give legacy long studies a chapter index without changing their JSON."""
+    workspace = data.get("_workspace") if isinstance(data.get("_workspace"), dict) else {}
+    source_words = int(workspace.get("source_text_words") or 0)
+    if source_words <= 3_000 or len(paragraphs) < 2:
+        return []
+    chapter_count = min(len(paragraphs), 12)
+    chunk_size = (len(paragraphs) + chapter_count - 1) // chapter_count
+    sections = []
+    for number, position in enumerate(range(0, len(paragraphs), chunk_size), start=1):
+        group = paragraphs[position : position + chunk_size]
+        if not group:
+            continue
+        start = int(group[0].get("index") or position + 1)
+        end = int(group[-1].get("index") or position + len(group))
+        sections.append({"title": f"Chapter {number}", "start": start, "end": end})
+    return sections
 
 
 def render_paragraph(para: dict, total: int, position: int) -> str:
@@ -1136,7 +1166,10 @@ def build_html(
         render_paragraph(para, len(paragraphs), position)
         for position, para in enumerate(paragraphs)
     )
-    chapter_nav = render_chapter_nav(as_list(data.get("sections")))
+    sections = as_list(data.get("sections"))
+    if not sections:
+        sections = fallback_chapter_sections(data, paragraphs)
+    chapter_nav = render_chapter_nav(sections)
     glossary = build_glossary(vocab)
     payload = {
         "storageKey": storage_key,

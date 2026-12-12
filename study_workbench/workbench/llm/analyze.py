@@ -278,6 +278,11 @@ def _analyze_with_model(
         except ModelError as exc:
             if exc.kind != "output_limit":
                 raise
+            if config.get("_segment_call"):
+                # The segmented planner already sized this request from the
+                # configured output budget. A larger retry would only delay
+                # the required split and spend another full call.
+                raise
             calls += int(exc.calls or 0)
             if isinstance(exc.usage, dict) and exc.usage:
                 _merge_usage(usage, exc.usage)

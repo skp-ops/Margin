@@ -1270,6 +1270,10 @@ test("cached paragraph context is replaced when the selection moves to another p
 test("question drawer recovers from a 409 conversation conflict", async ({ page }) => {
   await configureBrowserModel(page);
   let submits = 0;
+  let releaseAnswer;
+  const answerGate = new Promise((resolve) => {
+    releaseAnswer = resolve;
+  });
   await page.route("**/api/qa", async (route) => {
     const body = route.request().postDataJSON();
     if (body.estimate_only) {
@@ -1298,6 +1302,7 @@ test("question drawer recovers from a 409 conversation conflict", async ({ page 
       });
       return;
     }
+    await answerGate;
     await route.fulfill({
       status: 201,
       contentType: "application/json",
@@ -1336,11 +1341,111 @@ test("question drawer recovers from a 409 conversation conflict", async ({ page 
   await page.locator("#qaQuestionInput").fill("第一段的主要观点是什么？");
   await expect(page.locator("#submitQaQuestion")).toBeEnabled();
   await page.click("#submitQaQuestion");
-  await expect(page.locator("#qaError")).toContainText("已为你开启新对话");
+  await expect(page.locator("#qaThread")).toContainText("第一段的主要观点是什么？");
+  await expect(page.locator(".qa-ai-answer.is-pending")).toContainText(
+    "正在阅读当前段落"
+  );
+  await expect(page.locator("#submitQaQuestion")).toBeDisabled();
+  await expect.poll(() => submits).toBe(2);
+  releaseAnswer();
+  await expect(page.locator(".qa-turn")).toHaveCount(1);
+  await expect(page.locator("#qaThread")).toContainText("冲突恢复后的回答");
+  await expect(page.locator("#qaError")).toBeHidden();
+  expect(submits).toBe(2);
+});
+
+test("question drawer confirms a budget 409 without resetting the conversation", async ({ page }) => {
+  await configureBrowserModel(page);
+  const answerRequests = [];
+  await page.route("**/api/qa", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.estimate_only) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cache_hit: false,
+          scope: "whole_paragraph",
+          selected_passage: null,
+          estimated_input_tokens: 180,
+          estimated_output_tokens: 1200,
+          estimated_cost: 0.02,
+          currency: "USD",
+          models: [{ name: "QA Browser Model" }],
+        }),
+      });
+      return;
+    }
+    answerRequests.push(body);
+    if (answerRequests.length === 1) {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "预计最坏费用超过预算限制，需要二次确认后才能提交。",
+          details: JSON.stringify({
+            code: "budget_confirmation_required",
+            currency: "USD",
+            violations: [
+              {
+                type: "task_budget",
+                currency: "USD",
+                budget: 0.01,
+                estimated_worst_case: 0.02,
+              },
+            ],
+          }),
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        thread_id: "qa-budget-confirmed-thread",
+        turn_id: "qa-budget-confirmed-turn",
+        turn_index: 0,
+        question: body.question,
+        scope: "whole_paragraph",
+        selected_passage: null,
+        answer: "预算确认后的回答。[P1]",
+        evidence_paragraphs: [1],
+        confidence: "high",
+        external_context_needed: false,
+        reliable: true,
+        warning: "",
+        cache_hit: false,
+        model: "qa-browser-v1",
+        usage: { total_tokens: 300 },
+        calls: 1,
+        estimated_cost: 0.0004,
+        currency: "USD",
+      }),
+    });
+  });
+  await waitForStartup(page);
+  const framePromise = page.waitForEvent("framenavigated", {
+    predicate: (frame) =>
+      frame !== page.mainFrame() &&
+      frame.url().includes("/api/articles/") &&
+      frame.url().includes("/study"),
+  });
+  await page.locator("#articleList .article-item").first().click();
+  const studyFrame = await framePromise;
+  await studyFrame.locator(".reading-card").first().getByRole("button", { name: "问这一段" }).click();
+  await page.locator("#qaQuestionInput").fill("这段的核心论点是什么？");
   await expect(page.locator("#submitQaQuestion")).toBeEnabled();
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("仍要确认超预算提交这次问答吗");
+    await dialog.accept();
+  });
   await page.click("#submitQaQuestion");
   await expect(page.locator(".qa-turn")).toHaveCount(1);
   await expect(page.locator("#qaError")).toBeHidden();
+  expect(answerRequests).toHaveLength(2);
+  expect(answerRequests[0].options?.budget_confirmed).toBeUndefined();
+  expect(answerRequests[1].options?.budget_confirmed).toBe(true);
 });
 
 test("article question marks uncited external answer as unreliable", async ({ page }) => {
@@ -3958,19 +4063,7 @@ test("conversation composer sends a question and the answer stays visible in the
   const uid = await page.evaluate(
     () => window.state.articles[0]?.article_uid || window.state.articles[0]?.id || ""
   );
-  const threadTurns = [
-    {
-      turn_id: "composer-turn-1",
-      question: "第一段的主要观点是什么？",
-      answer: "第一段提出目标。[P1]",
-      evidence_paragraphs: [1],
-      confidence: "high",
-      scope: "whole_paragraph",
-      selected_passage: null,
-      cache_hit: false,
-      model: "qa-browser-v1",
-    },
-  ];
+  const threadTurns = [];
   const answer = (body) => ({
     thread_id: body.thread_id || "composer_thread",
     turn_id: `composer-turn-${threadTurns.length + 1}`,
@@ -4027,6 +4120,10 @@ test("conversation composer sends a question and the answer stays visible in the
     });
   });
   let submitted = null;
+  let releaseAnswer;
+  const answerGate = new Promise((resolve) => {
+    releaseAnswer = resolve;
+  });
   await page.route("**/api/qa", async (route) => {
     const body = route.request().postDataJSON();
     if (body.estimate_only) {
@@ -4048,6 +4145,9 @@ test("conversation composer sends a question and the answer stays visible in the
       return;
     }
     submitted = body;
+    if (body.question === "第二段如何展开？") {
+      await answerGate;
+    }
     threadTurns.push(answer(body));
     await route.fulfill({
       status: 201,
@@ -4078,10 +4178,19 @@ test("conversation composer sends a question and the answer stays visible in the
   await page.locator("#conversationQuestionInput").fill("第二段如何展开？");
   await expect(page.locator("#conversationSend")).toBeEnabled();
   await page.click("#conversationSend");
-  // The sent turn must appear in the chat pane (not get lost after the
-  // history refresh) and the request must continue the thread.
+  // The user's half of the turn appears before the delayed answer resolves.
   await expect(page.locator("#conversationChat .conversation-chat-turn")).toHaveCount(2);
   await expect(page.locator("#conversationChat")).toContainText("第二段如何展开？");
+  await expect(page.locator(".conversation-answer.is-pending")).toContainText(
+    "正在组织回答"
+  );
+  await expect(page.locator("#conversationSend")).toHaveText("正在生成…");
+  releaseAnswer();
+  await expect(page.locator(".conversation-answer.is-pending")).toHaveCount(0);
+  await expect(page.locator("#conversationChat")).toContainText(
+    "第二段用转折展开论证"
+  );
+  // The request must continue the existing thread.
   await expect.poll(() => submitted?.thread_id).toBe("composer_thread");
 });
 

@@ -409,14 +409,14 @@ class OutputLimitRecoveryTests(unittest.TestCase):
 
     def test_no_retry_when_model_already_at_ceiling(self):
         # At the model ceiling the single-call path converts to segmented mode
-        # (spec 2.4 runtime fallback); the segment calls still truncate, the
-        # recursive halving gives up after two levels, and the final error
-        # names the failing segment.
+        # (spec 2.4 runtime fallback). Segmented calls split immediately instead
+        # of retrying at the same budget, and stop once a half reaches the
+        # minimum safe fragment size.
         config = api_config(max_tokens=16_000, model_max_tokens=16_000)
         with patch("workbench.llm.analyze.call_model", side_effect=truncation_error()) as mocked:
             with self.assertRaises(ModelError) as caught:
                 analyze_article(ARTICLE, config)
-        self.assertEqual(mocked.call_count, 4)
+        self.assertEqual(mocked.call_count, 3)
         self.assertEqual(caught.exception.kind, "output_limit")
         self.assertIn("第 1 段解析失败", str(caught.exception))
 

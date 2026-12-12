@@ -394,6 +394,20 @@
   background: color-mix(in srgb, var(--accent-soft) 24%, var(--surface-solid));
 }
 
+.qa-ai-answer.is-pending {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--surface-soft) 72%, var(--surface-solid));
+}
+
+.qa-ai-answer.is-pending > p {
+  color: var(--muted);
+}
+
+.qa-ai-answer.is-failed {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 6%, var(--surface-solid));
+}
+
 .qa-ai-answer > header {
   display: flex;
   flex-wrap: wrap;
